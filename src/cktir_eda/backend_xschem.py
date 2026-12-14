@@ -11,6 +11,9 @@ from cktir.svs import check_svs
 
 from ._eda_routing import ModuleGeometryPlan, reanchor_geometry_plan, route_nets_orthogonal
 from .xschem_extract import _extract_xschem_sch_design, _norm_design_for_xschem_svs, verify_xschem_extraction
+from .xschem_pdk import infer_pdk, resolve_xschem_device_symbol
+from .xschem_project import render_code_blocks, write_xschemrc
+from .xschem_sym import render_xschem_sym
 
 D4_ORIENTS: tuple[str, ...] = ("R0", "R90", "R180", "R270", "MX", "MY", "MXR90", "MYR90")
 
@@ -164,7 +167,12 @@ class XschemBackend:
     def emit_netlist(self, design: Design) -> str:
         return SpiceBackend().emit_netlist(design)
 
-    def render_xschem_sch(self, mod: Module, *, geometry_plan: ModuleGeometryPlan | None = None) -> str:
+    def render_xschem_sch(
+        self, mod: Module, *, geometry_plan: ModuleGeometryPlan | None = None,
+        sub_pin_offsets: Mapping[str, Mapping[str, tuple[float, float]]] | None = None,
+        pdk: str | None = None, code_blocks: list[str] | None = None,
+        collected_stubs: dict[str, str] | None = None,
+    ) -> str:
         from cktir.backends_eda import _compute_grid_positions
 
         pos = _compute_grid_positions(mod)
@@ -198,15 +206,21 @@ class XschemBackend:
 
         inst_y = 120
         for inst in mod.instances.values():
+            sub_offs = (sub_pin_offsets or {}).get(inst.module_name, {})
             lines.append(f"C {{{inst.module_name}.sym}} 120 {inst_y} 0 0 {{name={inst.name}}}")
             placed_origins.append((120.0, float(inst_y)))
             for p_idx, (pname, net) in enumerate(inst.pin_bindings.items()):
-                px, py = 200, inst_y + p_idx * 40
-                _emit_pin_sym(px, py, f"p_{inst.name}_{pname}", net)
+                if pname in sub_offs:
+                    px, py = int(round(120.0 + sub_offs[pname][0])), int(round(inst_y + sub_offs[pname][1]))
+                else:
+                    px, py = 200, inst_y + p_idx * 40
+                if net in all_rails or net in port_names:
+                    _emit_pin_sym(px, py, f"p_{inst.name}_{pname}", net)
                 all_pin_coords.setdefault((float(px), float(py)), set()).add(net)
                 if net not in all_rails:
                     net_pins_f.setdefault(net, []).append((float(px), float(py)))
-            inst_y += max(160, len(inst.pin_bindings) * 40 + 60)
+            span_y = int(max((abs(dy) for _, dy in sub_offs.values()), default=60)) * 2 + 120
+            inst_y += max(200, span_y, len(inst.pin_bindings) * 40 + 80)
 
         def _xschem_allowed(r: str, d: object) -> tuple[str, ...]:
             if r in (mirror_right_refs | mirror_left_refs):
@@ -214,20 +228,25 @@ class XschemBackend:
             return ("R0", "R90", "R180", "R270") if getattr(d, "kind", "") in ("res", "cap", "ind", "diode") else ("R0", "MY")
 
         upstream = reanchor_geometry_plan(geometry_plan, mod.devices, 20.0, _xschem_allowed, scale=1.0, min_sep_x=80.0, min_sep_y=100.0) if geometry_plan is not None else {}
+        eff_pdk = pdk or infer_pdk(mod)
         for ref, dev in mod.devices.items():
             col, row = pos[ref]
-            sym = self._SYM_MAP.get(dev.kind, "devices/res.sym")
-            offsets = self._PIN_OFFSETS.get(sym, {"P": (0.0, -30.0), "N": (0.0, 30.0)})
+            spec = resolve_xschem_device_symbol(dev, pdk=eff_pdk, module_params=mod.params)
+            sym, offsets, attrs = spec.sym_path, spec.pin_offsets, spec.attrs
+            if spec.inline_sym_text and collected_stubs is not None:
+                collected_stubs[sym] = spec.inline_sym_text
             target_x = 160.0 + x_dev_offset + col * 180.0
             target_y = 120.0 + row * 160.0
             if ref in upstream:
                 orient, ox, oy = upstream[ref]
-            else:
+            elif offsets:
                 anchors = _build_neighbor_target_anchors(dev, placed_pins, net_pins_f, ignore_nets=all_rails)
                 orient, ox, oy, _err = _place_with_d4_anchors(
                     offsets, anchors, target_x, target_y, placed_origins, grid_step=20.0, allowed_orients=_xschem_allowed(ref, dev),
                     min_sep_x=80.0, min_sep_y=100.0, max_pull=220.0,
                 )
+            else:
+                orient, ox, oy = "R0", _snap_grid(target_x, 20.0), _snap_grid(target_y, 20.0)
             for pn, net in dev.pins.items():
                 if pn in offsets:
                     ddx, ddy = apply_d4(offsets[pn][0], offsets[pn][1], orient)
@@ -237,32 +256,6 @@ class XschemBackend:
                         break
             placed_origins.append((ox, oy))
             rot, mir = _XSCHEM_D4_ROT_MIR.get(orient, (0, 0))
-
-            def _rp(v: str) -> str:
-                return mod.params[v[1:-1]] if (v.startswith("{") and v.endswith("}") and v[1:-1] in mod.params) else v
-
-            attrs = [f"name={ref}"]
-            if dev.kind in ("nmos", "pmos"):
-                md = _rp(dev.params.get("md", dev.kind))
-                attrs += [f"model={md}", f"w={_rp(dev.params.get('w', '1u'))}", f"l={_rp(dev.params.get('l', '180n'))}", f"m={_rp(dev.params.get('m', '1'))}"]
-            elif dev.kind in ("npn", "pnp", "diode"):
-                md = _rp(dev.params.get("md", dev.kind))
-                attrs.append(f"model={md}")
-                if "area" in dev.params:
-                    attrs.append(f"area={_rp(dev.params['area'])}")
-                elif dev.kind == "pnp":
-                    attrs.append('format="@spiceprefix@name @pinlist @model m=@m"')
-                elif dev.kind == "npn":
-                    attrs.append('format="@name @pinlist @model m=@m"')
-                else:
-                    attrs.append('format="@name @pinlist @model"')
-                if dev.kind in ("npn", "pnp") and "m" in dev.params:
-                    attrs.append(f"m={_rp(dev.params['m'])}")
-            else:
-                if dev.value:
-                    attrs.append(f"value={_rp(dev.value)}")
-                if "m" in dev.params and _rp(dev.params["m"]) != "1":
-                    attrs.append(f"m={_rp(dev.params['m'])}")
             lines.append(f"C {{{sym}}} {int(round(ox))} {int(round(oy))} {rot} {mir} {{{' '.join(attrs)}}}")
 
             for pin_name, net in dev.pins.items():
@@ -284,20 +277,53 @@ class XschemBackend:
         for idx_s, (sx, sy, net) in enumerate(plan.stub_pins):
             if net not in port_names:
                 _emit_pin_sym(int(round(sx)), int(round(sy)), f"l_route_{net}_{idx_s}", net)
+        if code_blocks:
+            lines.extend(code_blocks)
         return "\n".join(lines) + "\n"
 
-    def materialize(self, design: Design, out_dir: Path, *, geometry_plan: Mapping[str, ModuleGeometryPlan] | None = None) -> list[Path]:
+    def materialize(
+        self, design: Design, out_dir: Path, *, geometry_plan: Mapping[str, ModuleGeometryPlan] | None = None,
+        pdk: str | None = None,
+    ) -> list[Path]:
         if not design.ok:
             raise ValueError("Cannot materialize Xschem files for invalid design.")
         out_dir.mkdir(parents=True, exist_ok=True)
+        eff_pdk = pdk or infer_pdk(design)
         written: list[Path] = []
         sp_path = out_dir / f"{design.root.name}.spice"
         sp_path.write_text(self.emit_netlist(design), encoding="utf-8")
         written.append(sp_path)
+
+        sub_pin_offsets: dict[str, dict[str, tuple[float, float]]] = {}
+        for mod in design.modules.values():
+            if mod.name != design.root.name:
+                sym_text, offs = render_xschem_sym(mod)
+                sym_path = out_dir / f"{mod.name}.sym"
+                sym_path.write_text(sym_text, encoding="utf-8")
+                written.append(sym_path)
+                sub_pin_offsets[mod.name] = offs
+
+        collected_stubs: dict[str, str] = {}
+        root_code = render_code_blocks(design, pdk=eff_pdk)
         for mod in design.modules.values():
             sch_path = out_dir / f"{mod.name}.sch"
-            sch_path.write_text(self.render_xschem_sch(mod, geometry_plan=geometry_plan.get(mod.name) if geometry_plan else None), encoding="utf-8")
+            sch_text = self.render_xschem_sch(
+                mod,
+                geometry_plan=geometry_plan.get(mod.name) if geometry_plan else None,
+                sub_pin_offsets=sub_pin_offsets,
+                pdk=eff_pdk,
+                code_blocks=root_code if mod.name == design.root.name else None,
+                collected_stubs=collected_stubs,
+            )
+            sch_path.write_text(sch_text, encoding="utf-8")
             written.append(sch_path)
+
+        for stub_name, stub_text in sorted(collected_stubs.items()):
+            stub_path = out_dir / stub_name
+            stub_path.write_text(stub_text, encoding="utf-8")
+            written.append(stub_path)
+
+        written.append(write_xschemrc(out_dir, pdk=eff_pdk))
         return written
 
 

@@ -1,4 +1,4 @@
-"""Xschem .sch geometry re-extraction and native/fallback 1-WL SVS verification."""
+"""Xschem .sch geometry re-extraction (generic, PDK, K/S/B, hierarchical) and 1-WL SVS verification."""
 from __future__ import annotations
 
 import re
@@ -7,8 +7,11 @@ import subprocess
 from dataclasses import replace
 from pathlib import Path
 
-from cktir.model import Design, Device, Module, Port
+from cktir.model import Design, Device, Instance, Module, Port
 from cktir.svs import SvsResult, check_svs
+
+from .xschem_pdk import infer_kind_and_pins_from_sym
+from .xschem_sym import parse_xschem_sym_pins
 
 
 def _norm_design_for_xschem_svs(design: Design) -> Design:
@@ -25,13 +28,13 @@ def _norm_design_for_xschem_svs(design: Design) -> Design:
     return replace(design, root=norm_modules[design.root.name], modules=norm_modules)
 
 
-def _extract_xschem_sch_design(
+def _extract_xschem_module(
     schematic: Path, module_name: str, *, module_params: dict[str, str] | None = None,
-) -> Design:
-    """Parse saved Xschem .sch geometry (components, pin coords, N wires, lab_pin) into a Design."""
-    from .backend_xschem import _ALL_PORT_SYMS, _XSCHEM_D4_ROT_MIR, XschemBackend, apply_d4
+    loaded_modules: dict[str, Module] | None = None,
+) -> Module:
+    """Parse a single Xschem .sch file (devices + hierarchical subcircuit instances) into a Module."""
+    from .backend_xschem import _ALL_PORT_SYMS, _XSCHEM_D4_ROT_MIR, apply_d4
 
-    inv_sym = {v: k for k, v in XschemBackend._SYM_MAP.items()}
     inv_rot_mir = {v: k for k, v in _XSCHEM_D4_ROT_MIR.items()}
     parent: dict[tuple[int, int], tuple[int, int]] = {}
 
@@ -56,49 +59,58 @@ def _extract_xschem_sch_design(
 
     lab_pin_at: dict[tuple[int, int], list[str]] = {}
     wire_lab_at: dict[tuple[int, int], list[str]] = {}
-    raw_comps: list[tuple[str, int, int, str, dict[str, str]]] = []
+    raw_devs: list[tuple[str, str, dict[str, tuple[float, float]], int, int, str, dict[str, str]]] = []
+    raw_insts: list[tuple[str, dict[str, tuple[float, float]], int, int, str, dict[str, str]]] = []
     wire_segments: list[tuple[tuple[int, int], tuple[int, int], str]] = []
 
     for line in schematic.read_text(encoding="utf-8").splitlines():
         s = line.strip()
-        mw = wire_re.match(s)
-        if mw:
-            p1 = (int(mw.group(1)), int(mw.group(2)))
-            p2 = (int(mw.group(3)), int(mw.group(4)))
-            attrs = _parse_attrs(mw.group(5))
+        if mw := wire_re.match(s):
+            p1, p2 = (int(mw.group(1)), int(mw.group(2))), (int(mw.group(3)), int(mw.group(4)))
+            wlab = _parse_attrs(mw.group(5)).get("lab", "")
             _union(p1, p2)
-            wlab = attrs.get("lab", "")
             wire_segments.append((p1, p2, wlab))
             if wlab:
                 wire_lab_at.setdefault(p1, []).append(wlab)
                 wire_lab_at.setdefault(p2, []).append(wlab)
             continue
-        mc = comp_re.match(s)
-        if mc:
-            sym, ox, oy, rot, mir, attr_s = (
-                mc.group(1), int(mc.group(2)), int(mc.group(3)), int(mc.group(4)), int(mc.group(5)), mc.group(6)
-            )
-            attrs = _parse_attrs(attr_s)
+        if mc := comp_re.match(s):
+            sym, ox, oy, rot, mir = mc.group(1), int(mc.group(2)), int(mc.group(3)), int(mc.group(4)), int(mc.group(5))
+            attrs = _parse_attrs(mc.group(6))
             if sym in _ALL_PORT_SYMS:
                 pt = (ox, oy)
                 _find(pt)
                 if attrs.get("lab"):
                     lab_pin_at.setdefault(pt, []).append(attrs["lab"])
-            elif sym in inv_sym:
-                orient = inv_rot_mir.get((rot, mir), "R0")
-                raw_comps.append((sym, ox, oy, orient, attrs))
+            elif sym in ("devices/code_shown.sym", "devices/code.sym"):
+                continue
+            elif (resolved := infer_kind_and_pins_from_sym(sym, attrs)) is not None:
+                kind, pin_offs = resolved
+                raw_devs.append((sym, kind, pin_offs, ox, oy, inv_rot_mir.get((rot, mir), "R0"), attrs))
+            elif sym.endswith(".sym") and (schematic.parent / sym).is_file():
+                sub_pins = parse_xschem_sym_pins(schematic.parent / sym)
+                if sub_pins:
+                    raw_insts.append((Path(sym).stem, sub_pins, ox, oy, inv_rot_mir.get((rot, mir), "R0"), attrs))
 
     wire_end_labs: dict[tuple[int, int], set[str]] = {}
     for p1, p2, wlab in wire_segments:
         wire_end_labs.setdefault(p1, set()).add(wlab)
         wire_end_labs.setdefault(p2, set()).add(wlab)
+
     dev_pin_pts: set[tuple[int, int]] = set()
-    for sym, ox, oy, orient, _attrs in raw_comps:
-        for dx, dy in XschemBackend._PIN_OFFSETS.get(sym, {}).values():
+    for _sym, _kind, pin_offs, ox, oy, orient, _attrs in raw_devs:
+        for dx, dy in pin_offs.values():
             tdx, tdy = apply_d4(dx, dy, orient)
             pt = (int(round(ox + tdx)), int(round(oy + tdy)))
             _find(pt)
             dev_pin_pts.add(pt)
+    for _sub, sub_pins, ox, oy, orient, _attrs in raw_insts:
+        for dx, dy in sub_pins.values():
+            tdx, tdy = apply_d4(dx, dy, orient)
+            pt = (int(round(ox + tdx)), int(round(oy + tdy)))
+            _find(pt)
+            dev_pin_pts.add(pt)
+
     for (x1, y1), (x2, y2), wlab in wire_segments:
         lo_x, hi_x = (x1, x2) if x1 <= x2 else (x2, x1)
         lo_y, hi_y = (y1, y2) if y1 <= y2 else (y2, y1)
@@ -136,19 +148,22 @@ def _extract_xschem_sch_design(
                 used_nets.add(cand)
 
     anon_idx = 0
+
+    def _net_at(px: int, py: int) -> str:
+        nonlocal anon_idx
+        r = _find((px, py))
+        if r not in root_to_net:
+            anon_idx += 1
+            root_to_net[r] = f"N_SCH_{anon_idx}"
+        return root_to_net[r]
+
     devices: dict[str, Device] = {}
-    for sym, ox, oy, orient, attrs in raw_comps:
-        kind = inv_sym[sym]
+    for _sym, kind, pin_offs, ox, oy, orient, attrs in raw_devs:
         ref = attrs.get("name", f"X{len(devices)}")
-        pins: dict[str, str] = {}
-        for pname, (dx, dy) in XschemBackend._PIN_OFFSETS.get(sym, {}).items():
-            tdx, tdy = apply_d4(dx, dy, orient)
-            pt = (int(round(ox + tdx)), int(round(oy + tdy)))
-            r = _find(pt)
-            if r not in root_to_net:
-                anon_idx += 1
-                root_to_net[r] = f"N_SCH_{anon_idx}"
-            pins[pname] = root_to_net[r]
+        pins = {
+            pname: _net_at(int(round(ox + apply_d4(dx, dy, orient)[0])), int(round(oy + apply_d4(dx, dy, orient)[1])))
+            for pname, (dx, dy) in pin_offs.items()
+        }
         params: dict[str, str] = {}
         val: str | None = None
         if kind in ("nmos", "pmos"):
@@ -158,32 +173,69 @@ def _extract_xschem_sch_design(
                 params["w"] = attrs.get("w", attrs.get("W", ""))
             if "l" in attrs or "L" in attrs:
                 params["l"] = attrs.get("l", attrs.get("L", ""))
-            if "m" in attrs and attrs["m"] != "1":
-                params["m"] = attrs["m"]
-        elif kind in ("npn", "pnp", "diode"):
+            if "nf" in attrs and attrs["nf"] != "1":
+                params["nf"] = attrs["nf"]
+            m_val = attrs.get("m", attrs.get("mult", "1"))
+            if m_val != "1":
+                params["m"] = m_val
+        elif kind in ("npn", "pnp", "diode", "vswitch"):
             if "model" in attrs and attrs["model"] != kind:
                 params["md"] = attrs["model"]
             if "area" in attrs:
                 params["area"] = attrs["area"]
             if kind in ("npn", "pnp") and "m" in attrs and attrs["m"] != "1":
                 params["m"] = attrs["m"]
+        elif kind == "mutual":
+            if "l1" in attrs:
+                params["l1"] = attrs["l1"]
+            if "l2" in attrs:
+                params["l2"] = attrs["l2"]
+            val = attrs.get("value")
         else:
+            if "model" in attrs:
+                params["md"] = attrs["model"]
             if "value" in attrs:
                 raw_v = attrs["value"]
-                if module_params and raw_v.startswith("{") and raw_v.endswith("}") and raw_v[1:-1] in module_params:
-                    val = module_params[raw_v[1:-1]]
-                else:
-                    val = raw_v
-            if "m" in attrs and attrs["m"] != "1":
-                params["m"] = attrs["m"]
+                val = module_params[raw_v[1:-1]] if (module_params and raw_v.startswith("{") and raw_v.endswith("}") and raw_v[1:-1] in module_params) else raw_v
+            for k_lo, k_hi in (("w", "W"), ("l", "L"), ("mf", "mf")):
+                if k_lo in attrs or k_hi in attrs:
+                    params[k_lo] = attrs.get(k_lo, attrs.get(k_hi, ""))
+            m_val = attrs.get("m", attrs.get("mult", "1"))
+            if m_val != "1":
+                params["m"] = m_val
         devices[ref] = Device(
             ref=ref, kind=kind, variant="svt" if kind in ("nmos", "pmos") else "",
             pins=pins, value=val, params=params,
         )
 
+    instances: dict[str, Instance] = {}
+    for sub_name, sub_pins, ox, oy, orient, attrs in raw_insts:
+        iname = attrs.get("name", f"X{len(instances)}")
+        bindings = {
+            pname: _net_at(int(round(ox + apply_d4(dx, dy, orient)[0])), int(round(oy + apply_d4(dx, dy, orient)[1])))
+            for pname, (dx, dy) in sub_pins.items()
+        }
+        instances[iname] = Instance(name=iname, module_name=sub_name, pin_bindings=bindings)
+        if loaded_modules is not None and sub_name not in loaded_modules:
+            sub_sch = schematic.parent / f"{sub_name}.sch"
+            if sub_sch.is_file():
+                loaded_modules[sub_name] = _extract_xschem_module(sub_sch, sub_name, loaded_modules=loaded_modules)
+
     ports = {lab: Port(name=lab, direction="inout") for lab in sorted(by_port_label)}
-    mod = Module(name=module_name, kind="module", params=dict(module_params or {}), ports=ports, devices=devices, source_path=schematic)
-    return Design(root=mod, modules={module_name: mod})
+    return Module(
+        name=module_name, kind="module", params=dict(module_params or {}),
+        ports=ports, devices=devices, instances=instances, source_path=schematic,
+    )
+
+
+def _extract_xschem_sch_design(
+    schematic: Path, module_name: str, *, module_params: dict[str, str] | None = None,
+) -> Design:
+    """Parse saved Xschem .sch geometry (including hierarchical subcircuits) into a Design."""
+    loaded: dict[str, Module] = {}
+    root_mod = _extract_xschem_module(schematic, module_name, module_params=module_params, loaded_modules=loaded)
+    loaded[module_name] = root_mod
+    return Design(root=root_mod, modules=loaded)
 
 
 def verify_xschem_extraction(

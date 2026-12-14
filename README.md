@@ -1,6 +1,6 @@
 # cktir-eda
 
-Optional **Xschem (`.sch`)**, **KiCad (`.kicad_sch` / `.net`)**, and **LTspice (`.asc` / `.cir`)** schematic backend plugins for [CktIR](https://github.com/why250/cktir).
+Optional **Xschem (`.sch`/`.sym`/`xschemrc`)**, **KiCad (`.kicad_sch`/`.net`)**, and **LTspice (`.asc`/`.cir`)** schematic backend plugins for [CktIR](https://github.com/why250/cktir).
 
 ## Installation
 
@@ -10,10 +10,21 @@ pip install "cktir[eda]"
 pip install "cktir[eda,schematic]"
 ```
 
+## One-Command SPICE-to-Xschem Project Workflow
+
+```bash
+cktir import-spice my_circuit.sp -o ir_out
+cktir materialize ir_out/top.ckt.json -b xschem -o xschem_proj --layout-compiler auto
+```
+
+`XschemBackend.materialize()` writes a complete, hierarchically drillable Xschem project:
+- `<top>.sch` + `<sub.sch>` + generated `<sub.sym>` submodule symbols
+- Native `sky130` / `gf180mcu` / `ihp_sg13g2` PDK symbols and self-contained `cktir_bsrc.sym` / `cktir_vswitch.sym` / `cktir_mutual.sym` stubs
+- Project-local `xschemrc` (`XSCHEM_LIBRARY_PATH` with `.` and `$PDK_ROOT`) and `devices/code_shown.sym` library blocks
+- Companion `<top>.spice` netlist with 1-WL SVS verification (`verify_xschem_extraction`)
+
 ## Registered `cktir.backends` Entry Points
 
-- `xschem` (`XschemBackend`) — D4-aligned `.sch` + `.spice` emission and 1-WL SVS `.sch` extraction (`verify_xschem_extraction`)
+- `xschem` (`XschemBackend`) — D4-aligned hierarchical `.sch`/`.sym`/`xschemrc` + `.spice` emission and 1-WL SVS extraction
 - `kicad` (`KiCadBackend`) — S-expression `.kicad_sch` + `.net` emission
 - `ltspice` (`LTspiceBackend`) — native `.asc` + `.cir` emission
-
-All three backends share the collision-aware orthogonal trunk-and-drop router (`_eda_routing.py`) and optionally consume upstream layout geometry from `cktir-flow` (`cktir materialize -b xschem --layout-compiler auto|builtin|flow`).
