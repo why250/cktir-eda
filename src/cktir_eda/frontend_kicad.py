@@ -74,13 +74,17 @@ def _rot_mm(dx: float, dy: float, deg: float) -> tuple[float, float]:
 def _parse_dev_val_params(kind: str, val: str) -> tuple[str | None, dict[str, str]]:
     params: dict[str, str] = {}
     if kind in ("nmos", "pmos"):
-        if "/" in val:
-            w, l_val = val.split("/", 1)
+        first_tok = val.split()[0] if val.split() else ""
+        if "/" in first_tok:
+            w, l_val = first_tok.split("/", 1)
             if w and w != "?":
                 params["w"] = w.strip()
             if l_val and l_val != "?":
                 params["l"] = l_val.strip()
-            return None, params
+        for k, v in re.findall(r"([A-Za-z_][A-Za-z0-9_]*)=([^\s]+)", val):
+            kl = k.lower()
+            if kl in ("w", "l", "m", "nf"):
+                params[kl] = v
         return None, params
     return (val if val else None), params
 

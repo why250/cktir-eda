@@ -152,3 +152,17 @@ def test_cli_import_project_autodetect_bidirectional(tmp_path: Path, eda: str) -
     reimp = load_design(out_dir / f"{seed.root.name.lower()}.ckt.json")
     assert reimp.ok
     assert check_svs(seed, reimp, allow_port_rename=True).equivalent is True
+
+
+@pytest.mark.parametrize("eda", ("xschem", "kicad", "ltspice"))
+def test_mos_multiplier_m_and_nf_roundtrip_via_native_frontends(tmp_path: Path, eda: str) -> None:
+    """Regression: KiCad/LTspice/Xschem native schematic roundtrip must preserve MOSFET m and nf."""
+    _ensure_registered()
+    diff_stage = CKTIR_REPO / "examples" / "diff_stage.ckt.json"
+    design = load_design(diff_stage)
+    assert design.ok
+
+    rep = evaluate_interop_pair(design, eda, tmp_path / f"diff_{eda}", run_l2=False)
+    assert rep.l1_topology_svs is True, f"{eda} failed native roundtrip: {rep.details}"
+    assert rep.l3_project_ready is True
+    assert rep.tier == "L3"

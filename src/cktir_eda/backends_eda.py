@@ -20,6 +20,11 @@ def _deterministic_uuid(seed: str) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_DNS, f"cktir:{seed}"))
 
 
+def _format_mos_extra_params(dev: object, mod_params: Mapping[str, str]) -> str:
+    extras = [f"{k}={_resolve_param(dev.params[k], mod_params)}" for k in ("m", "nf") if k in dev.params]
+    return (" " + " ".join(extras)) if extras else ""
+
+
 class KiCadBackend:
     """Reference open-source KiCad S-expression netlist (.net) and schematic (.kicad_sch) backend."""
 
@@ -140,7 +145,7 @@ class KiCadBackend:
                 )
             x_mm, y_mm = round(ox_mm, 2), round(oy_mm, 2)
             placed_origins_mm.append((x_mm, y_mm))
-            val = _resolve_param(dev.value, mod.params) if dev.value else (f"{_resolve_param(dev.params.get('w', '?'), mod.params)}/{_resolve_param(dev.params.get('l', '?'), mod.params)}" if dev.kind in ("nmos", "pmos") else dev.variant)
+            val = _resolve_param(dev.value, mod.params) if dev.value else (f"{_resolve_param(dev.params.get('w', '?'), mod.params)}/{_resolve_param(dev.params.get('l', '?'), mod.params)}{_format_mos_extra_params(dev, mod.params)}" if dev.kind in ("nmos", "pmos") else dev.variant)
             fp = str(k_ext.get("footprint") or "")
             sym_lines.extend([
                 f'  (symbol (lib_id "{lib_id}") (at {x_mm:.2f} {y_mm:.2f} 0) (unit 1)',
@@ -266,7 +271,7 @@ class LTspiceBackend:
             x, y = int(round(ox_lt)), int(round(oy_lt))
             placed_origins_lt.append((float(x), float(y)))
             spice_model = str(lt_ext.get("spice_model") or "")
-            val = _resolve_param(dev.value, mod.params) if dev.value else (f"W={_resolve_param(dev.params.get('w', '1u'), mod.params)} L={_resolve_param(dev.params.get('l', '180n'), mod.params)}" if dev.kind in ("nmos", "pmos") else dev.variant)
+            val = _resolve_param(dev.value, mod.params) if dev.value else (f"W={_resolve_param(dev.params.get('w', '1u'), mod.params)} L={_resolve_param(dev.params.get('l', '180n'), mod.params)}{_format_mos_extra_params(dev, mod.params)}" if dev.kind in ("nmos", "pmos") else dev.variant)
             sym_lines.extend([f"SYMBOL {sym} {x} {y} R0", f"SYMATTR InstName {ref}", f"SYMATTR Value {val}"])
             if spice_model:
                 sym_lines.append(f"SYMATTR Value2 {spice_model}")
