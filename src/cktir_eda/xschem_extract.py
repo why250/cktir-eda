@@ -10,7 +10,7 @@ from pathlib import Path
 from cktir.model import Design, Device, Instance, Module, Port
 from cktir.svs import SvsResult, check_svs
 
-from .xschem_pdk import _GENERIC_SYM_MAP, infer_kind_and_pins_from_sym
+from .xschem_pdk import _EXTRA_SPICE_PARAMS, _GENERIC_SYM_MAP, infer_kind_and_pins_from_sym
 from .xschem_sym import parse_xschem_sym_pins
 
 
@@ -57,7 +57,10 @@ def _extract_xschem_module(
     def _parse_attrs(raw_s: str) -> dict[str, str]:
         return {k: (v[1:-1] if len(v) >= 2 and v[0] == '"' and v[-1] == '"' else v) for k, v in kv_re.findall(raw_s)}
 
+    k_block_re = re.compile(r"^K\s+\{(.*)\}\s*$")
+    parsed_mod_params: dict[str, str] = {}
     lab_pin_at: dict[tuple[int, int], list[str]] = {}
+    port_pin_labels: set[str] = set()
     wire_lab_at: dict[tuple[int, int], list[str]] = {}
     raw_devs: list[tuple[str, str, dict[str, tuple[float, float]], int, int, str, dict[str, str]]] = []
     raw_insts: list[tuple[str, dict[str, tuple[float, float]], int, int, str, dict[str, str]]] = []
@@ -65,6 +68,11 @@ def _extract_xschem_module(
 
     for line in schematic.read_text(encoding="utf-8").splitlines():
         s = line.strip()
+        if mk := k_block_re.match(s):
+            k_attrs = _parse_attrs(mk.group(1))
+            if "cktir_params" in k_attrs:
+                parsed_mod_params.update(_parse_attrs(k_attrs["cktir_params"]))
+            continue
         if mw := wire_re.match(s):
             p1, p2 = (int(mw.group(1)), int(mw.group(2))), (int(mw.group(3)), int(mw.group(4)))
             wlab = _parse_attrs(mw.group(5)).get("lab", "")
@@ -82,6 +90,8 @@ def _extract_xschem_module(
                 _find(pt)
                 if attrs.get("lab"):
                     lab_pin_at.setdefault(pt, []).append(attrs["lab"])
+                    if sym != "devices/lab_pin.sym":
+                        port_pin_labels.add(attrs["lab"])
             elif sym in ("devices/code_shown.sym", "devices/code.sym"):
                 continue
             elif (resolved := infer_kind_and_pins_from_sym(sym, attrs)) is not None:
@@ -157,7 +167,7 @@ def _extract_xschem_module(
             root_to_net[r] = f"N_SCH_{anon_idx}"
         return root_to_net[r]
 
-    _std_attr_keys = frozenset({"name", "model", "w", "W", "l", "L", "nf", "m", "mult", "value", "area", "l1", "l2", "mf", "lab", "format"})
+    _std_attr_keys = frozenset({"name", "model", "w", "W", "l", "L", "nf", "m", "mult", "value", "area", "l1", "l2", "mf", "lab", "format"}) | _EXTRA_SPICE_PARAMS
     devices: dict[str, Device] = {}
     for sym, kind, pin_offs, ox, oy, orient, attrs in raw_devs:
         ref = attrs.get("name", f"X{len(devices)}")
@@ -204,6 +214,9 @@ def _extract_xschem_module(
             m_val = attrs.get("m", attrs.get("mult", "1"))
             if m_val != "1":
                 params["m"] = m_val
+        for ek in _EXTRA_SPICE_PARAMS:
+            if ek in attrs and ek not in params:
+                params[ek] = attrs[ek]
         xschem_ext: dict[str, object] = {}
         if sym != _GENERIC_SYM_MAP.get(kind) and not sym.startswith("cktir_"):
             xschem_ext["symbol"] = sym
@@ -225,15 +238,16 @@ def _extract_xschem_module(
             pname: _net_at(int(round(ox + apply_d4(dx, dy, orient)[0])), int(round(oy + apply_d4(dx, dy, orient)[1])))
             for pname, (dx, dy) in sub_pins.items()
         }
-        instances[iname] = Instance(name=iname, module_name=sub_name, pin_bindings=bindings)
+        inst_pbind = {k: v for k, v in attrs.items() if k != "name"}
+        instances[iname] = Instance(name=iname, module_name=sub_name, pin_bindings=bindings, param_bindings=inst_pbind)
         if loaded_modules is not None and sub_name not in loaded_modules:
             sub_sch = schematic.parent / f"{sub_name}.sch"
             if sub_sch.is_file():
                 loaded_modules[sub_name] = _extract_xschem_module(sub_sch, sub_name, loaded_modules=loaded_modules)
 
-    ports = {lab: Port(name=lab, direction="inout") for lab in sorted(by_port_label)}
+    ports = {lab: Port(name=lab, direction="inout") for lab in sorted(port_pin_labels or by_port_label)}
     return Module(
-        name=module_name, kind="module", params=dict(module_params or {}),
+        name=module_name, kind="module", params={**parsed_mod_params, **(module_params or {})},
         ports=ports, devices=devices, instances=instances, source_path=schematic,
     )
 
