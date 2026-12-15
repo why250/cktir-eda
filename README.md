@@ -28,3 +28,8 @@ cktir materialize ir_out/top.ckt.json -b xschem -o xschem_proj --layout-compiler
 - `xschem` (`XschemBackend`) — D4-aligned hierarchical `.sch`/`.sym`/`xschemrc` + `.spice` emission and 1-WL SVS extraction
 - `kicad` (`KiCadBackend`) — S-expression `.kicad_sch` + `.net` emission
 - `ltspice` (`LTspiceBackend`) — native `.asc` + `.cir` emission
+
+## Roadmap
+
+- **Active (`v0.3.0`)**: [Bidirectional EDA Frontends, `extensions` Passthrough & 4×4 Compatibility Matrix Plan](docs/bidirectional-frontends-and-4x4-matrix-plan.md) (`F1–F4`: `XschemFrontend`, `KiCadFrontend`, `LTspiceFrontend` under `cktir.frontends` + lossless `extensions` + 16-pair matrix)
+- **Completed (`v0.2.0`)**: [Xschem Project Materialization Plan](docs/archive/xschem-project-materialization-plan.md) (`E1–E4`)
