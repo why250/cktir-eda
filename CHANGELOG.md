@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.3.1] - 2026-12-15
+- **Preserve MOSFET Multipliers (`m`, `nf`) in KiCad & LTspice Roundtrips (`src/cktir_eda/backends_eda.py`, `src/cktir_eda/frontend_kicad.py`)**: Serialized `m=` and `nf=` parameters in `KiCadBackend` (`.kicad_sch` / `.net`) and `LTspiceBackend` (`.asc`) and parsed them in `KiCadFrontend`, fixing `1-WL SVS` parity on multiplied MOSFET designs such as `cktir/examples/diff_stage.ckt.json`.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added

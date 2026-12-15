@@ -28,7 +28,7 @@ from .xschem_pdk import XschemSymbolSpec, infer_pdk, resolve_xschem_device_symbo
 from .xschem_project import render_code_blocks, write_xschemrc
 from .xschem_sym import parse_xschem_sym_pins, render_xschem_sym
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 __all__ = [
     "D4_ORIENTS",

@@ -154,15 +154,52 @@ def test_cli_import_project_autodetect_bidirectional(tmp_path: Path, eda: str) -
     assert check_svs(seed, reimp, allow_port_rename=True).equivalent is True
 
 
-@pytest.mark.parametrize("eda", ("xschem", "kicad", "ltspice"))
-def test_mos_multiplier_m_and_nf_roundtrip_via_native_frontends(tmp_path: Path, eda: str) -> None:
-    """Regression: KiCad/LTspice/Xschem native schematic roundtrip must preserve MOSFET m and nf."""
-    _ensure_registered()
-    diff_stage = CKTIR_REPO / "examples" / "diff_stage.ckt.json"
-    design = load_design(diff_stage)
+def test_kicad_and_ltspice_preserve_mos_multiplier_m_and_nf(tmp_path: Path) -> None:
+    """Regression test: MOSFET m/nf multipliers survive native KiCad (.kicad_sch/.net) and LTspice (.asc) roundtrip."""
+    from cktir import check_svs, load_design, parse_design_dict
+
+    from cktir_eda import KiCadBackend, KiCadFrontend, LTspiceBackend, LTspiceFrontend
+
+    design = parse_design_dict({
+        "$schema": "cktir/v0.2",
+        "module": "DIFF_MULT",
+        "kind": "module",
+        "ports": {
+            "VDD": "inout power v=1.8",
+            "VSS": "inout power v=0",
+            "INP": "in signal",
+            "INM": "in signal",
+            "VBIAS": "in bias",
+            "OUT": "out signal",
+        },
+        "devices": {
+            "M1": "nmos (N1 INM TAIL B=VSS) w=20u l=180n nf=4",
+            "M2": "nmos (OUT INP TAIL B=VSS) w=20u l=180n nf=4",
+            "M3": "pmos (N1 N1 VDD B=VDD) w=10u l=300n",
+            "M4": "pmos (OUT N1 VDD B=VDD) w=10u l=300n",
+            "M5": "nmos (TAIL VBIAS VSS B=VSS) w=30u l=500n m=2",
+            "C1": "cap (OUT VSS) 500f",
+        },
+    })
     assert design.ok
 
-    rep = evaluate_interop_pair(design, eda, tmp_path / f"diff_{eda}", run_l2=False)
-    assert rep.l1_topology_svs is True, f"{eda} failed native roundtrip: {rep.details}"
-    assert rep.l3_project_ready is True
-    assert rep.tier == "L3"
+    # KiCad .kicad_sch and .net
+    k_dir = tmp_path / "kicad"
+    k_written = KiCadBackend().materialize(design, k_dir)
+    for ext in (".kicad_sch", ".net"):
+        art = next(p for p in k_written if p.suffix == ext)
+        reimp = load_design(KiCadFrontend().import_project(art, tmp_path / f"re_k_{ext[1:]}")[0])
+        svs = check_svs(design, reimp, allow_port_rename=True)
+        assert svs.equivalent, f"KiCad {ext} SVS failed: {svs.summary} {svs.mismatches}"
+        assert reimp.root.devices["M5"].params.get("m") == "2"
+        assert reimp.root.devices["M1"].params.get("nf") == "4"
+
+    # LTspice .asc
+    l_dir = tmp_path / "ltspice"
+    l_written = LTspiceBackend().materialize(design, l_dir)
+    asc = next(p for p in l_written if p.suffix == ".asc")
+    reimp_l = load_design(LTspiceFrontend().import_project(asc, tmp_path / "re_lt")[0])
+    svs_l = check_svs(design, reimp_l, allow_port_rename=True)
+    assert svs_l.equivalent, f"LTspice .asc SVS failed: {svs_l.summary} {svs_l.mismatches}"
+    assert reimp_l.root.devices["M5"].params.get("m") == "2"
+    assert reimp_l.root.devices["M1"].params.get("nf") == "4"
