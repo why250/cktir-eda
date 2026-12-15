@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.3.0] - 2026-12-14
+
+### Added
+- **Symmetric `cktir.frontends` Plugins (`F1–F3`)**:
+  - `XschemFrontend` (`src/cktir_eda/frontend_xschem.py`): imports Xschem `.sch` files and `xschemrc` project directories (flat and hierarchical) into canonical `.ckt.json`, capturing non-default `extensions["xschem"]` (`symbol`, `format`, extra attributes).
+  - `KiCadFrontend` (`src/cktir_eda/frontend_kicad.py`): imports KiCad `.kicad_sch` schematics (balanced S-expression parser, orthogonal T-junction DSU, `global_label` ports, hierarchical sheets) and S-expression `.net` netlists (`(export ` content sniffing), preserving `extensions["kicad"]` (`lib_id`, `footprint`).
+  - `LTspiceFrontend` (`src/cktir_eda/frontend_ltspice.py`): imports native LTspice `.asc` schematics (`WIRE`, `FLAG`, `IOPIN`, `SYMBOL`, `SYMATTR`, `TEXT !...` directives, `R0–R270`/`M0–M270` pin transforms), preserving `extensions["ltspice"]` (`symbol`, `spice_model`, `directives`).
+  - Shared canonical `.ckt.json` serialization & DSU helper (`src/cktir_eda/_frontend_io.py`).
+- **Lossless `extensions` Passthrough in Backends (`F1–F3`)**: `resolve_xschem_device_symbol` / `resolve_xschem_symbol`, `KiCadBackend`, and `LTspiceBackend` honor `extensions["xschem"|"kicad"|"ltspice"]` overrides (from both module-level `extensions[ns]["devices"][ref]` and in-memory `Device.extensions`), resolve module parameters during emission, and emit explicit port markers (`global_label` / `IOPIN`) and 4-pin KiCad MOSFET bulk connections.
+- **Entry-Point Registration & 4×4 Compatibility Matrix (`F4`)**: Registered `xschem`, `kicad`, and `ltspice` under `[project.entry-points."cktir.frontends"]`, bumped dependency to `cktir>=5.2.0`, and added `tests/test_bidirectional_4x4_matrix.py` verifying all 16 `(source -> CktIR -> target -> re-import)` pairs (`1-WL SVS`), lossless `extensions` roundtrips, live `ngspice` `L2` DC parity, CLI `import-project` auto-detection, and `<= 600` LOC / zero extra dependency guardrails.
+
 ## [0.2.0] - 2026-12-14
 
 ### Added

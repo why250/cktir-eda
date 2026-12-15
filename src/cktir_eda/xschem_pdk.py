@@ -143,8 +143,35 @@ def _pdk_sym_path(model: str, pdk: str | None) -> str | None:
     return None
 
 
+def _apply_xschem_ext(spec: XschemSymbolSpec, dev: Device, ext: Mapping[str, object] | None) -> XschemSymbolSpec:
+    merged: dict[str, object] = dict(ext or {})
+    if isinstance(dev.extensions.get("xschem"), Mapping):
+        merged.update(dev.extensions["xschem"])
+    if not merged:
+        return spec
+    sym = str(merged["symbol"]) if merged.get("symbol") else spec.sym_path
+    offsets = dict(_GENERIC_PIN_OFFSETS[sym]) if sym in _GENERIC_PIN_OFFSETS else dict(spec.pin_offsets)
+    attrs = list(spec.attrs)
+    if merged.get("format"):
+        fmt_val = str(merged["format"])
+        attrs = [a for a in attrs if not a.startswith("format=")]
+        attrs.append(f'format="{fmt_val}"')
+    extra_map: dict[str, object] = {}
+    if isinstance(merged.get("attrs"), Mapping):
+        extra_map.update(merged["attrs"])
+    for k, v in merged.items():
+        if k not in ("symbol", "format", "attrs") and v is not None:
+            extra_map[k] = v
+    for k, v in extra_map.items():
+        vs = str(v)
+        attrs = [a for a in attrs if not a.startswith(f"{k}=")]
+        attrs.append(f'{k}="{vs}"' if " " in vs else f"{k}={vs}")
+    return XschemSymbolSpec(sym, offsets, attrs, spec.inline_sym_text if sym == spec.sym_path else None)
+
+
 def resolve_xschem_device_symbol(
     dev: Device, *, pdk: str | None = None, module_params: Mapping[str, str] | None = None,
+    ext_override: Mapping[str, object] | None = None,
 ) -> XschemSymbolSpec:
     """Resolve Xschem symbol path, pin offsets, attributes, and optional stub .sym for any CktIR Device."""
     rp = lambda v: _resolve_param(v, module_params)  # noqa: E731
@@ -153,19 +180,19 @@ def resolve_xschem_device_symbol(
     if dev.kind == "bsrc":
         expr = rp(dev.value or dev.params.get("expr", "V=0"))
         attrs.append(f'value="{expr}"' if " " in expr else f"value={expr}")
-        return XschemSymbolSpec("cktir_bsrc.sym", dict(_BSRC_OFFSETS), attrs, _BSRC_SYM_TEXT)
+        return _apply_xschem_ext(XschemSymbolSpec("cktir_bsrc.sym", dict(_BSRC_OFFSETS), attrs, _BSRC_SYM_TEXT), dev, ext_override)
 
     if dev.kind == "vswitch":
         md = rp(dev.params.get("md", dev.value or "SW"))
         attrs.append(f"model={md}")
-        return XschemSymbolSpec("cktir_vswitch.sym", dict(_VSWITCH_OFFSETS), attrs, _VSWITCH_SYM_TEXT)
+        return _apply_xschem_ext(XschemSymbolSpec("cktir_vswitch.sym", dict(_VSWITCH_OFFSETS), attrs, _VSWITCH_SYM_TEXT), dev, ext_override)
 
     if dev.kind == "mutual":
         l1 = rp(dev.params.get("l1", "L1"))
         l2 = rp(dev.params.get("l2", "L2"))
         val = rp(dev.value or dev.params.get("k", "0.9"))
         attrs.extend([f"l1={l1}", f"l2={l2}", f"value={val}"])
-        return XschemSymbolSpec("cktir_mutual.sym", dict(_MUTUAL_OFFSETS), attrs, _MUTUAL_SYM_TEXT)
+        return _apply_xschem_ext(XschemSymbolSpec("cktir_mutual.sym", dict(_MUTUAL_OFFSETS), attrs, _MUTUAL_SYM_TEXT), dev, ext_override)
 
     md = rp(dev.params.get("md", ""))
     pdk_sym = _pdk_sym_path(md, pdk) if md else None
@@ -178,7 +205,7 @@ def resolve_xschem_device_symbol(
             attrs.append(f"L={rp(dev.params.get('l', dev.params.get('L', '180n')))}")
             attrs.append(f"nf={rp(dev.params.get('nf', '1'))}")
             attrs.append(f"mult={rp(dev.params.get('m', dev.params.get('mult', '1')))}")
-            return XschemSymbolSpec(pdk_sym, offsets, attrs)
+            return _apply_xschem_ext(XschemSymbolSpec(pdk_sym, offsets, attrs), dev, ext_override)
 
         offsets = dict(_PDK_TWO_PIN_OFFSETS)
         attrs.append(f"model={md}")
@@ -187,7 +214,7 @@ def resolve_xschem_device_symbol(
         for k_src, k_dst in (("w", "W"), ("l", "L"), ("mf", "mf"), ("m", "m"), ("mult", "mult")):
             if k_src in dev.params:
                 attrs.append(f"{k_dst}={rp(dev.params[k_src])}")
-        return XschemSymbolSpec(pdk_sym, offsets, attrs)
+        return _apply_xschem_ext(XschemSymbolSpec(pdk_sym, offsets, attrs), dev, ext_override)
 
     sym = _GENERIC_SYM_MAP.get(dev.kind, "devices/res.sym")
     offsets = dict(_GENERIC_PIN_OFFSETS.get(sym, {"P": (0.0, -30.0), "N": (0.0, 30.0)}))
@@ -215,7 +242,7 @@ def resolve_xschem_device_symbol(
         for k in ("w", "l", "mf", "m"):
             if k in dev.params and (k != "m" or rp(dev.params[k]) != "1"):
                 attrs.append(f"{k}={rp(dev.params[k])}")
-    return XschemSymbolSpec(sym, offsets, attrs)
+    return _apply_xschem_ext(XschemSymbolSpec(sym, offsets, attrs), dev, ext_override)
 
 
 def infer_kind_and_pins_from_sym(sym: str, attrs: Mapping[str, str]) -> tuple[str, dict[str, tuple[float, float]]] | None:
@@ -240,4 +267,14 @@ def infer_kind_and_pins_from_sym(sym: str, attrs: Mapping[str, str]) -> tuple[st
         if "ind" in low:
             return "ind", dict(_PDK_TWO_PIN_OFFSETS)
         return "res", dict(_PDK_TWO_PIN_OFFSETS)
+    if "/" in sym and sym.endswith(".sym"):
+        low = (attrs.get("model", "") or sym).lower()
+        for pat, kind in (("pfet", "pmos"), ("pmos", "pmos"), ("nfet", "nmos"), ("nmos", "nmos"),
+                          ("npn", "npn"), ("pnp", "pnp"), ("diode", "diode"), ("vsource", "vsrc"),
+                          ("isource", "isrc"), ("cap", "cap"), ("ind", "ind"), ("res", "res")):
+            if pat in low:
+                return kind, dict(_GENERIC_PIN_OFFSETS[_GENERIC_SYM_MAP[kind]])
     return None
+
+
+resolve_xschem_symbol = resolve_xschem_device_symbol

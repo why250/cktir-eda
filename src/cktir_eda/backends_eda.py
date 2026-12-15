@@ -11,7 +11,9 @@ from cktir.model import Design, Module
 from cktir.motifs import classify_rails
 
 from ._eda_routing import ModuleGeometryPlan, reanchor_geometry_plan, route_nets_orthogonal
+from ._frontend_io import get_device_extension
 from .backend_xschem import _build_neighbor_target_anchors, _place_with_d4_anchors
+from .xschem_pdk import _resolve_param
 
 
 def _deterministic_uuid(seed: str) -> str:
@@ -33,11 +35,26 @@ class KiCadBackend:
         if not design.ok:
             raise ValueError("Cannot emit KiCad netlist for invalid design.")
         mod = design.root
-        lines = ['(export (version "E")', f'  (design (source "{mod.name}.ckt.json") (tool "CktIR"))', "  (components"]
+        port_spec = ",".join(f"{k}:{p.direction}" for k, p in mod.ports.items())
+        lines = [
+            '(export (version "E")',
+            f'  (design (source "{mod.name}.ckt.json") (tool "CktIR")'
+            + (f' (sheet (number "1") (name "/") (title_block (comment (number "1") (value "cktir_ports={port_spec}"))))' if port_spec else "")
+            + ")",
+            "  (components",
+        ]
         for dev in mod.devices.values():
-            val = dev.value or dev.params.get("w") or dev.variant
-            lib, part = self._LIB_MAP.get(dev.kind, f"Device:{dev.kind}").split(":", 1)
-            lines.append(f'    (comp (ref "{dev.ref}") (value "{val}") (libsource (lib "{lib}") (part "{part}")))')
+            k_ext = get_device_extension(mod, dev, "kicad")
+            val = _resolve_param(dev.value, mod.params) if dev.value else (
+                f"{_resolve_param(dev.params.get('w', '1u'), mod.params)}/{_resolve_param(dev.params.get('l', '180n'), mod.params)}"
+                if dev.kind in ("nmos", "pmos")
+                else dev.variant
+            )
+            lib_id = str(k_ext.get("lib_id") or self._LIB_MAP.get(dev.kind, f"Device:{dev.kind}"))
+            lib, part = lib_id.split(":", 1) if ":" in lib_id else ("Device", lib_id)
+            fp = str(k_ext.get("footprint") or "")
+            fp_part = f' (footprint "{fp}")' if fp else ""
+            lines.append(f'    (comp (ref "{dev.ref}") (value "{val}"){fp_part} (libsource (lib "{lib}") (part "{part}")))')
         nets: dict[str, list[tuple[str, str]]] = {}
         for dev in mod.devices.values():
             for pin, net in dev.pins.items():
@@ -50,8 +67,8 @@ class KiCadBackend:
         return "\n".join(lines) + "\n"
 
     _PIN_OFFSETS_MM: dict[str, dict[str, tuple[float, float]]] = {
-        "Device:Q_NMOS_DGS": {"D": (2.54, -5.08), "G": (-5.08, 0.0), "S": (2.54, 5.08)},
-        "Device:Q_PMOS_DGS": {"S": (2.54, -5.08), "G": (-5.08, 0.0), "D": (2.54, 5.08)},
+        "Device:Q_NMOS_DGS": {"D": (2.54, -5.08), "G": (-5.08, 0.0), "S": (2.54, 5.08), "B": (2.54, 0.0)},
+        "Device:Q_PMOS_DGS": {"S": (2.54, -5.08), "G": (-5.08, 0.0), "D": (2.54, 5.08), "B": (2.54, 0.0)},
         "Device:Q_NPN_CBE": {"C": (2.54, -5.08), "B": (-5.08, 0.0), "E": (2.54, 5.08)},
         "Device:Q_PNP_CBE": {"E": (2.54, -5.08), "B": (-5.08, 0.0), "C": (2.54, 5.08)},
         "Device:R": {"P": (0.0, -3.81), "N": (0.0, 3.81)}, "Device:C": {"P": (0.0, -3.81), "N": (0.0, 3.81)},
@@ -63,6 +80,7 @@ class KiCadBackend:
         pos = _compute_grid_positions(mod)
         power, ground = classify_rails(mod)
         all_rails = power | ground
+        port_dir_shape = {"in": "input", "out": "output", "inout": "bidirectional"}
         lines = ["(kicad_sch", "  (version 20231120)", '  (generator "cktir")', f'  (uuid "{_deterministic_uuid(mod.name)}")', '  (paper "A4")']
         net_pins: dict[str, list[tuple[float, float]]] = {}
         all_pin_coords: dict[tuple[float, float], set[str]] = {}
@@ -71,7 +89,11 @@ class KiCadBackend:
         sheet_lines: list[str] = []
 
         def _klabel(net: str, x: float, y: float, seed: str) -> None:
-            label_lines.append(f'  (label "{net}" (at {x:.2f} {y:.2f} 0) (uuid "{_deterministic_uuid(seed)}"))')
+            if net in mod.ports:
+                shape = port_dir_shape.get(mod.ports[net].direction, "bidirectional")
+                label_lines.append(f'  (global_label "{net}" (shape {shape}) (at {x:.2f} {y:.2f} 0) (uuid "{_deterministic_uuid(seed)}"))')
+            else:
+                label_lines.append(f'  (label "{net}" (at {x:.2f} {y:.2f} 0) (uuid "{_deterministic_uuid(seed)}"))')
 
         inst_x_mm, inst_y_mm, x_dev_offset = 38.1, 40.64, 63.5 if mod.instances else 0.0
         for inst in mod.instances.values():
@@ -104,8 +126,10 @@ class KiCadBackend:
         upstream = reanchor_geometry_plan(geometry_plan, mod.devices, 2.54, lambda _r, _d: ("R0",), scale=0.127, min_sep_x=20.32, min_sep_y=15.24) if geometry_plan is not None else {}
         for ref, dev in mod.devices.items():
             col, row = pos[ref]
-            lib_id = self._LIB_MAP.get(dev.kind, "Device:R")
-            offsets = self._PIN_OFFSETS_MM.get(lib_id, {"P": (0.0, -3.81), "N": (0.0, 3.81)})
+            k_ext = get_device_extension(mod, dev, "kicad")
+            default_lib_id = self._LIB_MAP.get(dev.kind, "Device:R")
+            lib_id = str(k_ext.get("lib_id") or default_lib_id)
+            offsets = self._PIN_OFFSETS_MM.get(lib_id) or self._PIN_OFFSETS_MM.get(default_lib_id, {"P": (0.0, -3.81), "N": (0.0, 3.81)})
             if ref in upstream:
                 _orient, ox_mm, oy_mm = upstream[ref]
             else:
@@ -116,13 +140,17 @@ class KiCadBackend:
                 )
             x_mm, y_mm = round(ox_mm, 2), round(oy_mm, 2)
             placed_origins_mm.append((x_mm, y_mm))
-            val = dev.value or (f"{dev.params.get('w', '?')}/{dev.params.get('l', '?')}" if dev.kind in ("nmos", "pmos") else dev.variant)
+            val = _resolve_param(dev.value, mod.params) if dev.value else (f"{_resolve_param(dev.params.get('w', '?'), mod.params)}/{_resolve_param(dev.params.get('l', '?'), mod.params)}" if dev.kind in ("nmos", "pmos") else dev.variant)
+            fp = str(k_ext.get("footprint") or "")
             sym_lines.extend([
                 f'  (symbol (lib_id "{lib_id}") (at {x_mm:.2f} {y_mm:.2f} 0) (unit 1)',
                 f'    (uuid "{_deterministic_uuid(f"{mod.name}:{ref}")}")',
                 f'    (property "Reference" "{ref}" (at {x_mm + 5.08:.2f} {y_mm - 2.54:.2f} 0))',
-                f'    (property "Value" "{val}" (at {x_mm + 5.08:.2f} {y_mm + 2.54:.2f} 0))', "  )",
+                f'    (property "Value" "{val}" (at {x_mm + 5.08:.2f} {y_mm + 2.54:.2f} 0))',
             ])
+            if fp:
+                sym_lines.append(f'    (property "Footprint" "{fp}" (at {x_mm + 5.08:.2f} {y_mm + 5.08:.2f} 0))')
+            sym_lines.append("  )")
             for pin_name, net in dev.pins.items():
                 if pin_name not in offsets:
                     continue
@@ -186,18 +214,26 @@ class LTspiceBackend:
     def render_ltspice_asc(self, mod: Module, *, geometry_plan: ModuleGeometryPlan | None = None) -> str:
         pos = _compute_grid_positions(mod)
         power, ground = classify_rails(mod)
+        iopin_dir = {"in": "In", "out": "Out", "inout": "BiDir"}
         lines = ["Version 4", "SHEET 1 1600 1000"]
         net_pins: dict[str, list[tuple[int, int]]] = {}
         all_pin_coords_lt: dict[tuple[float, float], set[str]] = {}
         flag_lines: list[str] = []
         sym_lines: list[str] = []
 
+        def _emit_flag(px: int, py: int, net: str) -> None:
+            if net in mod.ports:
+                flag_lines.append(f"FLAG {px} {py} {net}")
+                flag_lines.append(f"IOPIN {px} {py} {iopin_dir.get(mod.ports[net].direction, 'BiDir')}")
+            elif net in ground:
+                flag_lines.append(f"FLAG {px} {py} 0")
+            else:
+                flag_lines.append(f"FLAG {px} {py} {net}")
+
         def _record_lt_pin(px: int, py: int, net: str) -> None:
             all_pin_coords_lt.setdefault((float(px), float(py)), set()).add(net)
-            if net in ground:
-                flag_lines.append(f"FLAG {px} {py} 0")
-            elif net in power:
-                flag_lines.append(f"FLAG {px} {py} {net}")
+            if net in ground or net in power:
+                _emit_flag(px, py, net)
             else:
                 net_pins.setdefault(net, []).append((px, py))
 
@@ -214,8 +250,10 @@ class LTspiceBackend:
         upstream = reanchor_geometry_plan(geometry_plan, mod.devices, 16.0, lambda _r, _d: ("R0",), scale=0.8, min_sep_x=112.0, min_sep_y=112.0) if geometry_plan is not None else {}
         for ref, dev in mod.devices.items():
             col, row = pos[ref]
-            sym = self._SYM_MAP.get(dev.kind, "res")
-            offsets = self._PIN_OFFSETS.get(sym, {"P": (16, 0), "N": (16, 64)})
+            lt_ext = get_device_extension(mod, dev, "ltspice")
+            default_sym = self._SYM_MAP.get(dev.kind, "res")
+            sym = str(lt_ext.get("symbol") or default_sym)
+            offsets = self._PIN_OFFSETS.get(sym) or self._PIN_OFFSETS.get(default_sym, {"P": (16, 0), "N": (16, 64)})
             offsets_f = {k: (float(vx), float(vy)) for k, (vx, vy) in offsets.items()}
             if ref in upstream:
                 _orient, ox_lt, oy_lt = upstream[ref]
@@ -227,8 +265,11 @@ class LTspiceBackend:
                 )
             x, y = int(round(ox_lt)), int(round(oy_lt))
             placed_origins_lt.append((float(x), float(y)))
-            val = dev.value or (f"W={dev.params.get('w', '1u')} L={dev.params.get('l', '180n')}" if dev.kind in ("nmos", "pmos") else dev.variant)
+            spice_model = str(lt_ext.get("spice_model") or "")
+            val = _resolve_param(dev.value, mod.params) if dev.value else (f"W={_resolve_param(dev.params.get('w', '1u'), mod.params)} L={_resolve_param(dev.params.get('l', '180n'), mod.params)}" if dev.kind in ("nmos", "pmos") else dev.variant)
             sym_lines.extend([f"SYMBOL {sym} {x} {y} R0", f"SYMATTR InstName {ref}", f"SYMATTR Value {val}"])
+            if spice_model:
+                sym_lines.append(f"SYMATTR Value2 {spice_model}")
             for pin_name, net in dev.pins.items():
                 if pin_name in offsets:
                     px, py = x + offsets[pin_name][0], y + offsets[pin_name][1]
@@ -238,12 +279,12 @@ class LTspiceBackend:
 
         for net, pts in sorted(net_pins.items()):
             if pts:
-                flag_lines.append(f"FLAG {pts[0][0]} {pts[0][1]} {net}")
+                _emit_flag(pts[0][0], pts[0][1], net)
         plan = route_nets_orthogonal(net_pins_f, grid_step=16.0, all_pin_coords=all_pin_coords_lt, avoid_collisions=True)
         wire_lines = [f"WIRE {int(round(w.x1))} {int(round(w.y1))} {int(round(w.x2))} {int(round(w.y2))}" for w in plan.wires]
         for sx, sy, net in plan.stub_pins:
             if len(net_pins.get(net, [])) > 1:
-                flag_lines.append(f"FLAG {int(round(sx))} {int(round(sy))} {net}")
+                _emit_flag(int(round(sx)), int(round(sy)), net)
         lines.extend([*wire_lines, *flag_lines, *sym_lines])
         return "\n".join(lines) + "\n"
 
@@ -259,9 +300,6 @@ class LTspiceBackend:
             asc_path.write_text(self.render_ltspice_asc(mod, geometry_plan=geometry_plan.get(mod.name) if geometry_plan else None), encoding="utf-8")
             written.append(asc_path)
         return written
-
-
-
 
 
 __all__ = ["KiCadBackend", "LTspiceBackend"]

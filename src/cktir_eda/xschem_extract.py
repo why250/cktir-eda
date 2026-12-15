@@ -10,7 +10,7 @@ from pathlib import Path
 from cktir.model import Design, Device, Instance, Module, Port
 from cktir.svs import SvsResult, check_svs
 
-from .xschem_pdk import infer_kind_and_pins_from_sym
+from .xschem_pdk import _GENERIC_SYM_MAP, infer_kind_and_pins_from_sym
 from .xschem_sym import parse_xschem_sym_pins
 
 
@@ -157,8 +157,9 @@ def _extract_xschem_module(
             root_to_net[r] = f"N_SCH_{anon_idx}"
         return root_to_net[r]
 
+    _std_attr_keys = frozenset({"name", "model", "w", "W", "l", "L", "nf", "m", "mult", "value", "area", "l1", "l2", "mf", "lab", "format"})
     devices: dict[str, Device] = {}
-    for _sym, kind, pin_offs, ox, oy, orient, attrs in raw_devs:
+    for sym, kind, pin_offs, ox, oy, orient, attrs in raw_devs:
         ref = attrs.get("name", f"X{len(devices)}")
         pins = {
             pname: _net_at(int(round(ox + apply_d4(dx, dy, orient)[0])), int(round(oy + apply_d4(dx, dy, orient)[1])))
@@ -203,9 +204,18 @@ def _extract_xschem_module(
             m_val = attrs.get("m", attrs.get("mult", "1"))
             if m_val != "1":
                 params["m"] = m_val
+        xschem_ext: dict[str, object] = {}
+        if sym != _GENERIC_SYM_MAP.get(kind) and not sym.startswith("cktir_"):
+            xschem_ext["symbol"] = sym
+        if "format" in attrs and kind not in ("npn", "pnp", "diode"):
+            xschem_ext["format"] = attrs["format"]
+        extra_attrs = {k: v for k, v in attrs.items() if k not in _std_attr_keys}
+        if extra_attrs:
+            xschem_ext["attrs"] = extra_attrs
         devices[ref] = Device(
             ref=ref, kind=kind, variant="svt" if kind in ("nmos", "pmos") else "",
             pins=pins, value=val, params=params,
+            extensions={"xschem": xschem_ext} if xschem_ext else {},
         )
 
     instances: dict[str, Instance] = {}

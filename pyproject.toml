@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cktir-eda"
-version = "0.2.0"
-description = "Optional Xschem, KiCad, and LTspice schematic backend plugins for CktIR"
+version = "0.3.0"
+description = "Optional Xschem, KiCad, and LTspice bidirectional EDA frontend and backend plugins for CktIR"
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.11"
@@ -25,7 +25,7 @@ classifiers = [
   "Topic :: Scientific/Engineering :: Electronic Design Automation (EDA)",
 ]
 dependencies = [
-  "cktir>=5.0.0",
+  "cktir>=5.2.0",
 ]
 
 [project.urls]
@@ -46,6 +46,11 @@ dev = [
 xschem = "cktir_eda.backend_xschem:XschemBackend"
 kicad = "cktir_eda.backends_eda:KiCadBackend"
 ltspice = "cktir_eda.backends_eda:LTspiceBackend"
+
+[project.entry-points."cktir.frontends"]
+xschem = "cktir_eda.frontend_xschem:XschemFrontend"
+kicad = "cktir_eda.frontend_kicad:KiCadFrontend"
+ltspice = "cktir_eda.frontend_ltspice:LTspiceFrontend"
 
 [tool.setuptools.packages.find]
 where = ["src"]

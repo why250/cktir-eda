@@ -1,4 +1,4 @@
-"""Optional Xschem, KiCad, and LTspice schematic backend plugins for CktIR."""
+"""Optional Xschem, KiCad, and LTspice bidirectional EDA frontend and backend plugins for CktIR."""
 from __future__ import annotations
 
 from ._eda_routing import (
@@ -20,22 +20,28 @@ from .backend_xschem import (
     verify_eda_roundtrip_svs,
 )
 from .backends_eda import KiCadBackend, LTspiceBackend
+from .frontend_kicad import KiCadFrontend
+from .frontend_ltspice import LTspiceFrontend
+from .frontend_xschem import XschemFrontend
 from .xschem_extract import verify_xschem_extraction
-from .xschem_pdk import XschemSymbolSpec, infer_pdk, resolve_xschem_device_symbol
+from .xschem_pdk import XschemSymbolSpec, infer_pdk, resolve_xschem_device_symbol, resolve_xschem_symbol
 from .xschem_project import render_code_blocks, write_xschemrc
 from .xschem_sym import parse_xschem_sym_pins, render_xschem_sym
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
     "D4_ORIENTS",
     "KiCadBackend",
+    "KiCadFrontend",
     "LTspiceBackend",
+    "LTspiceFrontend",
     "ModuleGeometryPlan",
     "PlacedSymbolPlan",
     "RoutedWire",
     "RoutingPlan",
     "XschemBackend",
+    "XschemFrontend",
     "XschemSymbolSpec",
     "__version__",
     "_build_neighbor_target_anchors",
@@ -48,6 +54,7 @@ __all__ = [
     "render_xschem_sym",
     "resolve_upstream_geometry",
     "resolve_xschem_device_symbol",
+    "resolve_xschem_symbol",
     "route_nets_orthogonal",
     "solve_d4_zero_jog_origin",
     "verify_eda_roundtrip_svs",

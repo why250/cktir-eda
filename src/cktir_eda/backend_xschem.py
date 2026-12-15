@@ -10,6 +10,7 @@ from cktir.motifs import classify_rails, detect_motifs
 from cktir.svs import check_svs
 
 from ._eda_routing import ModuleGeometryPlan, reanchor_geometry_plan, route_nets_orthogonal
+from ._frontend_io import get_device_extension
 from .xschem_extract import _extract_xschem_sch_design, _norm_design_for_xschem_svs, verify_xschem_extraction
 from .xschem_pdk import infer_pdk, resolve_xschem_device_symbol
 from .xschem_project import render_code_blocks, write_xschemrc
@@ -231,7 +232,7 @@ class XschemBackend:
         eff_pdk = pdk or infer_pdk(mod)
         for ref, dev in mod.devices.items():
             col, row = pos[ref]
-            spec = resolve_xschem_device_symbol(dev, pdk=eff_pdk, module_params=mod.params)
+            spec = resolve_xschem_device_symbol(dev, pdk=eff_pdk, module_params=mod.params, ext_override=get_device_extension(mod, dev, "xschem"))
             sym, offsets, attrs = spec.sym_path, spec.pin_offsets, spec.attrs
             if spec.inline_sym_text and collected_stubs is not None:
                 collected_stubs[sym] = spec.inline_sym_text

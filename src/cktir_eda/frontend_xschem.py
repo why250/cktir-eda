@@ -1,0 +1,55 @@
+"""Xschem (.sch / xschemrc project) frontend plugin for CktIR (cktir.frontends)."""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from ._frontend_io import write_design_to_ckt_json
+from .xschem_extract import _extract_xschem_sch_design
+
+
+def _is_xschem_sch(path: Path) -> bool:
+    if path.suffix.lower() != ".sch":
+        return False
+    if not path.exists():
+        return True
+    if not path.is_file():
+        return False
+    head = path.read_text(encoding="utf-8", errors="ignore")[:256]
+    return "v {xschem " in head
+
+
+def _pick_top_sch(project_dir: Path) -> Path:
+    sch_files = sorted(project_dir.glob("*.sch"))
+    if not sch_files:
+        raise FileNotFoundError(f"No .sch files found in Xschem project directory '{project_dir}'.")
+    sym_stems = {p.stem for p in project_dir.glob("*.sym")}
+    top_candidates = [p for p in sch_files if p.stem not in sym_stems]
+    return top_candidates[0] if top_candidates else sch_files[0]
+
+
+class XschemFrontend:
+    """Import Xschem .sch schematics (or xschemrc project directories) into canonical .ckt.json."""
+
+    name = "xschem"
+    extensions: tuple[str, ...] = (".sch",)
+
+    def can_import(self, path: Path) -> bool:
+        p = Path(path)
+        if p.is_dir():
+            return (p / "xschemrc").is_file() and any(p.glob("*.sch"))
+        return _is_xschem_sch(p)
+
+    def import_project(
+        self, path: Path, out_dir: Path, *, pdk: str | None = None, **kwargs: Any,
+    ) -> list[Path]:
+        p = Path(path)
+        sch_path = _pick_top_sch(p) if p.is_dir() else p
+        if not sch_path.is_file():
+            raise FileNotFoundError(f"Xschem schematic not found: '{sch_path}'.")
+        mod_name = str(kwargs.get("module_name") or sch_path.stem)
+        design = _extract_xschem_sch_design(sch_path, mod_name)
+        return write_design_to_ckt_json(design, Path(out_dir))
+
+
+__all__ = ["XschemFrontend"]
