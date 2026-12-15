@@ -14,16 +14,25 @@ jobs:
         python-version: ["3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: cktir-eda
+      - uses: actions/checkout@v4
+        with:
+          repository: why250/cktir
+          ref: main
+          path: cktir
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install "git+https://github.com/why250/cktir.git@main"
-          pip install --no-deps -e .
-          pip install pytest>=8.0 ruff>=0.6.0
+          pip install -e ./cktir
+          pip install --no-deps -e ./cktir-eda
+          pip install "pytest>=8.0" "ruff>=0.6.0"
       - name: Lint with ruff
+        working-directory: cktir-eda
         run: ruff check src tests
       - name: Run unit tests
+        working-directory: cktir-eda
         run: pytest -q
