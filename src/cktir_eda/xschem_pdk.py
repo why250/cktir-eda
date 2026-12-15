@@ -107,6 +107,23 @@ T {K=@value} -32 4 0 0 0.2 0.2 {}
 """
 
 
+_EXTRA_SPICE_PARAMS: frozenset[str] = frozenset({
+    "ad", "as", "pd", "ps", "nrd", "nrs", "sa", "sb", "sd", "ic", "tc1", "tc2", "vm",
+    "v0", "v1", "td", "tr", "tf", "pw", "per", "ac", "dc", "phase", "freq", "amp",
+})
+
+
+def _fmt_attr(k: str, v: str) -> str:
+    return f'{k}="{v}"' if any(ch.isspace() for ch in v) else f"{k}={v}"
+
+
+def _append_extra_spice_params(attrs: list[str], dev: Device, rp) -> None:
+    existing = {a.split("=", 1)[0] for a in attrs}
+    for k, v in sorted(dev.params.items()):
+        if k in _EXTRA_SPICE_PARAMS and k not in existing:
+            attrs.append(_fmt_attr(k, rp(v)))
+
+
 def _resolve_param(val: str, module_params: Mapping[str, str] | None) -> str:
     if module_params and val.startswith("{") and val.endswith("}") and val[1:-1] in module_params:
         return module_params[val[1:-1]]
@@ -205,6 +222,7 @@ def resolve_xschem_device_symbol(
             attrs.append(f"L={rp(dev.params.get('l', dev.params.get('L', '180n')))}")
             attrs.append(f"nf={rp(dev.params.get('nf', '1'))}")
             attrs.append(f"mult={rp(dev.params.get('m', dev.params.get('mult', '1')))}")
+            _append_extra_spice_params(attrs, dev, rp)
             return _apply_xschem_ext(XschemSymbolSpec(pdk_sym, offsets, attrs), dev, ext_override)
 
         offsets = dict(_PDK_TWO_PIN_OFFSETS)
@@ -214,6 +232,7 @@ def resolve_xschem_device_symbol(
         for k_src, k_dst in (("w", "W"), ("l", "L"), ("mf", "mf"), ("m", "m"), ("mult", "mult")):
             if k_src in dev.params:
                 attrs.append(f"{k_dst}={rp(dev.params[k_src])}")
+        _append_extra_spice_params(attrs, dev, rp)
         return _apply_xschem_ext(XschemSymbolSpec(pdk_sym, offsets, attrs), dev, ext_override)
 
     sym = _GENERIC_SYM_MAP.get(dev.kind, "devices/res.sym")
@@ -242,6 +261,7 @@ def resolve_xschem_device_symbol(
         for k in ("w", "l", "mf", "m"):
             if k in dev.params and (k != "m" or rp(dev.params[k]) != "1"):
                 attrs.append(f"{k}={rp(dev.params[k])}")
+    _append_extra_spice_params(attrs, dev, rp)
     return _apply_xschem_ext(XschemSymbolSpec(sym, offsets, attrs), dev, ext_override)
 
 

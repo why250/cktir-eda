@@ -185,7 +185,9 @@ class XschemBackend:
         mirror_right_refs = {m.devices[1] for m in motifs if m.kind == "diff_pair" and len(m.devices) == 2}
         mirror_left_refs = {m.devices[0] for m in motifs if m.kind == "current_mirror" and len(m.devices) >= 2}
 
-        lines = ["v {xschem version=3.4.5 file_version=1.2}", "G {}", "K {}", "V {}", "S {}", "E {}"]
+        k_props = " ".join(f"{k}={v}" for k, v in sorted(mod.params.items()))
+        k_line = f'K {{cktir_params="{k_props}"}}' if k_props else "K {}"
+        lines = ["v {xschem version=3.4.5 file_version=1.2}", "G {}", k_line, "V {}", "S {}", "E {}"]
         net_pins_f: dict[str, list[tuple[float, float]]] = {}
         all_pin_coords: dict[tuple[float, float], set[str]] = {}
         placed_origins: list[tuple[float, float]] = []
@@ -205,10 +207,15 @@ class XschemBackend:
                 psym = "devices/lab_pin.sym"
             lines.append(f"C {{{psym}}} {px} {py} 0 0 {{name={name} lab={net}}}")
 
-        inst_y = 120
+        inst_cursor_y = 120
         for inst in mod.instances.values():
             sub_offs = (sub_pin_offsets or {}).get(inst.module_name, {})
-            lines.append(f"C {{{inst.module_name}.sym}} 120 {inst_y} 0 0 {{name={inst.name}}}")
+            half_h = int(max((abs(dy) for _, dy in sub_offs.values()), default=60))
+            inst_y = int(round((inst_cursor_y + half_h) / 20.0)) * 20
+            inst_attrs = [f"name={inst.name}"]
+            for pk, pv in sorted(inst.param_bindings.items()):
+                inst_attrs.append(f'{pk}="{pv}"' if any(ch.isspace() for ch in pv) else f"{pk}={pv}")
+            lines.append(f"C {{{inst.module_name}.sym}} 120 {inst_y} 0 0 {{{' '.join(inst_attrs)}}}")
             placed_origins.append((120.0, float(inst_y)))
             for p_idx, (pname, net) in enumerate(inst.pin_bindings.items()):
                 if pname in sub_offs:
@@ -220,8 +227,7 @@ class XschemBackend:
                 all_pin_coords.setdefault((float(px), float(py)), set()).add(net)
                 if net not in all_rails:
                     net_pins_f.setdefault(net, []).append((float(px), float(py)))
-            span_y = int(max((abs(dy) for _, dy in sub_offs.values()), default=60)) * 2 + 120
-            inst_y += max(200, span_y, len(inst.pin_bindings) * 40 + 80)
+            inst_cursor_y = inst_y + max(half_h, len(inst.pin_bindings) * 20) + 120
 
         def _xschem_allowed(r: str, d: object) -> tuple[str, ...]:
             if r in (mirror_right_refs | mirror_left_refs):
@@ -232,7 +238,7 @@ class XschemBackend:
         eff_pdk = pdk or infer_pdk(mod)
         for ref, dev in mod.devices.items():
             col, row = pos[ref]
-            spec = resolve_xschem_device_symbol(dev, pdk=eff_pdk, module_params=mod.params, ext_override=get_device_extension(mod, dev, "xschem"))
+            spec = resolve_xschem_device_symbol(dev, pdk=eff_pdk, module_params=None, ext_override=get_device_extension(mod, dev, "xschem"))
             sym, offsets, attrs = spec.sym_path, spec.pin_offsets, spec.attrs
             if spec.inline_sym_text and collected_stubs is not None:
                 collected_stubs[sym] = spec.inline_sym_text

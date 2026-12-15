@@ -187,3 +187,116 @@ XC1 VCTRL VSS sky130_fd_pr__cap_mim_m3_1 w=10u l=10u mf=4
             cwd=str(xschem_dir), capture_output=True, text=True, timeout=60, check=False,
         )
         assert cp.returncode == 0, cp.stderr
+
+
+def test_xschem_preserves_hierarchical_param_bindings_and_extra_spice_params(tmp_path: Path) -> None:
+    """Regression for sky130_serdes_5g: subckt param_bindings, BSIM4/varactor/pulse params, and lab_pin ports."""
+    child = Module(
+        name="SERDES_NFET_WRAP",
+        kind="module",
+        params={"w": "1", "l": "0.15", "nf": "1"},
+        ports={p: Port(name=p, direction="inout") for p in ("D", "G", "S", "B")},
+        devices={
+            "Xmos": Device(
+                ref="Xmos",
+                kind="nmos",
+                variant="std",
+                pins={"D": "D", "G": "G", "S": "S", "B": "B"},
+                params={
+                    "md": "sky130_fd_pr__nfet_01v8",
+                    "w": "{w}",
+                    "l": "{l}",
+                    "nf": "{nf}",
+                    "ad": "0.58",
+                    "as": "0.58",
+                    "pd": "4.58",
+                    "ps": "4.58",
+                },
+            ),
+        },
+        instances={},
+    )
+    top = Module(
+        name="SERDES_PARAM_TOP",
+        kind="module",
+        params={"v_zap": "2000"},
+        ports={p: Port(name=p, direction="inout") for p in ("IN", "OUT", "VDD", "VSS")},
+        devices={
+            "Xvar": Device(
+                ref="Xvar",
+                kind="cap",
+                variant="std",
+                pins={"P": "OUT", "N": "VSS"},
+                params={"md": "sky130_fd_pr__cap_var_lvt", "w": "5.2", "l": "0.5", "vm": "6"},
+            ),
+            "Chbm": Device(ref="Chbm", kind="cap", variant="std", pins={"P": "IN", "N": "VSS"}, value="100p", params={"ic": "{v_zap}"}),
+            "Vctrl": Device(
+                ref="Vctrl",
+                kind="vsrc",
+                variant="pulse",
+                pins={"P": "IN", "N": "VSS"},
+                params={"v0": "0", "v1": "5", "td": "1n", "tr": "200p", "tf": "200p", "pw": "1u", "per": "2u"},
+            ),
+        },
+        instances={
+            "Xmn1": Instance(
+                name="Xmn1",
+                module_name="SERDES_NFET_WRAP",
+                pin_bindings={"D": "OUT", "G": "IN", "S": "VSS", "B": "VSS"},
+                param_bindings={"w": "4", "l": "0.18", "nf": "4"},
+            ),
+            "Xmn2": Instance(
+                name="Xmn2",
+                module_name="SERDES_NFET_WRAP",
+                pin_bindings={"D": "VDD", "G": "OUT", "S": "n_mid", "B": "VSS"},
+                param_bindings={"w": "8", "l": "0.18", "nf": "8"},
+            ),
+        },
+    )
+    design = Design(root=top, modules={top.name: top, child.name: child})
+    out_dir = tmp_path / "xschem"
+    XschemBackend().materialize(design, out_dir)
+    res = verify_xschem_extraction(design, out_dir / "SERDES_PARAM_TOP.sch", tmp_path / "svs", allow_port_rename=True)
+    assert res.equivalent, res
+
+
+def test_xschem_tall_stacked_subcircuit_instances_do_not_overlap(tmp_path: Path) -> None:
+    """Regression for sky130_serdes_pi_v4_5g: tall multi-pin subcircuit instances must not overlap vertically."""
+    wide_ports = [f"P{i}" for i in range(16)] + ["VDD", "VSS"]
+    child = Module(
+        name="WIDE_MIXER",
+        kind="module",
+        ports={p: Port(name=p, direction="inout") for p in wide_ports},
+        devices={
+            f"R{i}": Device(ref=f"R{i}", kind="res", variant="std", pins={"P": f"P{i}", "N": "VSS"}, value="1k")
+            for i in range(16)
+        } | {"Rsup": Device(ref="Rsup", kind="res", variant="std", pins={"P": "VDD", "N": "VSS"}, value="10k")},
+        instances={},
+    )
+    small = Module(
+        name="TINY_INV",
+        kind="module",
+        ports={p: Port(name=p, direction="inout") for p in ("A", "Y", "VDD", "VSS")},
+        devices={"R1": Device(ref="R1", kind="res", variant="std", pins={"P": "A", "N": "Y"}, value="1k")},
+        instances={},
+    )
+    top_ports = ["IN", "OUT", "VDD", "VSS"] + [f"S{i}" for i in range(16)]
+    top = Module(
+        name="STACKED_TOP",
+        kind="module",
+        ports={p: Port(name=p, direction="inout") for p in top_ports},
+        devices={},
+        instances={
+            "Xsmall": Instance(name="Xsmall", module_name="TINY_INV", pin_bindings={"A": "IN", "Y": "OUT", "VDD": "VDD", "VSS": "VSS"}),
+            "Xwide": Instance(
+                name="Xwide",
+                module_name="WIDE_MIXER",
+                pin_bindings={f"P{i}": f"S{i}" for i in range(16)} | {"VDD": "VDD", "VSS": "VSS"},
+            ),
+        },
+    )
+    design = Design(root=top, modules={top.name: top, child.name: child, small.name: small})
+    out_dir = tmp_path / "xschem"
+    XschemBackend().materialize(design, out_dir)
+    res = verify_xschem_extraction(design, out_dir / "STACKED_TOP.sch", tmp_path / "svs", allow_port_rename=True)
+    assert res.equivalent, res
