@@ -70,7 +70,8 @@ def _format_device_line(dev: Device) -> str:
     for k, v in dev.params.items():
         if v == "":
             continue
-        vs = f'"{v}"' if (" " in str(v) and not (str(v).startswith('"') and str(v).endswith('"'))) else str(v)
+        sv = str(v)
+        vs = f'"{sv}"' if ((" " in sv or (dev.kind == "bsrc" and k.lower() in ("v", "i"))) and not (sv.startswith('"') and sv.endswith('"'))) else sv
         parts.append(f"{k}={vs}")
     return " ".join(parts)
 

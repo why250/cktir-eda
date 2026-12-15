@@ -34,6 +34,7 @@ def _infer_kind_from_sym(sym: str) -> str:
     if base in _INV_SYM_MAP:
         return _INV_SYM_MAP[base]
     for pat, kind in (
+        ("vswitch", "vswitch"), ("bsrc", "bsrc"),
         ("pmos", "pmos"), ("pfet", "pmos"), ("nmos", "nmos"), ("nfet", "nmos"),
         ("pnp", "pnp"), ("npn", "npn"), ("voltage", "vsrc"), ("current", "isrc"),
         ("diode", "diode"), ("ind", "ind"), ("cap", "cap"), ("res", "res"),
@@ -43,14 +44,33 @@ def _infer_kind_from_sym(sym: str) -> str:
     return "res"
 
 
+_MUTUAL_RE = re.compile(r"^([Kk][A-Za-z0-9_]+)\s+([A-Za-z0-9_]+)\s+([A-Za-z0-9_]+)\s+([^\s]+)$")
+
+
 def _parse_ltspice_val_params(kind: str, val_s: str, val2_s: str) -> tuple[str | None, dict[str, str]]:
     params: dict[str, str] = {}
     if kind in ("nmos", "pmos"):
         for k, v in re.findall(r"([A-Za-z_][A-Za-z0-9_]*)=([^\s]+)", f"{val_s} {val2_s}"):
             kl = k.lower()
-            if kl in ("w", "l", "m", "nf"):
+            if kl in ("w", "l", "m", "nf", "md"):
                 params[kl] = v
         return None, params
+    if kind == "bsrc":
+        m = re.match(r"^\s*([VIvi])\s*=\s*(.+)$", val_s.strip())
+        if m:
+            return None, {m.group(1).lower(): m.group(2).strip()}
+        return (val_s.strip() or None), params
+    if kind in ("res", "cap", "ind", "diode", "vswitch"):
+        rest: list[str] = []
+        for tok in val_s.split():
+            if "=" in tok:
+                k, v = tok.split("=", 1)
+                if k.strip() and v.strip():
+                    params[k.strip().lower()] = v.strip()
+                    continue
+            rest.append(tok)
+        val_out = " ".join(rest).strip()
+        return (val_out if val_out else None), params
     val = val_s.strip() or None
     return val, params
 
@@ -179,8 +199,17 @@ def _extract_ltspice_module(path: Path, mod_name: str, loaded: dict[str, Module]
             extensions={"ltspice": lt_ext} if lt_ext else {},
         )
 
+    rem_directives: list[str] = []
+    for dline in directives:
+        m_mut = _MUTUAL_RE.match(dline.strip())
+        if m_mut:
+            kref, l1, l2, kval = m_mut.groups()
+            devices[kref] = Device(ref=kref, kind="mutual", variant="", pins={}, value=kval, params={"l1": l1, "l2": l2})
+        else:
+            rem_directives.append(dline)
+
     ports = {pname: Port(name=pname, direction=pdir) for pname, pdir in sorted(port_dirs.items())}
-    mod_ext = {"ltspice": {"directives": directives}} if directives else {}
+    mod_ext = {"ltspice": {"directives": rem_directives}} if rem_directives else {}
     return Module(
         name=mod_name, kind="module", ports=ports, devices=devices, instances=instances,
         extensions=mod_ext, source_path=path,
