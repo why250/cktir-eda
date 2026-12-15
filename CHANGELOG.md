@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.0] - 2026-12-15
+- **Full `K`/`S`/`B` Primitive & Modeled Passive Roundtrip in KiCad & LTspice (`src/cktir_eda/backends_eda.py`, `src/cktir_eda/frontend_kicad.py`, `src/cktir_eda/frontend_ltspice.py`)**:
+  - Added lossless `mutual` (`K`, emitted as KiCad `(text ...)` / `.net` `Simulation_SPICE:K` and LTspice `TEXT ... !K...`), `vswitch` (`S`, `Simulation_SPICE:VSWITCH` / LTspice `sw`), and `bsrc` (`B`, `Simulation_SPICE:BV` / LTspice `bv`) support across KiCad and LTspice backends and frontends.
+  - Preserved PDK model/sizing parameters (`md`, `w`, `l`, `m`, `nf`) on modeled passives (`res`, `cap`, `ind`, `diode`, `vswitch`) and MOSFETs, and aligned LTspice hierarchical subcircuit pin ordering (`sorted(inst.pin_bindings.items())`) with `LTspiceFrontend` port ordering.
+  - Added `tests/test_serdes_4x4_roundtrip.py` verifying all 16 pairs of the 4×4 bidirectional matrix (`SPICE`/`Xschem`/`KiCad`/`LTspice`) on `SERDES_TCOIL_CTLE_TOP` (`14 devices, 12 nets, 8 root ports`) plus standalone `K`/`S`/`B` roundtrips.
+
 ## [0.3.1] - 2026-12-15
 - **Preserve MOSFET Multipliers (`m`, `nf`) in KiCad & LTspice Roundtrips (`src/cktir_eda/backends_eda.py`, `src/cktir_eda/frontend_kicad.py`)**: Serialized `m=` and `nf=` parameters in `KiCadBackend` (`.kicad_sch` / `.net`) and `LTspiceBackend` (`.asc`) and parsed them in `KiCadFrontend`, fixing `1-WL SVS` parity on multiplied MOSFET designs such as `cktir/examples/diff_stage.ckt.json`.
 

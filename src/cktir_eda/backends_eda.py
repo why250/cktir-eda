@@ -26,10 +26,51 @@ def _format_mos_val(dev: object, mod_params: Mapping[str, str], *, style: str) -
     base = f"W={w} L={l_val}" if style == "ltspice" else f"{w}/{l_val}"
     extras = [
         f"{k}={_resolve_param(params[k], mod_params)}"
-        for k in ("m", "nf")
+        for k in ("m", "nf", "md")
         if k in params and str(params[k]).strip()
     ]
     return " ".join([base, *extras])
+
+
+def _format_dev_val(dev: object, mod_params: Mapping[str, str], *, style: str) -> str:
+    kind = getattr(dev, "kind", "")
+    params = getattr(dev, "params", {})
+    if kind in ("nmos", "pmos"):
+        return _format_mos_val(dev, mod_params, style=style)
+    if kind == "bsrc":
+        for bkey in ("V", "v", "I", "i"):
+            if bkey in params and str(params[bkey]).strip():
+                expr = _resolve_param(params[bkey], mod_params).strip().strip('"')
+                return f"{bkey.upper()}={expr}"
+        val = getattr(dev, "value", None)
+        return _resolve_param(val, mod_params) if val else "V=0"
+    if kind == "mutual":
+        k_val = _resolve_param(getattr(dev, "value", None) or params.get("k", "0"), mod_params)
+        return f"{k_val} l1={params.get('l1', '')} l2={params.get('l2', '')}".strip()
+    kv = [
+        f"{k}={_resolve_param(v, mod_params)}"
+        for k, v in params.items()
+        if k != "role" and not k.startswith("ext.") and str(v).strip()
+    ]
+    val = getattr(dev, "value", None)
+    if val:
+        base = _resolve_param(val, mod_params)
+        return " ".join([base, *kv]) if (kv and kind in ("res", "cap", "ind", "diode", "vswitch")) else base
+    if kv:
+        return " ".join(kv)
+    return str(getattr(dev, "variant", ""))
+
+
+def _mutual_directive(dev: object, mod_params: Mapping[str, str]) -> str:
+    ref = str(getattr(dev, "ref", "K1"))
+    kref = ref if ref.upper().startswith("K") else f"K{ref}"
+    params = getattr(dev, "params", {})
+    k_val = _resolve_param(getattr(dev, "value", None) or params.get("k", "0"), mod_params)
+    return f"{kref} {params.get('l1', '')} {params.get('l2', '')} {k_val}".strip()
+
+
+def _esc_sexpr(s: str) -> str:
+    return s.replace("\\", "\\\\").replace('"', '\\"')
 
 
 class KiCadBackend:
@@ -41,6 +82,8 @@ class KiCadBackend:
         "res": "Device:R", "cap": "Device:C", "ind": "Device:L", "diode": "Device:D", "nmos": "Device:Q_NMOS_DGS",
         "pmos": "Device:Q_PMOS_DGS", "npn": "Device:Q_NPN_CBE", "pnp": "Device:Q_PNP_CBE",
         "vsrc": "Simulation_SPICE:VDC", "isrc": "Simulation_SPICE:IDC",
+        "vswitch": "Simulation_SPICE:VSWITCH", "bsrc": "Simulation_SPICE:BV",
+        "mutual": "Simulation_SPICE:K",
     }
 
     def emit_netlist(self, design: Design) -> str:
@@ -57,11 +100,7 @@ class KiCadBackend:
         ]
         for dev in mod.devices.values():
             k_ext = get_device_extension(mod, dev, "kicad")
-            val = _resolve_param(dev.value, mod.params) if dev.value else (
-                _format_mos_val(dev, mod.params, style="kicad")
-                if dev.kind in ("nmos", "pmos")
-                else dev.variant
-            )
+            val = _esc_sexpr(_format_dev_val(dev, mod.params, style="kicad"))
             lib_id = str(k_ext.get("lib_id") or self._LIB_MAP.get(dev.kind, f"Device:{dev.kind}"))
             lib, part = lib_id.split(":", 1) if ":" in lib_id else ("Device", lib_id)
             fp = str(k_ext.get("footprint") or "")
@@ -86,6 +125,8 @@ class KiCadBackend:
         "Device:R": {"P": (0.0, -3.81), "N": (0.0, 3.81)}, "Device:C": {"P": (0.0, -3.81), "N": (0.0, 3.81)},
         "Device:L": {"P": (0.0, -3.81), "N": (0.0, 3.81)}, "Device:D": {"A": (0.0, -3.81), "K": (0.0, 3.81)},
         "Simulation_SPICE:VDC": {"P": (0.0, -5.08), "N": (0.0, 5.08)}, "Simulation_SPICE:IDC": {"P": (0.0, -5.08), "N": (0.0, 5.08)},
+        "Simulation_SPICE:VSWITCH": {"P": (2.54, -5.08), "N": (2.54, 5.08), "CP": (-5.08, -2.54), "CN": (-5.08, 2.54)},
+        "Simulation_SPICE:BV": {"P": (0.0, -5.08), "N": (0.0, 5.08)},
     }
 
     def render_kicad_sch(self, mod: Module, *, geometry_plan: ModuleGeometryPlan | None = None) -> str:
@@ -136,7 +177,12 @@ class KiCadBackend:
         placed_origins_mm: list[tuple[float, float]] = []
         placed_pins_mm: dict[str, tuple[float, float]] = {}
         upstream = reanchor_geometry_plan(geometry_plan, mod.devices, 2.54, lambda _r, _d: ("R0",), scale=0.127, min_sep_x=20.32, min_sep_y=15.24) if geometry_plan is not None else {}
+        text_lines: list[str] = []
         for ref, dev in mod.devices.items():
+            if dev.kind == "mutual":
+                ty = round(20.32 + len(text_lines) * 5.08, 2)
+                text_lines.append(f'  (text "{_esc_sexpr(_mutual_directive(dev, mod.params))}" (at 25.40 {ty:.2f} 0) (uuid "{_deterministic_uuid(f"{mod.name}:{ref}")}"))')
+                continue
             col, row = pos[ref]
             k_ext = get_device_extension(mod, dev, "kicad")
             default_lib_id = self._LIB_MAP.get(dev.kind, "Device:R")
@@ -152,7 +198,7 @@ class KiCadBackend:
                 )
             x_mm, y_mm = round(ox_mm, 2), round(oy_mm, 2)
             placed_origins_mm.append((x_mm, y_mm))
-            val = _resolve_param(dev.value, mod.params) if dev.value else (_format_mos_val(dev, mod.params, style="kicad") if dev.kind in ("nmos", "pmos") else dev.variant)
+            val = _esc_sexpr(_format_dev_val(dev, mod.params, style="kicad"))
             fp = str(k_ext.get("footprint") or "")
             sym_lines.extend([
                 f'  (symbol (lib_id "{lib_id}") (at {x_mm:.2f} {y_mm:.2f} 0) (unit 1)',
@@ -188,7 +234,7 @@ class KiCadBackend:
         for idx, (sx, sy, net) in enumerate(plan.stub_pins):
             if len(net_pins.get(net, [])) > 1:
                 _klabel(net, sx, sy, f"{mod.name}:stub:{net}:{idx}")
-        lines.extend([*wire_lines, *junc_lines, *label_lines, *sheet_lines, *sym_lines, ")"])
+        lines.extend([*wire_lines, *junc_lines, *label_lines, *sheet_lines, *sym_lines, *text_lines, ")"])
         return "\n".join(lines) + "\n"
 
     def materialize(self, design: Design, out_dir: Path, *, geometry_plan: Mapping[str, ModuleGeometryPlan] | None = None) -> list[Path]:
@@ -210,7 +256,7 @@ class LTspiceBackend:
 
     name = "ltspice"
 
-    _SYM_MAP: dict[str, str] = {"res": "res", "cap": "cap", "ind": "ind", "diode": "diode", "nmos": "nmos4", "pmos": "pmos4", "npn": "npn", "pnp": "pnp", "vsrc": "voltage", "isrc": "current"}
+    _SYM_MAP: dict[str, str] = {"res": "res", "cap": "cap", "ind": "ind", "diode": "diode", "nmos": "nmos4", "pmos": "pmos4", "npn": "npn", "pnp": "pnp", "vsrc": "voltage", "isrc": "current", "vswitch": "sw", "bsrc": "bv"}
 
     def emit_netlist(self, design: Design) -> str:
         return _b.SpiceBackend().emit_netlist(design)
@@ -221,6 +267,8 @@ class LTspiceBackend:
         "res": {"P": (16, 16), "N": (16, 96)}, "cap": {"P": (16, 0), "N": (16, 64)}, "ind": {"P": (16, 16), "N": (16, 96)},
         "diode": {"A": (16, 0), "K": (16, 64)}, "npn": {"C": (64, 0), "B": (0, 48), "E": (64, 96)}, "pnp": {"E": (64, 0), "B": (0, 48), "C": (64, 96)},
         "voltage": {"P": (0, 16), "N": (0, 96)}, "current": {"P": (0, 16), "N": (0, 96)},
+        "sw": {"P": (16, 0), "N": (16, 96), "CP": (-32, 32), "CN": (-32, 64)},
+        "bv": {"P": (0, 16), "N": (0, 96)},
     }
 
     def render_ltspice_asc(self, mod: Module, *, geometry_plan: ModuleGeometryPlan | None = None) -> str:
@@ -252,7 +300,7 @@ class LTspiceBackend:
         inst_x, inst_y, x_dev_offset = 128, 128, 320 if mod.instances else 0
         for inst in mod.instances.values():
             sym_lines.extend([f"SYMBOL {inst.module_name} {inst_x} {inst_y} R0", f"SYMATTR InstName {inst.name}"])
-            for p_idx, (port_name, net) in enumerate(inst.pin_bindings.items()):
+            for p_idx, (port_name, net) in enumerate(sorted(inst.pin_bindings.items())):
                 _record_lt_pin(inst_x + (160 if port_name.upper().startswith(("OUT", "VO", "Y")) else 0), inst_y + 16 + p_idx * 32, net)
             inst_y += max(160, 48 + len(inst.pin_bindings) * 32)
 
@@ -260,7 +308,12 @@ class LTspiceBackend:
         placed_origins_lt: list[tuple[float, float]] = []
         net_pins_f: dict[str, list[tuple[float, float]]] = {k: [(float(px), float(py)) for px, py in v] for k, v in net_pins.items()}
         upstream = reanchor_geometry_plan(geometry_plan, mod.devices, 16.0, lambda _r, _d: ("R0",), scale=0.8, min_sep_x=112.0, min_sep_y=112.0) if geometry_plan is not None else {}
+        text_lines: list[str] = []
         for ref, dev in mod.devices.items():
+            if dev.kind == "mutual":
+                ty = 32 + len(text_lines) * 32
+                text_lines.append(f"TEXT 32 {ty} Left 2 !{_mutual_directive(dev, mod.params)}")
+                continue
             col, row = pos[ref]
             lt_ext = get_device_extension(mod, dev, "ltspice")
             default_sym = self._SYM_MAP.get(dev.kind, "res")
@@ -278,7 +331,7 @@ class LTspiceBackend:
             x, y = int(round(ox_lt)), int(round(oy_lt))
             placed_origins_lt.append((float(x), float(y)))
             spice_model = str(lt_ext.get("spice_model") or "")
-            val = _resolve_param(dev.value, mod.params) if dev.value else (_format_mos_val(dev, mod.params, style="ltspice") if dev.kind in ("nmos", "pmos") else dev.variant)
+            val = _format_dev_val(dev, mod.params, style="ltspice")
             sym_lines.extend([f"SYMBOL {sym} {x} {y} R0", f"SYMATTR InstName {ref}", f"SYMATTR Value {val}"])
             if spice_model:
                 sym_lines.append(f"SYMATTR Value2 {spice_model}")
@@ -297,7 +350,7 @@ class LTspiceBackend:
         for sx, sy, net in plan.stub_pins:
             if len(net_pins.get(net, [])) > 1:
                 _emit_flag(int(round(sx)), int(round(sy)), net)
-        lines.extend([*wire_lines, *flag_lines, *sym_lines])
+        lines.extend([*wire_lines, *flag_lines, *sym_lines, *text_lines])
         return "\n".join(lines) + "\n"
 
     def materialize(self, design: Design, out_dir: Path, *, geometry_plan: Mapping[str, ModuleGeometryPlan] | None = None) -> list[Path]:

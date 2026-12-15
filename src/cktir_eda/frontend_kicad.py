@@ -52,6 +52,8 @@ def _infer_kind_from_lib_id(lib_id: str) -> str:
     low = lib_id.lower()
     for pat, kind in (
         ("pmos", "pmos"), ("pfet", "pmos"), ("nmos", "nmos"), ("nfet", "nmos"),
+        ("vswitch", "vswitch"), ("switch", "vswitch"), (":bv", "bsrc"), (":bi", "bsrc"), ("bsrc", "bsrc"),
+        ("simulation_spice:k", "mutual"),
         ("pnp", "pnp"), ("npn", "npn"), ("vdc", "vsrc"), ("vsrc", "vsrc"),
         ("idc", "isrc"), ("isrc", "isrc"), ("diode", "diode"), (":d", "diode"),
         ("ind", "ind"), (":l", "ind"), ("cap", "cap"), (":c", "cap"), ("res", "res"), (":r", "res"),
@@ -71,6 +73,9 @@ def _rot_mm(dx: float, dy: float, deg: float) -> tuple[float, float]:
     return dx * c - dy * s, dx * s + dy * c
 
 
+_MUTUAL_RE = re.compile(r"^([Kk][A-Za-z0-9_]+)\s+([A-Za-z0-9_]+)\s+([A-Za-z0-9_]+)\s+([^\s]+)$")
+
+
 def _parse_dev_val_params(kind: str, val: str) -> tuple[str | None, dict[str, str]]:
     params: dict[str, str] = {}
     if kind in ("nmos", "pmos"):
@@ -85,9 +90,25 @@ def _parse_dev_val_params(kind: str, val: str) -> tuple[str | None, dict[str, st
             if "=" in tok:
                 k, v = tok.split("=", 1)
                 kl = k.strip().lower()
-                if kl in ("w", "l", "m", "nf") and v.strip():
+                if kl in ("w", "l", "m", "nf", "md") and v.strip():
                     params[kl] = v.strip()
         return None, params
+    if kind == "bsrc":
+        m = re.match(r"^\s*([VIvi])\s*=\s*(.+)$", val.strip())
+        if m:
+            return None, {m.group(1).lower(): m.group(2).strip()}
+        return (val.strip() or None), params
+    if kind in ("res", "cap", "ind", "diode", "vswitch", "mutual"):
+        rest: list[str] = []
+        for tok in val.split():
+            if "=" in tok:
+                k, v = tok.split("=", 1)
+                if k.strip() and v.strip():
+                    params[k.strip().lower()] = v.strip()
+                    continue
+            rest.append(tok)
+        val_out = " ".join(rest).strip()
+        return (val_out if val_out else None), params
     return (val if val else None), params
 
 
@@ -211,6 +232,14 @@ def _extract_kicad_sch_module(path: Path, mod_name: str, loaded: dict[str, Modul
             pins=pins, value=val, params=params,
             extensions={"kicad": k_ext} if k_ext else {},
         )
+
+    for txt in _iter_children(tree, "text"):
+        if len(txt) < 2:
+            continue
+        m_mut = _MUTUAL_RE.match(str(txt[1]).strip())
+        if m_mut:
+            kref, l1, l2, kval = m_mut.groups()
+            devices[kref] = Device(ref=kref, kind="mutual", variant="", pins={}, value=kval, params={"l1": l1, "l2": l2})
 
     instances: dict[str, Instance] = {}
     for sname, sub_mod, sh_pins in raw_sheets:
