@@ -14,16 +14,31 @@ from .xschem_pdk import _EXTRA_SPICE_PARAMS, _GENERIC_SYM_MAP, infer_kind_and_pi
 from .xschem_sym import parse_xschem_sym_pins
 
 
-def _norm_design_for_xschem_svs(design: Design) -> Design:
-    """Strip optional passive substrate pins (B/SUB) that 2-pin SPICE/Xschem symbols omit."""
+def _norm_design_for_xschem_svs(design: Design, *, native_lvs: bool = False) -> Design:
+    """Normalize optional passive B/SUB pins, Xschem W/L casing, default m/nf=1, and bsrc exprs for SVS."""
     norm_modules: dict[str, Module] = {}
     for mname, mod in design.modules.items():
         norm_devs = {}
         for dref, dev in mod.devices.items():
-            if dev.kind in ("res", "cap", "ind") and ("B" in dev.pins or "SUB" in dev.pins):
-                norm_devs[dref] = replace(dev, pins={k: v for k, v in dev.pins.items() if k not in ("B", "SUB")})
-            else:
-                norm_devs[dref] = dev
+            pins = {k: v for k, v in dev.pins.items() if k not in ("B", "SUB")} if dev.kind in ("res", "cap", "ind") else dev.pins
+            np: dict[str, str] = {}
+            val = dev.value
+            for k, v in dev.params.items():
+                kl = k.lower() if k in ("W", "L", "MF", "VM") else k
+                if kl in ("mf", "vm") and dev.kind in ("cap", "res"):
+                    kl = "m"
+                if kl in ("nf", "m", "mult") and v == "1":
+                    continue
+                if dev.kind == "bsrc" and val is None and k in ("V", "I"):
+                    val = f"{k}={v.strip(chr(34))}"
+                    continue
+                np[kl] = v
+            if dev.kind == "res" and np.get("md", "").startswith("sky130_fd_pr__res_high_po_"):
+                np.pop("w", None)
+            if native_lvs and dev.kind in ("nmos", "pmos"):
+                for pk in ("ad", "as", "pd", "ps", "nrd", "nrs", "sa", "sb", "sd"):
+                    np.pop(pk, None)
+            norm_devs[dref] = replace(dev, pins=pins, value=val, params=np)
         norm_modules[mname] = replace(mod, devices=norm_devs)
     return replace(design, root=norm_modules[design.root.name], modules=norm_modules)
 
@@ -52,10 +67,15 @@ def _extract_xschem_module(
 
     comp_re = re.compile(r"^C\s+\{([^}]+)\}\s+(-?\d+)\s+(-?\d+)\s+(\d+)\s+(\d+)\s+\{(.*)\}\s*$")
     wire_re = re.compile(r"^N\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+\{(.*)\}\s*$")
-    kv_re = re.compile(r'([A-Za-z_][A-Za-z0-9_]*)=("[^"]*"|[^\s]+)')
+    kv_re = re.compile(r'([A-Za-z_][A-Za-z0-9_]*)=("(?:\\.|[^"])*"|[^\s]+)')
+
+    def _unescape_attr(v: str) -> str:
+        if len(v) >= 2 and v[0] == '"' and v[-1] == '"':
+            v = v[1:-1]
+        return v.replace("\\{", "{").replace("\\}", "}").replace('\\"', '"').replace("\\\\", "\\")
 
     def _parse_attrs(raw_s: str) -> dict[str, str]:
-        return {k: (v[1:-1] if len(v) >= 2 and v[0] == '"' and v[-1] == '"' else v) for k, v in kv_re.findall(raw_s)}
+        return {k: _unescape_attr(v) for k, v in kv_re.findall(raw_s)}
 
     k_block_re = re.compile(r"^K\s+\{(.*)\}\s*$")
     parsed_mod_params: dict[str, str] = {}
@@ -167,7 +187,7 @@ def _extract_xschem_module(
             root_to_net[r] = f"N_SCH_{anon_idx}"
         return root_to_net[r]
 
-    _std_attr_keys = frozenset({"name", "model", "w", "W", "l", "L", "nf", "m", "mult", "value", "area", "l1", "l2", "mf", "lab", "format"}) | _EXTRA_SPICE_PARAMS
+    _std_attr_keys = frozenset({"name", "model", "w", "W", "l", "L", "nf", "m", "mult", "value", "area", "l1", "l2", "mf", "MF", "VM", "lab", "format"}) | _EXTRA_SPICE_PARAMS
     devices: dict[str, Device] = {}
     for sym, kind, pin_offs, ox, oy, orient, attrs in raw_devs:
         ref = attrs.get("name", f"X{len(devices)}")
@@ -179,7 +199,10 @@ def _extract_xschem_module(
         val: str | None = None
         if kind in ("nmos", "pmos"):
             if "model" in attrs and attrs["model"] not in ("nmos", "pmos"):
-                params["md"] = attrs["model"]
+                md_v = attrs["model"]
+                if sym.startswith("sky130_fd_pr/") and not md_v.startswith("sky130_fd_pr__"):
+                    md_v = f"sky130_fd_pr__{md_v}"
+                params["md"] = md_v
             if "w" in attrs or "W" in attrs:
                 params["w"] = attrs.get("w", attrs.get("W", ""))
             if "l" in attrs or "L" in attrs:
@@ -204,11 +227,19 @@ def _extract_xschem_module(
             val = attrs.get("value")
         else:
             if "model" in attrs:
-                params["md"] = attrs["model"]
+                md_v = attrs["model"]
+                if sym.startswith("sky130_fd_pr/") and not md_v.startswith("sky130_fd_pr__"):
+                    md_v = f"sky130_fd_pr__{md_v}"
+                params["md"] = md_v
             if "value" in attrs:
                 raw_v = attrs["value"]
-                val = module_params[raw_v[1:-1]] if (module_params and raw_v.startswith("{") and raw_v.endswith("}") and raw_v[1:-1] in module_params) else raw_v
-            for k_lo, k_hi in (("w", "W"), ("l", "L"), ("mf", "mf")):
+                if kind in ("vsrc", "isrc") and raw_v.lower().startswith(("pulse(", "sin(", "dc ", "ac ")) and any(
+                    k in attrs for k in ("v0", "v1", "freq", "dc", "ac")
+                ):
+                    val = None
+                else:
+                    val = module_params[raw_v[1:-1]] if (module_params and raw_v.startswith("{") and raw_v.endswith("}") and raw_v[1:-1] in module_params) else raw_v
+            for k_lo, k_hi in (("w", "W"), ("l", "L"), ("mf", "MF"), ("vm", "VM")):
                 if k_lo in attrs or k_hi in attrs:
                     params[k_lo] = attrs.get(k_lo, attrs.get(k_hi, ""))
             m_val = attrs.get("m", attrs.get("mult", "1"))
@@ -225,8 +256,15 @@ def _extract_xschem_module(
         extra_attrs = {k: v for k, v in attrs.items() if k not in _std_attr_keys}
         if extra_attrs:
             xschem_ext["attrs"] = extra_attrs
+        dev_variant = "svt" if kind in ("nmos", "pmos") else ""
+        if kind in ("vsrc", "isrc"):
+            raw_v_lo = attrs.get("value", "").lower()
+            if raw_v_lo.startswith("pulse(") or ("v0" in attrs and "v1" in attrs):
+                dev_variant = "pulse"
+            elif raw_v_lo.startswith("sin(") or "freq" in attrs:
+                dev_variant = "sin"
         devices[ref] = Device(
-            ref=ref, kind=kind, variant="svt" if kind in ("nmos", "pmos") else "",
+            ref=ref, kind=kind, variant=dev_variant,
             pins=pins, value=val, params=params,
             extensions={"xschem": xschem_ext} if xschem_ext else {},
         )
@@ -279,13 +317,13 @@ def verify_xschem_extraction(
         ext_dir = work_dir / "xschem_native"
         ext_dir.mkdir(parents=True, exist_ok=True)
         cmd = [xschem_bin, "-n", "-q", "-x", "--tcl", "set lvs_netlist 1", "-o", str(ext_dir), str(schematic.resolve())]
-        cp = subprocess.run(cmd, cwd=str(ext_dir), capture_output=True, text=True, timeout=60, check=False)
+        cp = subprocess.run(cmd, cwd=str(schematic.resolve().parent), capture_output=True, text=True, timeout=60, check=False)
         spice_files = sorted(ext_dir.glob("*.spice")) + sorted(ext_dir.glob("*.sp"))
         if cp.returncode not in (0, 10) or not spice_files:
             raise RuntimeError(f"Native xschem extraction failed (rc={cp.returncode}): {(cp.stderr or cp.stdout).strip()[:400]}")
         reimp_files = import_spice_file(spice_files[0], work_dir / "reimp_native")
         target = next((f for f in reimp_files if f.stem.startswith(design.root.name.lower())), reimp_files[0])
-        res = check_svs(ref_design, load_design(target), allow_port_rename=allow_port_rename)
+        res = check_svs(_norm_design_for_xschem_svs(ref_design, native_lvs=True), _norm_design_for_xschem_svs(load_design(target), native_lvs=True), allow_port_rename=allow_port_rename)
         if cp.returncode == 10 and res.equivalent:
             return SvsResult(False, "Native xschem ERC error (rc=10).", res.device_count_a, res.device_count_b,
                              res.net_count_a, res.net_count_b, ["Native xschem reported ERC failure (rc=10)."])
@@ -293,4 +331,4 @@ def verify_xschem_extraction(
     if require_native:
         raise FileNotFoundError("Native 'xschem' binary not found on PATH; cannot perform strict native schematic extraction.")
     extracted = _extract_xschem_sch_design(schematic, design.root.name, module_params=design.root.params)
-    return check_svs(ref_design, extracted, allow_port_rename=allow_port_rename)
+    return check_svs(ref_design, _norm_design_for_xschem_svs(extracted), allow_port_rename=allow_port_rename)

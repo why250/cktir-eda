@@ -51,7 +51,15 @@ def render_xschem_sym(mod: Module, *, grid_step: float = 20.0) -> tuple[str, dic
     lines = [
         "v {xschem version=3.4.5 file_version=1.2}",
         "G {}",
-        'K {type=subcircuit\nformat="@name @pinlist @symname"\ntemplate="name=x1"}',
+        (
+            'K {type=subcircuit\nformat="@name @pinlist @symname '
+            + " ".join(f"{k}=@{k}" for k in sorted(mod.params))
+            + '"\ntemplate="name=x1 '
+            + " ".join(f"{k}={v}" for k, v in sorted(mod.params.items()))
+            + '"}'
+            if mod.params
+            else 'K {type=subcircuit\nformat="@name @pinlist @symname"\ntemplate="name=x1"}'
+        ),
         "V {}",
         "S {}",
         "E {}",

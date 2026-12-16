@@ -87,7 +87,8 @@ def test_e2_pdk_symbol_resolution_no_res_fallback(kind: str, md: str, expected_p
     spec = resolve_xschem_device_symbol(dev)
     assert spec.sym_path == expected_prefix
     assert spec.sym_path != "devices/res.sym"
-    assert f"model={md}" in spec.attrs
+    expected_model = md.removeprefix("sky130_fd_pr__") if expected_prefix.startswith("sky130_fd_pr/") else md
+    assert f"model={expected_model}" in spec.attrs
     assert any(a.startswith("W=") for a in spec.attrs)
     assert any(a.startswith("L=") for a in spec.attrs)
 
@@ -136,16 +137,16 @@ def test_e3_xschemrc_and_code_shown_blocks(tmp_path: Path) -> None:
     assert "sky130A/libs.tech/xschem" in rc_text
     assert "env(PDK_ROOT)" in rc_text
 
+    sch_text = (tmp_path / "SKY_AMP.sch").read_text(encoding="utf-8")
+    assert "devices/code_shown.sym" in sch_text
+    assert "sky130_fd_pr/cap_mim_m3_1.sym" in sch_text
+    assert "MF=2" in sch_text
+    assert verify_xschem_extraction(d, tmp_path / "SKY_AMP.sch", tmp_path / "ext", require_native=False).equivalent is True
+
     # overwrite=False must not clobber existing xschemrc
     rc_path.write_text("# custom user rc\n", encoding="utf-8")
     write_xschemrc(tmp_path, pdk="sky130", overwrite=False)
     assert rc_path.read_text(encoding="utf-8") == "# custom user rc\n"
-
-    sch_text = (tmp_path / "SKY_AMP.sch").read_text(encoding="utf-8")
-    assert "devices/code_shown.sym" in sch_text
-    assert "sky130_fd_pr/cap_mim_m3_1.sym" in sch_text
-    assert "mf=2" in sch_text
-    assert verify_xschem_extraction(d, tmp_path / "SKY_AMP.sch", tmp_path / "ext", require_native=False).equivalent is True
 
 
 def test_e4_serdes_sky130_spice_to_xschem_roundtrip(tmp_path: Path) -> None:
