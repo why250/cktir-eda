@@ -64,7 +64,7 @@ def render_code_blocks(
     blocks: list[str] = []
     if spice_lines:
         body = "\\n".join(spice_lines)
-        blocks.append(f'C {{devices/code_shown.sym}} {x} {y} 0 0 {{name=CKTIR_LIBS only_toplevel=true value="{body}"}}')
+        blocks.append(f'C {{devices/code_shown.sym}} {x} {y} 0 0 {{name=CKTIR_LIBS only_toplevel=true place=end value="{body}"}}')
     if getattr(root, "params", None):
         p_line = ".param " + " ".join(f"{k}={v}" for k, v in sorted(root.params.items()))
         blocks.append(f'C {{devices/code_shown.sym}} {x} {y - 80} 0 0 {{name=CKTIR_PARAMS value="{p_line}"}}')

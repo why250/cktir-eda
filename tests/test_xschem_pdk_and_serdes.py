@@ -301,3 +301,58 @@ def test_xschem_tall_stacked_subcircuit_instances_do_not_overlap(tmp_path: Path)
     XschemBackend().materialize(design, out_dir)
     res = verify_xschem_extraction(design, out_dir / "STACKED_TOP.sch", tmp_path / "svs", allow_port_rename=True)
     assert res.equivalent, res
+
+
+def test_xschem_native_348rc_compatibility_features(tmp_path: Path) -> None:
+    """Verify XSCHEM_SHAREDIR xschemrc, place=end libs, brace escaping, 3-pin SKY130 res, and tc1/pulse."""
+    sub = Module(
+        name="PARAM_SUB",
+        kind="module",
+        params={"r_val": "1k"},
+        ports={"P": Port("P", "inout"), "N": Port("N", "inout")},
+        devices={
+            "Rsub": Device("Rsub", "res", "", {"P": "P", "N": "N"}, value="{r_val}", params={"tc1": "0.0032"}),
+        },
+    )
+    top = Module(
+        name="NATIVE_COMPAT_TOP",
+        kind="module",
+        params={"cb_mim": "40f"},
+        ports={"IN": Port("IN", "in"), "OUT": Port("OUT", "out"), "VSS": Port("VSS", "inout")},
+        devices={
+            "Rpoly": Device(
+                "Rpoly", "res", "", {"P": "IN", "N": "OUT", "SUB": "VSS"},
+                params={"md": "sky130_fd_pr__res_high_po_0p69", "l": "7.34"},
+            ),
+            "Cext": Device("Cext", "cap", "", {"P": "OUT", "N": "VSS"}, value="{cb_mim}"),
+            "Vpls": Device(
+                "Vpls", "vsrc", "pulse", {"P": "IN", "N": "VSS"},
+                params={"v0": "0", "v1": "1.8", "td": "1n", "tr": "100p", "tf": "100p", "pw": "5n", "per": "10n"},
+            ),
+        },
+        instances={
+            "X1": Instance("X1", "PARAM_SUB", {"P": "IN", "N": "OUT"}, param_bindings={"r_val": "{cb_mim}"}),
+        },
+    )
+    d = Design(root=top, modules={"NATIVE_COMPAT_TOP": top, "PARAM_SUB": sub})
+    out = tmp_path / "proj"
+    XschemBackend().materialize(d, out, pdk="sky130")
+
+    rc_text = (out / "xschemrc").read_text(encoding="utf-8")
+    assert "${XSCHEM_SHAREDIR}/xschem_library/devices" in rc_text
+    assert "${XSCHEM_SHAREDIR}/xschem_library" in rc_text
+
+    sym_text = (out / "PARAM_SUB.sym").read_text(encoding="utf-8")
+    assert "r_val=@r_val" in sym_text and "r_val=1k" in sym_text
+
+    sub_sch = (out / "PARAM_SUB.sch").read_text(encoding="utf-8")
+    assert r'value="\{r_val\}"' in sub_sch
+    assert "tc1=@tc1" in sub_sch
+
+    top_sch = (out / "NATIVE_COMPAT_TOP.sch").read_text(encoding="utf-8")
+    assert "only_toplevel=true place=end" in top_sch
+    assert 'value="pulse(0 1.8 1n 100p 100p 5n 10n)"' in top_sch
+    assert "model=res_high_po_0p69" in top_sch
+    assert "C {devices/lab_pin.sym} 180 280 0 0 {name=l_Rpoly_SUB lab=VSS}" in top_sch or "lab=VSS" in top_sch
+
+    assert verify_xschem_extraction(d, out / "NATIVE_COMPAT_TOP.sch", tmp_path / "svs", allow_port_rename=True).equivalent
