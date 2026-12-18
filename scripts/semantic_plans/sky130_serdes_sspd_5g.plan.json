@@ -591,5 +591,48 @@
       "col": 13.0,
       "tier": 4.0
     }
-  ]
+  ],
+  "net_hints": {
+    "stub_nets": [
+      "an",
+      "an_ac",
+      "ap",
+      "ap_ac",
+      "bufn",
+      "bufp",
+      "clkn",
+      "clkp",
+      "dda",
+      "dn",
+      "dp",
+      "dum",
+      "dum_t",
+      "ibias",
+      "lock_ok",
+      "m1n",
+      "m1p",
+      "mode_b",
+      "ota_out",
+      "ota_t",
+      "pul",
+      "pul_b",
+      "pul_pre",
+      "pul_t",
+      "q2",
+      "ref_b",
+      "ref_d1",
+      "sda",
+      "smp",
+      "smp_b",
+      "smp_pre",
+      "smp_t",
+      "sspd_active",
+      "sspd_mode_en",
+      "tn",
+      "tp",
+      "vctrl_ss",
+      "vsn",
+      "vsp"
+    ]
+  }
 }

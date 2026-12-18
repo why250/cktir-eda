@@ -111,143 +111,188 @@
   "placements": [
     {
       "ref": "Xia0",
-      "col": 0.0,
-      "tier": 0.0
+      "col": 0,
+      "tier": 5
     },
     {
       "ref": "Xia1",
-      "col": 0.0,
-      "tier": 1.0
+      "col": 0,
+      "tier": 6
     },
     {
       "ref": "Xia2",
-      "col": 0.0,
-      "tier": 2.0
+      "col": 0,
+      "tier": 7
     },
     {
       "ref": "Xia3",
-      "col": 0.0,
-      "tier": 3.0
+      "col": 0,
+      "tier": 8
     },
     {
       "ref": "Xia4",
-      "col": 1.0,
-      "tier": 0.0
+      "col": 1,
+      "tier": 5
     },
     {
       "ref": "Xia5",
-      "col": 1.0,
-      "tier": 1.0
+      "col": 1,
+      "tier": 6
     },
     {
       "ref": "Xia6",
-      "col": 1.0,
-      "tier": 2.0
+      "col": 1,
+      "tier": 7
     },
     {
       "ref": "Xia7",
-      "col": 1.0,
-      "tier": 3.0
+      "col": 1,
+      "tier": 8
     },
     {
       "ref": "Xib0",
-      "col": 2.0,
-      "tier": 0.0
+      "col": 2,
+      "tier": 5
     },
     {
       "ref": "Xib1",
-      "col": 2.0,
-      "tier": 1.0
+      "col": 2,
+      "tier": 6
     },
     {
       "ref": "Xib2",
-      "col": 2.0,
-      "tier": 2.0
+      "col": 2,
+      "tier": 7
     },
     {
       "ref": "Xib3",
-      "col": 2.0,
-      "tier": 3.0
+      "col": 2,
+      "tier": 8
     },
     {
       "ref": "Xib4",
-      "col": 3.0,
-      "tier": 0.0
+      "col": 3,
+      "tier": 5
     },
     {
       "ref": "Xib5",
-      "col": 3.0,
-      "tier": 1.0
+      "col": 3,
+      "tier": 6
     },
     {
       "ref": "Xib6",
-      "col": 3.0,
-      "tier": 2.0
+      "col": 3,
+      "tier": 7
     },
     {
       "ref": "Xib7",
-      "col": 3.0,
-      "tier": 3.0
+      "col": 3,
+      "tier": 8
     },
     {
       "ref": "Xif0",
-      "col": 4.0,
-      "tier": 0.0
+      "col": 4,
+      "tier": 5
     },
     {
       "ref": "Xif1",
-      "col": 4.0,
-      "tier": 1.0
+      "col": 4,
+      "tier": 6
     },
     {
       "ref": "Xif2",
-      "col": 4.0,
-      "tier": 2.0
+      "col": 4,
+      "tier": 7
     },
     {
       "ref": "Xif3",
-      "col": 4.0,
-      "tier": 3.0
+      "col": 4,
+      "tier": 8
     },
     {
       "ref": "Xif4",
-      "col": 5.0,
-      "tier": 0.0
+      "col": 5,
+      "tier": 5
     },
     {
       "ref": "Xif5",
-      "col": 5.0,
-      "tier": 1.0
+      "col": 5,
+      "tier": 6
     },
     {
       "ref": "Xif6",
-      "col": 5.0,
-      "tier": 2.0
+      "col": 5,
+      "tier": 7
     },
     {
       "ref": "Xif7",
-      "col": 5.0,
-      "tier": 3.0
+      "col": 5,
+      "tier": 8
     },
     {
       "ref": "Xch_d",
-      "col": 6.0,
-      "tier": 0.0
+      "col": 0,
+      "tier": 0
     },
     {
       "ref": "Xch_e",
-      "col": 6.0,
-      "tier": 1.0
+      "col": 2,
+      "tier": 0
     },
     {
       "ref": "Xdiv",
-      "col": 6.0,
-      "tier": 2.0
+      "col": 4,
+      "tier": 0
     },
     {
       "ref": "Xoct",
-      "col": 6.0,
-      "tier": 3.0
+      "col": 5,
+      "tier": 0
     }
-  ]
+  ],
+  "net_hints": {
+    "stub_nets": [
+      "a0",
+      "a2",
+      "a4",
+      "a6",
+      "ab0",
+      "ab2",
+      "ab4",
+      "ab6",
+      "b1",
+      "b3",
+      "b5",
+      "b7",
+      "bb1",
+      "bb3",
+      "bb5",
+      "bb7",
+      "cb0",
+      "cb1",
+      "cb2",
+      "cb3",
+      "cb4",
+      "cb5",
+      "cb6",
+      "cb7",
+      "en",
+      "f0",
+      "f1",
+      "f2",
+      "f3",
+      "f4",
+      "f5",
+      "f6",
+      "f7",
+      "fb0",
+      "fb1",
+      "fb2",
+      "fb3",
+      "fb4",
+      "fb5",
+      "fb6",
+      "fb7"
+    ]
+  }
 }
