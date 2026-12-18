@@ -79,6 +79,17 @@ def render_index_html(manifest: dict[str, Any]) -> str:
     ver = _esc(manifest.get("version", "0.4.0"))
     sha = _esc(manifest.get("git_sha", "local"))
     built = _esc(manifest.get("built_at_utc", ""))
+    flow_ver = manifest.get("cktir_flow_version")
+    flow_sha = manifest.get("cktir_flow_sha")
+    flow_badge = ""
+    flow_footer = ""
+    if flow_ver or flow_sha:
+        label = f"cktir-flow v{flow_ver}" if flow_ver else "cktir-flow"
+        if flow_sha:
+            label = f"{label}@{flow_sha}"
+        flow_badge = f'<span class="pill">{_esc(label)}</span>'
+        flow_footer = f" · rendered by <code>{_esc(label)}</code>"
+
     all_zip = manifest.get("all_bundle_zip") or ""
     bode_svg = manifest.get("bode_svg") or ""
     tasks_json = json.dumps(manifest.get("serdes_tasks", []), ensure_ascii=False).replace("</", "<\\/")
@@ -149,16 +160,17 @@ def render_index_html(manifest: dict[str, Any]) -> str:
       gap: 12px; margin-bottom: 14px;
     }}
     .btn {{
-      display: inline-block; padding: 8px 14px; border-radius: 8px; font-size: 13px; font-weight: 600;
+      display: inline-block; padding: 7px 12px; border-radius: 8px; font-size: 13px; font-weight: 600;
       background: var(--panel); color: var(--text); border: 1px solid var(--border); cursor: pointer;
     }}
+    .btn.sm {{ padding: 4px 9px; font-size: 12px; border-radius: 6px; }}
     .btn.primary {{ background: #0284c7; border-color: #38bdf8; color: #f8fafc; }}
-    .btn:hover {{ filter: brightness(1.1); text-decoration: none; }}
-    .gallery-grid {{ display: grid; grid-template-columns: 320px 1fr; gap: 16px; align-items: start; }}
+    .btn:hover {{ filter: brightness(1.12); text-decoration: none; }}
+    .gallery-grid {{ display: grid; grid-template-columns: 310px 1fr; gap: 16px; align-items: start; }}
     @media (max-width: 900px) {{ .gallery-grid {{ grid-template-columns: 1fr; }} }}
     .task-list {{
       background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
-      max-height: 680px; overflow-y: auto; padding: 8px;
+      max-height: 760px; overflow-y: auto; padding: 8px;
     }}
     .task-item {{
       width: 100%; text-align: left; background: transparent; border: 1px solid transparent;
@@ -169,18 +181,48 @@ def render_index_html(manifest: dict[str, Any]) -> str:
     .task-title {{ font-size: 13px; font-weight: 700; display: flex; justify-content: space-between; gap: 8px; }}
     .task-meta {{ font-size: 12px; color: var(--muted); margin-top: 3px; }}
     .detail-panel {{
-      background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px; min-width: 0;
     }}
     .detail-head {{
       display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
-      gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--border); margin-bottom: 14px;
+      gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--border); margin-bottom: 12px;
     }}
     .detail-head h2 {{ margin: 0; font-size: 17px; }}
-    .preview-box {{
-      background: #020617; border: 1px solid var(--border); border-radius: 8px;
-      padding: 10px; margin-bottom: 14px; text-align: center; overflow: auto; max-height: 420px;
+    .zoom-bar {{
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 8px; margin-bottom: 8px;
     }}
-    .preview-box img {{ max-width: 100%; height: auto; }}
+    .zoom-controls {{ display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }}
+    .zoom-label {{ font-size: 12px; color: var(--muted); min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }}
+    .preview-viewport {{
+      background: #ffffff; border: 1px solid var(--border); border-radius: 8px;
+      height: 380px; overflow: auto; margin-bottom: 14px; position: relative; cursor: grab;
+      user-select: none;
+    }}
+    .preview-viewport.dragging {{ cursor: grabbing; }}
+    .preview-canvas {{
+      display: inline-block; padding: 12px; min-width: 100%; min-height: 100%;
+    }}
+    .preview-canvas img {{
+      display: block; max-width: none; height: auto; pointer-events: none;
+    }}
+    .preview-empty {{
+      background: #020617; border: 1px solid var(--border); border-radius: 8px;
+      padding: 20px; margin-bottom: 14px; text-align: center;
+    }}
+    .modal {{
+      display: none; position: fixed; inset: 0; z-index: 1000;
+      background: rgba(2, 6, 23, 0.92); padding: 18px; flex-direction: column; gap: 10px;
+    }}
+    .modal.open {{ display: flex; }}
+    .modal-head {{
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+    }}
+    .modal-viewport {{
+      flex: 1; background: #ffffff; border: 1px solid var(--border); border-radius: 10px;
+      overflow: auto; cursor: grab; user-select: none;
+    }}
+    .modal-viewport.dragging {{ cursor: grabbing; }}
     .file-tabs {{ display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }}
     .file-tab {{
       font-size: 12px; padding: 4px 10px; border-radius: 6px; background: var(--panel2);
@@ -226,6 +268,7 @@ def render_index_html(manifest: dict[str, Any]) -> str:
     <div class="meta-pills">
       <span class="pill ok">cktir-eda v{ver}</span>
       <span class="pill">@{sha}</span>
+      {flow_badge}
       <a class="btn" href="https://github.com/why250/cktir-eda">GitHub Repo</a>
     </div>
   </header>
@@ -242,7 +285,7 @@ def render_index_html(manifest: dict[str, Any]) -> str:
 
   <section id="tab-gallery" class="tab-panel active">
     <div class="toolbar">
-      <div class="muted">Select any block to inspect its materialized Xschem hierarchy, preview SVG, source files, and download the ready-to-open project archive (<code>xschemrc</code> + <code>.sch</code> + <code>.sym</code>).</div>
+      <div class="muted">Select any block to zoom/pan its schematic, inspect canonical <code>.ckt.json</code> / <code>.sch</code> / <code>.sym</code> / <code>xschemrc</code> / <code>.spice</code>, and download the ready-to-open Xschem archive.</div>
       <div>{all_zip_btn}</div>
     </div>
     <div class="gallery-grid">
@@ -287,15 +330,36 @@ cktir materialize ir_out/my_amp.ckt.json -b ltspice -o ltspice_proj</pre>
   </section>
 
   <footer>
-    <span>Built automatically from <code>why250/cktir-eda@{sha}</code> ({built}) · Apache-2.0</span>
+    <span>Built automatically from <code>why250/cktir-eda@{sha}</code> ({built}){flow_footer} · Apache-2.0</span>
     <span><a href="manifest.json">manifest.json</a> · <a href="https://why250.github.io/cktir-flow/">cktir-flow Layout Showcase</a></span>
   </footer>
+</div>
+
+<div id="svg-modal" class="modal" role="dialog" aria-modal="true">
+  <div class="modal-head">
+    <strong id="modal-title"></strong>
+    <div class="zoom-controls">
+      <button class="btn sm" id="m-zoom-out">−</button>
+      <span class="zoom-label" id="m-zoom-val">100%</span>
+      <button class="btn sm" id="m-zoom-in">+</button>
+      <button class="btn sm" id="m-zoom-fit">Fit</button>
+      <button class="btn sm" id="m-zoom-100">100%</button>
+      <button class="btn sm" id="m-zoom-200">200%</button>
+      <a class="btn sm" id="m-raw-link" target="_blank" rel="noopener">↗ Raw SVG</a>
+      <button class="btn sm primary" id="m-close">✕ Close (Esc)</button>
+    </div>
+  </div>
+  <div id="modal-viewport" class="modal-viewport">
+    <div class="preview-canvas"><img id="modal-img" alt="Fullscreen schematic preview"/></div>
+  </div>
 </div>
 
 <script>
 const TASKS = {tasks_json};
 let activeIdx = 0;
 let activeFile = 0;
+let inlineZoom = 1.0;
+let modalZoom = 1.0;
 
 document.querySelectorAll('.tab-btn').forEach(btn => {{
   btn.addEventListener('click', () => {{
@@ -309,6 +373,71 @@ document.querySelectorAll('.tab-btn').forEach(btn => {{
 function esc(s) {{
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }}
+
+function applyZoom(img, labelEl, z) {{
+  if (!img) return;
+  const clamped = Math.max(0.25, Math.min(6.0, z));
+  const natW = img.naturalWidth || 1000;
+  img.style.width = Math.round(natW * clamped) + 'px';
+  if (labelEl) labelEl.textContent = Math.round(clamped * 100) + '%';
+  return clamped;
+}}
+
+function computeFitZoom(viewport, img) {{
+  const natW = img.naturalWidth || 1000;
+  const avail = Math.max(200, viewport.clientWidth - 28);
+  return Math.max(0.25, Math.min(2.0, avail / natW));
+}}
+
+function enableDragPan(viewport) {{
+  let dragging = false, sx = 0, sy = 0, sl = 0, st = 0;
+  viewport.addEventListener('mousedown', e => {{
+    dragging = true; viewport.classList.add('dragging');
+    sx = e.clientX; sy = e.clientY; sl = viewport.scrollLeft; st = viewport.scrollTop;
+  }});
+  window.addEventListener('mouseup', () => {{
+    if (dragging) {{ dragging = false; viewport.classList.remove('dragging'); }}
+  }});
+  window.addEventListener('mousemove', e => {{
+    if (!dragging) return;
+    viewport.scrollLeft = sl - (e.clientX - sx);
+    viewport.scrollTop = st - (e.clientY - sy);
+  }});
+}}
+
+function openModal(t) {{
+  const modal = document.getElementById('svg-modal');
+  const img = document.getElementById('modal-img');
+  const vp = document.getElementById('modal-viewport');
+  const lbl = document.getElementById('m-zoom-val');
+  document.getElementById('modal-title').textContent = t.task_id + ' · ' + t.module;
+  document.getElementById('m-raw-link').href = t.preview_svg;
+  modal.classList.add('open');
+  img.onload = () => {{ modalZoom = applyZoom(img, lbl, Math.max(1.0, computeFitZoom(vp, img))); }};
+  img.src = t.preview_svg;
+}}
+
+const mVp = document.getElementById('modal-viewport');
+const mImg = document.getElementById('modal-img');
+const mLbl = document.getElementById('m-zoom-val');
+enableDragPan(mVp);
+document.getElementById('m-zoom-in').onclick = () => {{ modalZoom = applyZoom(mImg, mLbl, modalZoom * 1.25); }};
+document.getElementById('m-zoom-out').onclick = () => {{ modalZoom = applyZoom(mImg, mLbl, modalZoom / 1.25); }};
+document.getElementById('m-zoom-fit').onclick = () => {{ modalZoom = applyZoom(mImg, mLbl, computeFitZoom(mVp, mImg)); }};
+document.getElementById('m-zoom-100').onclick = () => {{ modalZoom = applyZoom(mImg, mLbl, 1.0); }};
+document.getElementById('m-zoom-200').onclick = () => {{ modalZoom = applyZoom(mImg, mLbl, 2.0); }};
+document.getElementById('m-close').onclick = () => document.getElementById('svg-modal').classList.remove('open');
+document.getElementById('svg-modal').addEventListener('click', e => {{
+  if (e.target.id === 'svg-modal') e.target.classList.remove('open');
+}});
+window.addEventListener('keydown', e => {{
+  if (e.key === 'Escape') document.getElementById('svg-modal').classList.remove('open');
+}});
+mVp.addEventListener('wheel', e => {{
+  if (!e.ctrlKey && !e.metaKey) return;
+  e.preventDefault();
+  modalZoom = applyZoom(mImg, mLbl, modalZoom * (e.deltaY < 0 ? 1.15 : 0.87));
+}}, {{ passive: false }});
 
 function renderList() {{
   const el = document.getElementById('task-list');
@@ -339,8 +468,25 @@ function renderDetail() {{
     ? t.primitive_stubs.map(s => `<code>${{esc(s)}}</code>`).join(' ')
     : '<span class="muted">None</span>';
   const preview = t.preview_svg
-    ? `<div class="preview-box"><img src="${{esc(t.preview_svg)}}" alt="${{esc(t.module)}} schematic preview"/></div>`
-    : '<div class="preview-box"><p class="muted">SVG preview disabled in offline mode — download the .zip archive to open in Xschem.</p></div>';
+    ? `<div class="zoom-bar">
+         <div class="zoom-controls">
+           <button class="btn sm" id="z-out">−</button>
+           <span class="zoom-label" id="z-val">100%</span>
+           <button class="btn sm" id="z-in">+</button>
+           <button class="btn sm" id="z-fit">Fit</button>
+           <button class="btn sm" id="z-100">100%</button>
+           <button class="btn sm" id="z-200">200%</button>
+           <span class="muted" style="font-size:11px;">Drag to pan · Ctrl+Wheel to zoom</span>
+         </div>
+         <div class="zoom-controls">
+           <button class="btn sm primary" id="z-full">⛶ Fullscreen</button>
+           <a class="btn sm" href="${{esc(t.preview_svg)}}" target="_blank" rel="noopener">↗ Raw SVG</a>
+         </div>
+       </div>
+       <div class="preview-viewport" id="inline-vp">
+         <div class="preview-canvas"><img id="inline-img" src="${{esc(t.preview_svg)}}" alt="${{esc(t.module)}} schematic preview"/></div>
+       </div>`
+    : '<div class="preview-empty"><p class="muted">SVG preview disabled in offline mode — download the .zip archive to open in Xschem.</p></div>';
   const files = t.sample_files || [];
   const f = files[activeFile] || files[0];
   const fileTabs = files.map((item, idx) =>
@@ -367,6 +513,27 @@ function renderDetail() {{
       renderDetail();
     }});
   }});
+  const vp = document.getElementById('inline-vp');
+  const img = document.getElementById('inline-img');
+  const lbl = document.getElementById('z-val');
+  if (vp && img) {{
+    enableDragPan(vp);
+    img.onload = () => {{
+      const fit = computeFitZoom(vp, img);
+      inlineZoom = applyZoom(img, lbl, fit < 0.6 ? 1.0 : fit);
+    }};
+    document.getElementById('z-in').onclick = () => {{ inlineZoom = applyZoom(img, lbl, inlineZoom * 1.25); }};
+    document.getElementById('z-out').onclick = () => {{ inlineZoom = applyZoom(img, lbl, inlineZoom / 1.25); }};
+    document.getElementById('z-fit').onclick = () => {{ inlineZoom = applyZoom(img, lbl, computeFitZoom(vp, img)); }};
+    document.getElementById('z-100').onclick = () => {{ inlineZoom = applyZoom(img, lbl, 1.0); }};
+    document.getElementById('z-200').onclick = () => {{ inlineZoom = applyZoom(img, lbl, 2.0); }};
+    document.getElementById('z-full').onclick = () => openModal(t);
+    vp.addEventListener('wheel', e => {{
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      inlineZoom = applyZoom(img, lbl, inlineZoom * (e.deltaY < 0 ? 1.15 : 0.87));
+    }}, {{ passive: false }});
+  }}
 }}
 
 renderList();

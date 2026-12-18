@@ -43,9 +43,15 @@ def test_offline_pages_showcase_build_and_manifest(tmp_path: Path) -> None:
     parsed = json.loads(manifest_file.read_text(encoding="utf-8"))
     assert parsed["summary"] == summary
 
+    sample_names = [f["name"] for f in manifest["serdes_tasks"][0]["sample_files"]]
+    assert "SERDES_TCOIL_CTLE_TOP.ckt.json" in sample_names
+    assert "SERDES_TCOIL_CTLE_TOP.sch" in sample_names
+    assert "xschemrc" in sample_names
+
     html_text = index_file.read_text(encoding="utf-8")
     assert "cktir-eda" in html_text
     assert "SERDES_TCOIL_CTLE_TOP" in html_text
+    assert "svg-modal" in html_text
     assert manifest["all_bundle_zip"] in html_text
     assert len(manifest["migration_hops"]) == 4
     assert all(h["svs_equivalent"] for h in manifest["migration_hops"])
