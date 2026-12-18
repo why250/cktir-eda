@@ -1,0 +1,284 @@
+{
+  "schema": "semantic-layout-plan-v2",
+  "circuit_role": "HV18 Quiet PLL Supply LDO + Output Clamp",
+  "port_sides": {
+    "left": [
+      "bg",
+      "enable",
+      "t0",
+      "t1",
+      "t2",
+      "t3",
+      "t4",
+      "t5",
+      "fb_input"
+    ],
+    "right": [
+      "quiet",
+      "i_ldo",
+      "fb_return"
+    ],
+    "top": [
+      "vin",
+      "host"
+    ],
+    "bottom": [
+      "vss"
+    ]
+  },
+  "groups": [
+    {
+      "id": "ref_filter",
+      "refs": [
+        "Xinv",
+        "Xrefgate",
+        "Xrefres",
+        "Xrefcap",
+        "Xrefreset"
+      ],
+      "order": 0
+    },
+    {
+      "id": "ldo_core",
+      "refs": [
+        "Xcore"
+      ],
+      "order": 1
+    },
+    {
+      "id": "fb_ladder",
+      "refs": [
+        "Xrtop",
+        "Xcff",
+        "Xrfixed",
+        "Xr5",
+        "Xr4",
+        "Xr3",
+        "Xr2",
+        "Xr1",
+        "Xr0",
+        "Xrdum_t0",
+        "Xrdum_t1",
+        "Xrdum_b0",
+        "Xrdum_b1"
+      ],
+      "order": 2
+    },
+    {
+      "id": "output_clamp",
+      "refs": [
+        "Xcl_rref",
+        "Xcl_rhp",
+        "Xcl_chp",
+        "Xcl_r1",
+        "Xcl_r2",
+        "Xcl_en",
+        "Xcl_nref",
+        "Xcl_off",
+        "Xcl_n1",
+        "Xcl_p2",
+        "Xcl_off2",
+        "Xclamp"
+      ],
+      "order": 3
+    }
+  ],
+  "placements": [
+    {
+      "ref": "Xinv",
+      "col": 0.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xrefgate",
+      "col": 0.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xrefres",
+      "col": 1.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xrefcap",
+      "col": 1.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xrefreset",
+      "col": 2.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xcore",
+      "col": 5.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xrtop",
+      "col": 8.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xcff",
+      "col": 8.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xrfixed",
+      "col": 9.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xr5",
+      "col": 9.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xr4",
+      "col": 10.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xr3",
+      "col": 10.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xr2",
+      "col": 11.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xr1",
+      "col": 11.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xr0",
+      "col": 12.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xrdum_t0",
+      "col": 12.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xrdum_t1",
+      "col": 13.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xrdum_b0",
+      "col": 13.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xrdum_b1",
+      "col": 14.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xcl_en",
+      "col": 17.0,
+      "tier": 0.0
+    },
+    {
+      "ref": "Xcl_p2",
+      "col": 18.0,
+      "tier": 0.0
+    },
+    {
+      "ref": "Xcl_rref",
+      "col": 17.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xcl_rhp",
+      "col": 17.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xcl_chp",
+      "col": 18.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xcl_r1",
+      "col": 18.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xcl_r2",
+      "col": 19.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xcl_nref",
+      "col": 17.0,
+      "tier": 3.0
+    },
+    {
+      "ref": "Xcl_off",
+      "col": 18.0,
+      "tier": 3.0
+    },
+    {
+      "ref": "Xcl_n1",
+      "col": 19.0,
+      "tier": 3.0
+    },
+    {
+      "ref": "Xcl_off2",
+      "col": 20.0,
+      "tier": 3.0
+    },
+    {
+      "ref": "Xclamp",
+      "col": 21.0,
+      "tier": 3.0
+    },
+    {
+      "ref": "Xs5",
+      "col": 24.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xs4",
+      "col": 25.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xs3",
+      "col": 26.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xs2",
+      "col": 27.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xs1",
+      "col": 28.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xs0",
+      "col": 29.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xcout",
+      "col": 30.0,
+      "tier": 2.0
+    }
+  ],
+  "net_hints": {
+    "stub_nets": [
+      "off",
+      "vg_clamp"
+    ]
+  }
+}

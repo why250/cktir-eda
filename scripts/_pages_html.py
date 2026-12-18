@@ -498,7 +498,7 @@ function renderDetail() {{
   panel.innerHTML = `
     <div class="detail-head">
       <div>
-        <h2>${{esc(t.module)}} <span class="badge ${{t.svs_equivalent ? 'ok' : 'fail'}}">${{t.svs_equivalent ? '1-WL SVS PASS' : 'FAIL'}}</span></h2>
+        <h2>${{esc(t.module)}} <span class="badge ${{t.svs_equivalent ? 'ok' : 'fail'}}">${{t.svs_equivalent ? '1-WL SVS PASS' : 'FAIL'}}</span> ${{t.layout_mode && t.layout_mode !== 'none' ? `<span class="pill" style="font-size:11px;padding:2px 8px;">${{esc(t.layout_mode)}}${{t.layout_score != null ? ' · score ' + t.layout_score : ''}}</span>` : ''}}</h2>
         <div class="muted">${{esc(t.svs_summary)}} · Stubs: ${{stubs}}</div>
       </div>
       <div>${{zipBtn}}</div>

@@ -1,0 +1,253 @@
+{
+  "schema": "semantic-layout-plan-v2",
+  "circuit_role": "5G 4-Phase I/Q 8-Phase Interpolator",
+  "port_sides": {
+    "left": [
+      "ip",
+      "qp",
+      "in",
+      "qn",
+      "a0",
+      "a1",
+      "a2",
+      "a3",
+      "a4",
+      "a5",
+      "a6",
+      "a7",
+      "b0",
+      "b1",
+      "b2",
+      "b3",
+      "b4",
+      "b5",
+      "b6",
+      "b7",
+      "f0",
+      "f1",
+      "f2",
+      "f3",
+      "f4",
+      "f5",
+      "f6",
+      "f7",
+      "rst_n"
+    ],
+    "right": [
+      "dp",
+      "dn",
+      "ep",
+      "en",
+      "ckd0",
+      "ckd1",
+      "ckd2",
+      "ckd3",
+      "cke0",
+      "cke1",
+      "cke2",
+      "cke3"
+    ],
+    "top": [
+      "vdd"
+    ],
+    "bottom": [
+      "vss"
+    ]
+  },
+  "groups": [
+    {
+      "id": "code_a_inv",
+      "refs": [
+        "Xia0",
+        "Xia1",
+        "Xia2",
+        "Xia3",
+        "Xia4",
+        "Xia5",
+        "Xia6",
+        "Xia7"
+      ],
+      "order": 0
+    },
+    {
+      "id": "code_b_inv",
+      "refs": [
+        "Xib0",
+        "Xib1",
+        "Xib2",
+        "Xib3",
+        "Xib4",
+        "Xib5",
+        "Xib6",
+        "Xib7"
+      ],
+      "order": 1
+    },
+    {
+      "id": "code_f_inv",
+      "refs": [
+        "Xif0",
+        "Xif1",
+        "Xif2",
+        "Xif3",
+        "Xif4",
+        "Xif5",
+        "Xif6",
+        "Xif7"
+      ],
+      "order": 2
+    },
+    {
+      "id": "pi_channels",
+      "refs": [
+        "Xoct",
+        "Xch_d",
+        "Xch_e",
+        "Xdiv"
+      ],
+      "order": 3
+    }
+  ],
+  "placements": [
+    {
+      "ref": "Xia0",
+      "col": 0.0,
+      "tier": 0.0
+    },
+    {
+      "ref": "Xia1",
+      "col": 0.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xia2",
+      "col": 0.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xia3",
+      "col": 0.0,
+      "tier": 3.0
+    },
+    {
+      "ref": "Xia4",
+      "col": 1.0,
+      "tier": 0.0
+    },
+    {
+      "ref": "Xia5",
+      "col": 1.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xia6",
+      "col": 1.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xia7",
+      "col": 1.0,
+      "tier": 3.0
+    },
+    {
+      "ref": "Xib0",
+      "col": 2.0,
+      "tier": 0.0
+    },
+    {
+      "ref": "Xib1",
+      "col": 2.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xib2",
+      "col": 2.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xib3",
+      "col": 2.0,
+      "tier": 3.0
+    },
+    {
+      "ref": "Xib4",
+      "col": 3.0,
+      "tier": 0.0
+    },
+    {
+      "ref": "Xib5",
+      "col": 3.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xib6",
+      "col": 3.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xib7",
+      "col": 3.0,
+      "tier": 3.0
+    },
+    {
+      "ref": "Xif0",
+      "col": 4.0,
+      "tier": 0.0
+    },
+    {
+      "ref": "Xif1",
+      "col": 4.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xif2",
+      "col": 4.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xif3",
+      "col": 4.0,
+      "tier": 3.0
+    },
+    {
+      "ref": "Xif4",
+      "col": 5.0,
+      "tier": 0.0
+    },
+    {
+      "ref": "Xif5",
+      "col": 5.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xif6",
+      "col": 5.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xif7",
+      "col": 5.0,
+      "tier": 3.0
+    },
+    {
+      "ref": "Xch_d",
+      "col": 6.0,
+      "tier": 0.0
+    },
+    {
+      "ref": "Xch_e",
+      "col": 6.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xdiv",
+      "col": 6.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xoct",
+      "col": 6.0,
+      "tier": 3.0
+    }
+  ]
+}

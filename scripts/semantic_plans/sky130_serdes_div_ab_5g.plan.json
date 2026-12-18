@@ -1,0 +1,170 @@
+{
+  "schema": "semantic-layout-plan-v2",
+  "circuit_role": "5G PLL Divide-by-A/B Prescaler",
+  "port_sides": {
+    "left": [
+      "clkp",
+      "clkn",
+      "mode_5g",
+      "rst_n"
+    ],
+    "right": [
+      "fb250",
+      "fb250_b"
+    ],
+    "top": [
+      "vdd"
+    ],
+    "bottom": [
+      "vss"
+    ]
+  },
+  "groups": [
+    {
+      "id": "input_ctrl",
+      "refs": [
+        "Xrst",
+        "Xmode",
+        "Xin"
+      ],
+      "order": 0
+    },
+    {
+      "id": "prescaler_div2",
+      "refs": [
+        "Xdiv2",
+        "Xckhp",
+        "Xckhn",
+        "Xcc_ckh"
+      ],
+      "order": 1
+    },
+    {
+      "id": "feedback_logic",
+      "refs": [
+        "Xfb_p",
+        "Xfb_n",
+        "Xdly"
+      ],
+      "order": 2
+    },
+    {
+      "id": "divider_chain",
+      "refs": [
+        "Xff0",
+        "Xff1",
+        "Xff2",
+        "Xsh_p",
+        "Xsh_n"
+      ],
+      "order": 3
+    },
+    {
+      "id": "retime_output",
+      "refs": [
+        "Xretime",
+        "Xout_p",
+        "Xout_n",
+        "Xcc_out"
+      ],
+      "order": 4
+    }
+  ],
+  "placements": [
+    {
+      "ref": "Xin",
+      "col": 0.0,
+      "tier": 0.0
+    },
+    {
+      "ref": "Xmode",
+      "col": 0.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xrst",
+      "col": 0.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xcc_ckh",
+      "col": 1.0,
+      "tier": 0.0
+    },
+    {
+      "ref": "Xckhn",
+      "col": 1.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xckhp",
+      "col": 1.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xdiv2",
+      "col": 1.0,
+      "tier": 3.0
+    },
+    {
+      "ref": "Xdly",
+      "col": 2.0,
+      "tier": 0.0
+    },
+    {
+      "ref": "Xfb_n",
+      "col": 2.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xfb_p",
+      "col": 2.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xff0",
+      "col": 3.0,
+      "tier": 0.0
+    },
+    {
+      "ref": "Xff1",
+      "col": 3.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xff2",
+      "col": 3.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xsh_n",
+      "col": 4.0,
+      "tier": 0.0
+    },
+    {
+      "ref": "Xsh_p",
+      "col": 4.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xcc_out",
+      "col": 5.0,
+      "tier": 0.0
+    },
+    {
+      "ref": "Xout_n",
+      "col": 5.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xout_p",
+      "col": 5.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xretime",
+      "col": 5.0,
+      "tier": 3.0
+    }
+  ]
+}

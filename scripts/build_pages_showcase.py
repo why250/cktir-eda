@@ -150,24 +150,47 @@ def _write_deterministic_zip(zip_path: Path, entries: list[tuple[str, bytes]]) -
             zf.writestr(info, data)
 
 
-def _render_preview_svg(design: Design, svg_path: Path, render_mode: str) -> str | None:
+def _load_semantic_plan(task_id: str) -> tuple[dict[str, Any] | None, Path | None]:
+    plan_path = _SCRIPTS_DIR / "semantic_plans" / f"{task_id}.plan.json"
+    if plan_path.is_file():
+        return json.loads(plan_path.read_text(encoding="utf-8")), plan_path
+    return None, None
+
+
+def _render_preview_svg(
+    design: Design,
+    svg_path: Path,
+    render_mode: str,
+    semantic_plan: dict[str, Any] | None = None,
+) -> tuple[str | None, str, float | None]:
     if render_mode == "none":
-        return None
+        return None, "none", None
     try:
         from cktir_flow import FlowConfig, FlowSchematicCompiler
     except ImportError:
         if render_mode == "flow":
             raise
-        return None
+        return None, "none", None
     try:
-        compiled = FlowSchematicCompiler(FlowConfig(theme="xschem")).compile(design.root)
+        cfg = (
+            FlowConfig(theme="xschem", semantic_plan_col_pitch=260, semantic_plan_row_pitch=260)
+            if semantic_plan is not None
+            else FlowConfig(theme="xschem")
+        )
+        compiled = FlowSchematicCompiler(cfg).compile(
+            design.root,
+            semantic_plan=semantic_plan,
+            strict_semantic_plan=semantic_plan is not None,
+        )
         svg_path.parent.mkdir(parents=True, exist_ok=True)
         svg_path.write_text(compiled.svg, encoding="utf-8")
-        return f"assets/previews/{svg_path.name}"
+        mode = str(semantic_plan.get("schema", "semantic-layout-plan-v2")) if semantic_plan is not None else "auto"
+        score = round(float(compiled.metrics.layout_score), 1) if compiled.metrics is not None else None
+        return f"assets/previews/{svg_path.name}", mode, score
     except Exception:  # noqa: BLE001
         if render_mode == "flow":
             raise
-        return None
+        return None, "none", None
 
 
 def _truncate_text(text: str, note: str) -> str:
@@ -183,8 +206,14 @@ def _collect_sample_files(
     written_names: list[str],
     top_name: str,
     ckt_json_path: Path | None,
+    plan_path: Path | None = None,
 ) -> list[dict[str, str]]:
     samples: list[dict[str, str]] = []
+    if plan_path is not None and plan_path.is_file():
+        samples.append({
+            "name": plan_path.name,
+            "content": _truncate_text(plan_path.read_text(encoding="utf-8", errors="replace"), "in semantic layout plan"),
+        })
     if ckt_json_path is not None and ckt_json_path.is_file():
         samples.append({
             "name": f"{top_name}.ckt.json",
@@ -243,7 +272,10 @@ def _materialize_task(
     bundle_rel = f"bundles/{task_id}.zip"
     _write_deterministic_zip(out_dir / bundle_rel, zip_entries)
 
-    preview_rel = _render_preview_svg(design, out_dir / "assets" / "previews" / f"{task_id}.svg", render_mode)
+    semantic_plan, plan_path = _load_semantic_plan(task_id)
+    preview_rel, layout_mode, layout_score = _render_preview_svg(
+        design, out_dir / "assets" / "previews" / f"{task_id}.svg", render_mode, semantic_plan=semantic_plan
+    )
     record = {
         "task_id": task_id,
         "module": design.root.name,
@@ -258,7 +290,9 @@ def _materialize_task(
         "svs_summary": svs.summary,
         "bundle_zip": bundle_rel,
         "preview_svg": preview_rel,
-        "sample_files": _collect_sample_files(proj_dir, names, design.root.name, ckt_json_path),
+        "layout_mode": layout_mode,
+        "layout_score": layout_score,
+        "sample_files": _collect_sample_files(proj_dir, names, design.root.name, ckt_json_path, plan_path=plan_path),
     }
     prefixed_entries = [(f"{task_id}/{n}", data) for n, data in zip_entries]
     return record, prefixed_entries
@@ -450,6 +484,7 @@ def build_showcase(
             "serdes_passed": sum(1 for t in serdes_records if t["svs_equivalent"]),
             "serdes_total": len(serdes_records),
             "previews_rendered": sum(1 for t in serdes_records if t["preview_svg"]),
+            "semantic_plan_rendered": sum(1 for t in serdes_records if str(t.get("layout_mode", "")).startswith("semantic-layout-plan")),
             "total_modules": sum(int(t["module_count"]) for t in serdes_records),
             "total_devices": sum(int(t["device_count"]) for t in serdes_records),
             "matrix_passed": sum(1 for c in matrix_flat if c["passed"]),
