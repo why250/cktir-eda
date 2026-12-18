@@ -76,6 +76,20 @@ def _package_version(repo_root: Path) -> str:
     return "0.4.0"
 
 
+def _detect_cktir_flow_info(cktir_flow_repo: Path | None) -> tuple[str | None, str | None]:
+    ver: str | None = None
+    try:
+        import cktir_flow
+
+        ver = getattr(cktir_flow, "__version__", None)
+    except ImportError:
+        ver = None
+    sha = _git_short_sha(cktir_flow_repo) if cktir_flow_repo and cktir_flow_repo.is_dir() else None
+    if sha == "local":
+        sha = None
+    return ver, sha
+
+
 def _parse_svs_counts(summary: str) -> tuple[int, int, int]:
     m = _SVS_COUNTS_RE.search(summary)
     return (int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else (0, 0, 0)
@@ -156,7 +170,27 @@ def _render_preview_svg(design: Design, svg_path: Path, render_mode: str) -> str
         return None
 
 
-def _collect_sample_files(out_dir: Path, written_names: list[str], top_name: str) -> list[dict[str, str]]:
+def _truncate_text(text: str, note: str) -> str:
+    lines = text.splitlines()
+    body = "\n".join(lines[:_MAX_SAMPLE_LINES])
+    if len(lines) > _MAX_SAMPLE_LINES:
+        body += f"\n... ({len(lines) - _MAX_SAMPLE_LINES} more lines {note})"
+    return body
+
+
+def _collect_sample_files(
+    out_dir: Path,
+    written_names: list[str],
+    top_name: str,
+    ckt_json_path: Path | None,
+) -> list[dict[str, str]]:
+    samples: list[dict[str, str]] = []
+    if ckt_json_path is not None and ckt_json_path.is_file():
+        samples.append({
+            "name": f"{top_name}.ckt.json",
+            "content": _truncate_text(ckt_json_path.read_text(encoding="utf-8", errors="replace"), "in canonical CktIR"),
+        })
+
     preferred: list[str] = []
     for cand in (f"{top_name}.sch", "xschemrc"):
         if cand in written_names:
@@ -167,22 +201,21 @@ def _collect_sample_files(out_dir: Path, written_names: list[str], top_name: str
     if f"{top_name}.spice" in written_names:
         preferred.append(f"{top_name}.spice")
 
-    samples: list[dict[str, str]] = []
     for name in preferred[:4]:
         fpath = out_dir / name
         if not fpath.is_file():
             continue
-        lines = fpath.read_text(encoding="utf-8", errors="replace").splitlines()
-        body = "\n".join(lines[:_MAX_SAMPLE_LINES])
-        if len(lines) > _MAX_SAMPLE_LINES:
-            body += f"\n... ({len(lines) - _MAX_SAMPLE_LINES} more lines in .zip)"
-        samples.append({"name": name, "content": body})
+        samples.append({
+            "name": name,
+            "content": _truncate_text(fpath.read_text(encoding="utf-8", errors="replace"), "in .zip"),
+        })
     return samples
 
 
 def _materialize_task(
     design: Design,
     task_id: str,
+    ckt_json_path: Path | None,
     work_dir: Path,
     out_dir: Path,
     render_mode: str,
@@ -198,6 +231,13 @@ def _materialize_task(
     dev_cnt, net_cnt, port_cnt = _parse_svs_counts(svs.summary)
     sch_files = [n for n in names if n.endswith(".sch")]
     sym_files = [n for n in names if n.endswith(".sym")]
+
+    if ckt_json_path is None:
+        sp_path = proj_dir / f"{design.root.name}.spice"
+        if sp_path.is_file():
+            ir_files = import_spice_file(sp_path, work_dir / task_id / "_ir_sample")
+            if ir_files:
+                ckt_json_path = _pick_root_json(ir_files, design.root.name)
 
     zip_entries = [(n, (proj_dir / n).read_bytes()) for n in names if (proj_dir / n).is_file()]
     bundle_rel = f"bundles/{task_id}.zip"
@@ -218,21 +258,23 @@ def _materialize_task(
         "svs_summary": svs.summary,
         "bundle_zip": bundle_rel,
         "preview_svg": preview_rel,
-        "sample_files": _collect_sample_files(proj_dir, names, design.root.name),
+        "sample_files": _collect_sample_files(proj_dir, names, design.root.name, ckt_json_path),
     }
     prefixed_entries = [(f"{task_id}/{n}", data) for n, data in zip_entries]
     return record, prefixed_entries
 
 
-def _load_serdes_designs(cktir_repo: Path | None, serdes_repo: Path | None, work_dir: Path) -> list[tuple[str, Design]]:
+def _load_serdes_designs(
+    cktir_repo: Path | None, serdes_repo: Path | None, work_dir: Path
+) -> list[tuple[str, Design, Path | None]]:
     if serdes_repo is None:
         if cktir_repo is not None:
             fixture = cktir_repo / "examples" / "cross_eda_migration_showcase" / "fixtures" / "serdes_tcoil_ctle_slice.ckt.json"
             if fixture.is_file():
                 d = load_design(fixture)
                 if d.ok:
-                    return [("serdes_tcoil_ctle_slice", d)]
-        return [("serdes_tcoil_ctle_slice", _fallback_seed_design())]
+                    return [("serdes_tcoil_ctle_slice", d, fixture)]
+        return [("serdes_tcoil_ctle_slice", _fallback_seed_design(), None)]
 
     serdes_tasks: list[dict[str, Any]] = []
     if cktir_repo is not None:
@@ -246,7 +288,7 @@ def _load_serdes_designs(cktir_repo: Path | None, serdes_repo: Path | None, work
 
     common_dir = serdes_repo / "analog" / "common" / "devices" / "spice"
     common_libs = sorted(common_dir.glob("*.spice")) if common_dir.is_dir() else []
-    loaded: list[tuple[str, Design]] = []
+    loaded: list[tuple[str, Design, Path | None]] = []
     for t in serdes_tasks:
         sp = serdes_repo / t["spice_path"]
         if not sp.is_file():
@@ -264,7 +306,7 @@ def _load_serdes_designs(cktir_repo: Path | None, serdes_repo: Path | None, work
         design = load_design(target)
         if not design.ok:
             raise RuntimeError(f"Failed to load {task_id} ({top_mod}): {[d.message for d in design.diagnostics]}")
-        loaded.append((task_id, design))
+        loaded.append((task_id, design, target))
     return loaded
 
 
@@ -363,6 +405,7 @@ def build_showcase(
     out_dir: Path,
     cktir_repo: Path | None = None,
     serdes_repo: Path | None = None,
+    cktir_flow_repo: Path | None = None,
     render_mode: str = "auto",
     skip_ngspice: bool = False,
 ) -> dict[str, Any]:
@@ -370,14 +413,15 @@ def build_showcase(
     repo_root = Path(__file__).resolve().parents[1]
     out_dir.mkdir(parents=True, exist_ok=True)
     _ensure_registered()
+    flow_ver, flow_sha = _detect_cktir_flow_info(cktir_flow_repo)
 
     with tempfile.TemporaryDirectory(prefix="cktir_eda_pages_") as tmp:
         work_dir = Path(tmp)
         serdes_designs = _load_serdes_designs(cktir_repo, serdes_repo, work_dir)
         serdes_records: list[dict[str, Any]] = []
         all_zip_entries: list[tuple[str, bytes]] = []
-        for task_id, design in serdes_designs:
-            rec, entries = _materialize_task(design, task_id, work_dir, out_dir, render_mode)
+        for task_id, design, ckt_json_path in serdes_designs:
+            rec, entries = _materialize_task(design, task_id, ckt_json_path, work_dir, out_dir, render_mode)
             serdes_records.append(rec)
             all_zip_entries.extend(entries)
 
@@ -396,6 +440,8 @@ def build_showcase(
     manifest: dict[str, Any] = {
         "version": _package_version(repo_root),
         "git_sha": _git_short_sha(repo_root),
+        "cktir_flow_version": flow_ver,
+        "cktir_flow_sha": flow_sha,
         "built_at_utc": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"),
         "mode": "full" if serdes_repo is not None else "offline",
         "all_bundle_zip": all_bundle_rel,
@@ -424,6 +470,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build the cktir-eda GitHub Pages showcase.")
     parser.add_argument("--cktir-repo", type=Path, default=None, help="Path to why250/cktir checkout")
     parser.add_argument("--serdes-repo", type=Path, default=None, help="Path to why250/serdes_sky130 checkout")
+    parser.add_argument("--cktir-flow-repo", type=Path, default=None, help="Path to why250/cktir-flow checkout")
     parser.add_argument("--out-dir", type=Path, required=True, help="Output directory (e.g. _site)")
     parser.add_argument("--render-mode", choices=("auto", "flow", "none"), default="auto")
     parser.add_argument("--skip-ngspice", action="store_true", help="Skip live ngspice Bode simulation")
@@ -432,6 +479,7 @@ def main(argv: list[str] | None = None) -> int:
         out_dir=args.out_dir,
         cktir_repo=args.cktir_repo,
         serdes_repo=args.serdes_repo,
+        cktir_flow_repo=args.cktir_flow_repo,
         render_mode=args.render_mode,
         skip_ngspice=args.skip_ngspice,
     )
