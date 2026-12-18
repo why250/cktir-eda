@@ -29,7 +29,12 @@ def write_xschemrc(out_dir: Path, *, pdk: str | None = None, overwrite: bool = T
         "if {![info exists XSCHEM_LIBRARY_PATH]} {",
         "  set XSCHEM_LIBRARY_PATH {}",
         "}",
+        "append XSCHEM_LIBRARY_PATH :[file dirname [file normalize [info script]]]",
         "append XSCHEM_LIBRARY_PATH :.",
+        "if {[info exists XSCHEM_SHAREDIR]} {",
+        "  append XSCHEM_LIBRARY_PATH :${XSCHEM_SHAREDIR}/xschem_library/devices",
+        "  append XSCHEM_LIBRARY_PATH :${XSCHEM_SHAREDIR}/xschem_library",
+        "}",
     ]
     if pdk and pdk.lower() in _PDK_XSCHEM_PATHS:
         pdk_dir = _PDK_XSCHEM_PATHS[pdk.lower()]
@@ -56,7 +61,11 @@ def render_code_blocks(
             spice_lines.append(f".lib {lib}")
     if pdk and pdk.lower() in _PDK_DEFAULT_LIB and not any(".lib " in ln or ".include " in ln for ln in spice_lines):
         spice_lines.append(_PDK_DEFAULT_LIB[pdk.lower()])
-    if not spice_lines:
-        return []
-    body = "\\n".join(spice_lines)
-    return [f'C {{devices/code_shown.sym}} {x} {y} 0 0 {{name=CKTIR_LIBS only_toplevel=true value="{body}"}}']
+    blocks: list[str] = []
+    if spice_lines:
+        body = "\\n".join(spice_lines)
+        blocks.append(f'C {{devices/code_shown.sym}} {x} {y} 0 0 {{name=CKTIR_LIBS only_toplevel=true place=end value="{body}"}}')
+    if getattr(root, "params", None):
+        p_line = ".param " + " ".join(f"{k}={v}" for k, v in sorted(root.params.items()))
+        blocks.append(f'C {{devices/code_shown.sym}} {x} {y - 80} 0 0 {{name=CKTIR_PARAMS value="{p_line}"}}')
+    return blocks

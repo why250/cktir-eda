@@ -12,7 +12,7 @@ from cktir.svs import check_svs
 from ._eda_routing import ModuleGeometryPlan, reanchor_geometry_plan, route_nets_orthogonal
 from ._frontend_io import get_device_extension
 from .xschem_extract import _extract_xschem_sch_design, _norm_design_for_xschem_svs, verify_xschem_extraction
-from .xschem_pdk import infer_pdk, resolve_xschem_device_symbol
+from .xschem_pdk import fmt_xschem_attr, infer_pdk, resolve_xschem_device_symbol
 from .xschem_project import render_code_blocks, write_xschemrc
 from .xschem_sym import render_xschem_sym
 
@@ -214,7 +214,7 @@ class XschemBackend:
             inst_y = int(round((inst_cursor_y + half_h) / 20.0)) * 20
             inst_attrs = [f"name={inst.name}"]
             for pk, pv in sorted(inst.param_bindings.items()):
-                inst_attrs.append(f'{pk}="{pv}"' if any(ch.isspace() for ch in pv) else f"{pk}={pv}")
+                inst_attrs.append(fmt_xschem_attr(pk, pv))
             lines.append(f"C {{{inst.module_name}.sym}} 120 {inst_y} 0 0 {{{' '.join(inst_attrs)}}}")
             placed_origins.append((120.0, float(inst_y)))
             for p_idx, (pname, net) in enumerate(inst.pin_bindings.items()):
@@ -284,6 +284,11 @@ class XschemBackend:
         for idx_s, (sx, sy, net) in enumerate(plan.stub_pins):
             if net not in port_names:
                 _emit_pin_sym(int(round(sx)), int(round(sy)), f"l_route_{net}_{idx_s}", net)
+        for idx_u, pname in enumerate(sorted(port_names - emitted_ports)):
+            _emit_pin_sym(-160, 120 + idx_u * 40, f"p_unconn_{pname}", pname)
+        if mod.params and code_blocks is None:
+            p_str = " ".join(f"{pk}={pv}" for pk, pv in sorted(mod.params.items()))
+            lines.append(f'C {{devices/code.sym}} -240 -220 0 0 {{name=CKTIR_MOD_PARAMS value=".param {p_str}"}}')
         if code_blocks:
             lines.extend(code_blocks)
         return "\n".join(lines) + "\n"
