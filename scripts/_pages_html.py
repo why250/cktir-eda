@@ -376,7 +376,7 @@ function esc(s) {{
 
 function applyZoom(img, labelEl, z) {{
   if (!img) return;
-  const clamped = Math.max(0.25, Math.min(6.0, z));
+  const clamped = Math.max(0.05, Math.min(6.0, z));
   const natW = img.naturalWidth || 1000;
   img.style.width = Math.round(natW * clamped) + 'px';
   if (labelEl) labelEl.textContent = Math.round(clamped * 100) + '%';
@@ -385,8 +385,10 @@ function applyZoom(img, labelEl, z) {{
 
 function computeFitZoom(viewport, img) {{
   const natW = img.naturalWidth || 1000;
-  const avail = Math.max(200, viewport.clientWidth - 28);
-  return Math.max(0.25, Math.min(2.0, avail / natW));
+  const natH = img.naturalHeight || 600;
+  const availW = Math.max(200, viewport.clientWidth - 28);
+  const availH = Math.max(200, viewport.clientHeight - 28);
+  return Math.max(0.05, Math.min(2.0, availW / natW, availH / natH));
 }}
 
 function enableDragPan(viewport) {{
@@ -413,7 +415,7 @@ function openModal(t) {{
   document.getElementById('modal-title').textContent = t.task_id + ' · ' + t.module;
   document.getElementById('m-raw-link').href = t.preview_svg;
   modal.classList.add('open');
-  img.onload = () => {{ modalZoom = applyZoom(img, lbl, Math.max(1.0, computeFitZoom(vp, img))); }};
+  img.onload = () => {{ modalZoom = applyZoom(img, lbl, computeFitZoom(vp, img)); }};
   img.src = t.preview_svg;
 }}
 
@@ -519,8 +521,7 @@ function renderDetail() {{
   if (vp && img) {{
     enableDragPan(vp);
     img.onload = () => {{
-      const fit = computeFitZoom(vp, img);
-      inlineZoom = applyZoom(img, lbl, fit < 0.6 ? 1.0 : fit);
+      inlineZoom = applyZoom(img, lbl, computeFitZoom(vp, img));
     }};
     document.getElementById('z-in').onclick = () => {{ inlineZoom = applyZoom(img, lbl, inlineZoom * 1.25); }};
     document.getElementById('z-out').onclick = () => {{ inlineZoom = applyZoom(img, lbl, inlineZoom / 1.25); }};
