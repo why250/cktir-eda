@@ -1,0 +1,55 @@
+{
+  "schema": "semantic-layout-plan-v2",
+  "circuit_role": "5G Double-Tail StrongARM Slicer + SR Latch",
+  "port_sides": {
+    "left": [
+      "inp",
+      "inn",
+      "clk",
+      "t0",
+      "t1",
+      "t2",
+      "t3",
+      "t4",
+      "t5"
+    ],
+    "right": [
+      "qp",
+      "qn"
+    ],
+    "top": [
+      "vdd"
+    ],
+    "bottom": [
+      "vss"
+    ]
+  },
+  "groups": [
+    {
+      "id": "comparator",
+      "refs": [
+        "Xcomp"
+      ],
+      "order": 0
+    },
+    {
+      "id": "sr_latch",
+      "refs": [
+        "Xsr"
+      ],
+      "order": 1
+    }
+  ],
+  "placements": [
+    {
+      "ref": "Xcomp",
+      "col": 0.0,
+      "tier": 0.0
+    },
+    {
+      "ref": "Xsr",
+      "col": 1.0,
+      "tier": 0.0
+    }
+  ]
+}

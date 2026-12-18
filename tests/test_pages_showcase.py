@@ -80,3 +80,14 @@ def test_offline_pages_bundles_are_deterministic_and_valid(tmp_path: Path) -> No
         assert "cktir_mutual.sym" in names
         for info in zf.infolist():
             assert info.date_time == (2026, 1, 1, 0, 0, 0)
+
+
+def test_curated_serdes_semantic_plans_are_valid_v2() -> None:
+    plans_dir = REPO_ROOT / "scripts" / "semantic_plans"
+    plan_files = sorted(plans_dir.glob("*.plan.json"))
+    assert len(plan_files) == 12
+    for pf in plan_files:
+        doc = json.loads(pf.read_text(encoding="utf-8"))
+        assert doc["schema"] == "semantic-layout-plan-v2"
+        assert doc.get("circuit_role")
+        assert isinstance(doc.get("placements"), list) and len(doc["placements"]) >= 1

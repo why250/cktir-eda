@@ -1,0 +1,55 @@
+{
+  "schema": "semantic-layout-plan-v2",
+  "circuit_role": "5G Octagonal LC-VCO + Quadrature Divide-by-2",
+  "port_sides": {
+    "left": [
+      "vctrl",
+      "b0",
+      "b1",
+      "b2",
+      "b3"
+    ],
+    "right": [
+      "vp",
+      "vn",
+      "ip",
+      "in",
+      "qp",
+      "qn"
+    ],
+    "top": [
+      "vdd"
+    ],
+    "bottom": [
+      "vss"
+    ]
+  },
+  "groups": [
+    {
+      "id": "lc_core",
+      "refs": [
+        "Xcore"
+      ],
+      "order": 0
+    },
+    {
+      "id": "quad_div2",
+      "refs": [
+        "Xdiv2"
+      ],
+      "order": 1
+    }
+  ],
+  "placements": [
+    {
+      "ref": "Xcore",
+      "col": 0.0,
+      "tier": 0.0
+    },
+    {
+      "ref": "Xdiv2",
+      "col": 1.0,
+      "tier": 0.0
+    }
+  ]
+}

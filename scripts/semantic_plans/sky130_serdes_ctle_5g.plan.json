@@ -1,0 +1,30 @@
+{
+  "schema": "semantic-layout-plan-v2",
+  "circuit_role": "5G Shunt-Peaked Differential CTLE",
+  "port_sides": {
+    "left": [
+      "inp",
+      "inn",
+      "eq0",
+      "eq1",
+      "vbias"
+    ],
+    "right": [
+      "outp",
+      "outn"
+    ],
+    "top": [
+      "vdd"
+    ],
+    "bottom": [
+      "vss"
+    ]
+  },
+  "placements": [
+    {
+      "ref": "Xw3",
+      "col": 0.0,
+      "tier": 0.0
+    }
+  ]
+}

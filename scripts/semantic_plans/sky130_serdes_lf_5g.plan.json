@@ -1,0 +1,325 @@
+{
+  "schema": "semantic-layout-plan-v2",
+  "circuit_role": "5G Programmable 2nd-Order Loop Filter",
+  "port_sides": {
+    "left": [
+      "vctrl_cp",
+      "rz_sel0",
+      "rz_sel1"
+    ],
+    "right": [
+      "vctrl"
+    ],
+    "top": [
+      "vdd"
+    ],
+    "bottom": [
+      "vss"
+    ]
+  },
+  "groups": [
+    {
+      "id": "rz_decode",
+      "refs": [
+        "Xinv0_n",
+        "Xinv0_p",
+        "Xinv1_n",
+        "Xinv1_p",
+        "Xn00_na",
+        "Xn00_nb",
+        "Xn00_pa",
+        "Xn00_pb",
+        "Xib00_n",
+        "Xib00_p",
+        "Xn01_na",
+        "Xn01_nb",
+        "Xn01_pa",
+        "Xn01_pb",
+        "Xib01_n",
+        "Xib01_p",
+        "Xn10_na",
+        "Xn10_nb",
+        "Xn10_pa",
+        "Xn10_pb",
+        "Xib10_n",
+        "Xib10_p"
+      ],
+      "order": 0
+    },
+    {
+      "id": "rz_switches",
+      "refs": [
+        "Xtg0_n",
+        "Xtg0_p",
+        "Xtg1_n",
+        "Xtg1_p",
+        "Xtg2_n",
+        "Xtg2_p"
+      ],
+      "order": 1
+    },
+    {
+      "id": "rz_ladder",
+      "refs": [
+        "Xr0",
+        "Xr1",
+        "Xr2",
+        "Xr3s",
+        "Xr3"
+      ],
+      "order": 2
+    },
+    {
+      "id": "loop_caps",
+      "refs": [
+        "Xci_m0",
+        "Xci_m1",
+        "Xci_m2",
+        "Xci_m3",
+        "Xci_c0",
+        "Xci_c1",
+        "Xci_c2",
+        "Xci_c3",
+        "Xcp",
+        "Xc3"
+      ],
+      "order": 3
+    }
+  ],
+  "placements": [
+    {
+      "ref": "Xinv0_p",
+      "col": 0.0,
+      "tier": 0.0
+    },
+    {
+      "ref": "Xinv1_p",
+      "col": 0.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xn00_pa",
+      "col": 1.0,
+      "tier": 0.0
+    },
+    {
+      "ref": "Xn00_pb",
+      "col": 1.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xib00_p",
+      "col": 2.0,
+      "tier": 0.0
+    },
+    {
+      "ref": "Xn01_pa",
+      "col": 2.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xn01_pb",
+      "col": 3.0,
+      "tier": 0.0
+    },
+    {
+      "ref": "Xib01_p",
+      "col": 3.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xn10_pa",
+      "col": 4.0,
+      "tier": 0.0
+    },
+    {
+      "ref": "Xn10_pb",
+      "col": 4.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xib10_p",
+      "col": 5.0,
+      "tier": 0.0
+    },
+    {
+      "ref": "Xinv0_n",
+      "col": 0.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xinv1_n",
+      "col": 0.0,
+      "tier": 3.0
+    },
+    {
+      "ref": "Xn00_na",
+      "col": 1.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xn00_nb",
+      "col": 1.0,
+      "tier": 3.0
+    },
+    {
+      "ref": "Xib00_n",
+      "col": 2.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xn01_na",
+      "col": 2.0,
+      "tier": 3.0
+    },
+    {
+      "ref": "Xn01_nb",
+      "col": 3.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xib01_n",
+      "col": 3.0,
+      "tier": 3.0
+    },
+    {
+      "ref": "Xn10_na",
+      "col": 4.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xn10_nb",
+      "col": 4.0,
+      "tier": 3.0
+    },
+    {
+      "ref": "Xib10_n",
+      "col": 5.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xtg0_p",
+      "col": 6.0,
+      "tier": 0.0
+    },
+    {
+      "ref": "Xtg1_p",
+      "col": 7.0,
+      "tier": 0.0
+    },
+    {
+      "ref": "Xtg2_p",
+      "col": 8.0,
+      "tier": 0.0
+    },
+    {
+      "ref": "Xtg0_n",
+      "col": 6.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xtg1_n",
+      "col": 7.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xtg2_n",
+      "col": 8.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xr0",
+      "col": 9.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xr1",
+      "col": 9.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xr2",
+      "col": 10.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xr3s",
+      "col": 10.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xr3",
+      "col": 11.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xci_m0",
+      "col": 12.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xci_m1",
+      "col": 12.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xci_m2",
+      "col": 13.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xci_m3",
+      "col": 13.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xcp",
+      "col": 14.0,
+      "tier": 1.0
+    },
+    {
+      "ref": "Xc3",
+      "col": 14.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Xci_c0",
+      "col": 12.0,
+      "tier": 3.0
+    },
+    {
+      "ref": "Xci_c1",
+      "col": 13.0,
+      "tier": 3.0
+    },
+    {
+      "ref": "Xci_c2",
+      "col": 14.0,
+      "tier": 3.0
+    },
+    {
+      "ref": "Xci_c3",
+      "col": 15.0,
+      "tier": 3.0
+    }
+  ],
+  "net_hints": {
+    "stub_nets": [
+      "rz0_b",
+      "rz1_b",
+      "rz_sel0",
+      "rz_sel1",
+      "s00",
+      "s00_b",
+      "s01",
+      "s01_b",
+      "s10",
+      "s10_b",
+      "t0",
+      "t1",
+      "t2",
+      "vctrl_cp",
+      "z"
+    ]
+  }
+}

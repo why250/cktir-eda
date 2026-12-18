@@ -1,0 +1,124 @@
+{
+  "schema": "semantic-layout-plan-v2",
+  "circuit_role": "5G Bridged T-Coil EM Pi-Network (SKY130 M5/M4)",
+  "port_sides": {
+    "left": [
+      "pad"
+    ],
+    "right": [
+      "core"
+    ],
+    "top": [
+      "tap"
+    ],
+    "bottom": [
+      "sub"
+    ]
+  },
+  "groups": [
+    {
+      "id": "bridge_caps",
+      "refs": [
+        "Cab_par",
+        "Cb_ext",
+        "K_ab"
+      ],
+      "order": 0
+    },
+    {
+      "id": "series_coils",
+      "refs": [
+        "Ra",
+        "La",
+        "Rb",
+        "Lb"
+      ],
+      "order": 1
+    },
+    {
+      "id": "substrate_rc",
+      "refs": [
+        "Csub_p",
+        "Rsub_p",
+        "Csub_t",
+        "Rsub_t",
+        "Csub_c",
+        "Rsub_c"
+      ],
+      "order": 2
+    }
+  ],
+  "placements": [
+    {
+      "ref": "Cab_par",
+      "col": 1.0,
+      "tier": 0.0,
+      "horizontal": true
+    },
+    {
+      "ref": "Cb_ext",
+      "col": 2.0,
+      "tier": 0.0,
+      "horizontal": true
+    },
+    {
+      "ref": "K_ab",
+      "col": 3.0,
+      "tier": 0.0
+    },
+    {
+      "ref": "Ra",
+      "col": 0.0,
+      "tier": 1.0,
+      "horizontal": true
+    },
+    {
+      "ref": "La",
+      "col": 1.0,
+      "tier": 1.0,
+      "horizontal": true
+    },
+    {
+      "ref": "Rb",
+      "col": 2.0,
+      "tier": 1.0,
+      "horizontal": true
+    },
+    {
+      "ref": "Lb",
+      "col": 3.0,
+      "tier": 1.0,
+      "horizontal": true
+    },
+    {
+      "ref": "Csub_p",
+      "col": 0.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Rsub_p",
+      "col": 0.0,
+      "tier": 3.0
+    },
+    {
+      "ref": "Csub_t",
+      "col": 1.5,
+      "tier": 2.0
+    },
+    {
+      "ref": "Rsub_t",
+      "col": 1.5,
+      "tier": 3.0
+    },
+    {
+      "ref": "Csub_c",
+      "col": 3.0,
+      "tier": 2.0
+    },
+    {
+      "ref": "Rsub_c",
+      "col": 3.0,
+      "tier": 3.0
+    }
+  ]
+}
