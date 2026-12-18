@@ -62,12 +62,12 @@ jobs:
           python3 -m pip install --upgrade pip
           pip install -e ./cktir-host
           pip install --no-deps -e .
-          pip install --no-deps -e ./cktir-flow
+          pip install -e ./cktir-flow
           python3 scripts/build_pages_showcase.py \
             --cktir-repo ./cktir-host \
             --serdes-repo ./serdes-sky130 \
             --out-dir _site \
-            --render-mode auto
+            --render-mode flow
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

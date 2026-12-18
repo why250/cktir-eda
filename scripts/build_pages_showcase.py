@@ -151,6 +151,8 @@ def _render_preview_svg(design: Design, svg_path: Path, render_mode: str) -> str
         svg_path.write_text(compiled.svg, encoding="utf-8")
         return f"assets/previews/{svg_path.name}"
     except Exception:  # noqa: BLE001
+        if render_mode == "flow":
+            raise
         return None
 
 
@@ -401,6 +403,7 @@ def build_showcase(
         "summary": {
             "serdes_passed": sum(1 for t in serdes_records if t["svs_equivalent"]),
             "serdes_total": len(serdes_records),
+            "previews_rendered": sum(1 for t in serdes_records if t["preview_svg"]),
             "total_modules": sum(int(t["module_count"]) for t in serdes_records),
             "total_devices": sum(int(t["device_count"]) for t in serdes_records),
             "matrix_passed": sum(1 for c in matrix_flat if c["passed"]),
