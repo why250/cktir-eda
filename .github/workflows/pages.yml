@@ -1,0 +1,85 @@
+name: Deploy EDA Showcase to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/**"
+      - "src/cktir_eda/**"
+      - "pyproject.toml"
+      - ".github/workflows/pages.yml"
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout cktir-eda
+        uses: actions/checkout@v4
+
+      - name: Shallow-clone why250/cktir host
+        uses: actions/checkout@v4
+        with:
+          repository: why250/cktir
+          path: cktir-host
+          fetch-depth: 1
+
+      - name: Shallow-clone why250/serdes_sky130 benchmark
+        uses: actions/checkout@v4
+        with:
+          repository: why250/serdes_sky130
+          path: serdes-sky130
+          fetch-depth: 1
+
+      - name: Shallow-clone why250/cktir-flow for SVG previews
+        uses: actions/checkout@v4
+        with:
+          repository: why250/cktir-flow
+          path: cktir-flow
+          fetch-depth: 1
+
+      - name: Install ngspice for live L2 Bode parity
+        run: sudo apt-get update && sudo apt-get install -y ngspice
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install packages and build interactive showcase
+        run: |
+          python3 -m pip install --upgrade pip
+          pip install -e ./cktir-host
+          pip install --no-deps -e .
+          pip install --no-deps -e ./cktir-flow
+          python3 scripts/build_pages_showcase.py \
+            --cktir-repo ./cktir-host \
+            --serdes-repo ./serdes-sky130 \
+            --out-dir _site \
+            --render-mode auto
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

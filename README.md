@@ -1,5 +1,7 @@
 # cktir-eda
 
+**Live Interactive Showcase:** [SKY130 SerDes 5G (12/12) Xschem Gallery & 4x4 Cross-EDA Migration Matrix](https://why250.github.io/cktir-eda/)
+
 Optional bidirectional **Xschem (`.sch`/`.sym`/`xschemrc`)**, **KiCad (`.kicad_sch`/`.net`)**, and **LTspice (`.asc`/`.cir`)** EDA frontend and backend plugins for [CktIR](https://github.com/why250/cktir) (`>=5.2.0`).
 
 ## Installation
