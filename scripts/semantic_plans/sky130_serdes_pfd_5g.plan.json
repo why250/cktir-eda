@@ -351,412 +351,412 @@
     {
       "ref": "Xd_mp1",
       "col": 0.0,
-      "tier": 3.0
+      "tier": 2
     },
     {
       "ref": "Xd_ixp",
       "col": 1.0,
-      "tier": 3.0
+      "tier": 2
     },
     {
       "ref": "Xd_kpx",
       "col": 2.0,
-      "tier": 3.0
+      "tier": 2
     },
     {
       "ref": "Xd_mpr",
       "col": 3.0,
-      "tier": 3.0
+      "tier": 2
     },
     {
       "ref": "Xd_mpc",
       "col": 4.0,
-      "tier": 3.0
+      "tier": 2
     },
     {
       "ref": "Xd_iqp",
       "col": 5.0,
-      "tier": 3.0
+      "tier": 2
     },
     {
       "ref": "Xd_kpq",
       "col": 6.0,
-      "tier": 3.0
+      "tier": 2
     },
     {
       "ref": "Xdd_a1p",
       "col": 7.0,
-      "tier": 3.0
+      "tier": 2
     },
     {
       "ref": "Xdd_t1p",
       "col": 8.0,
-      "tier": 3.0
+      "tier": 2
     },
     {
       "ref": "Xdd_a2p",
       "col": 9.0,
-      "tier": 3.0
+      "tier": 2
     },
     {
       "ref": "Xdd_b2p",
       "col": 10.0,
-      "tier": 3.0
+      "tier": 2
     },
     {
       "ref": "Xdd_a3p",
       "col": 11.0,
-      "tier": 3.0
+      "tier": 2
     },
     {
       "ref": "Xdd_b3p",
       "col": 12.0,
-      "tier": 3.0
+      "tier": 2
     },
     {
       "ref": "Xd_mn1",
       "col": 0.0,
-      "tier": 4.0
+      "tier": 3
     },
     {
       "ref": "Xd_mn2",
       "col": 1.0,
-      "tier": 4.0
+      "tier": 3
     },
     {
       "ref": "Xd_ixn",
       "col": 2.0,
-      "tier": 4.0
+      "tier": 3
     },
     {
       "ref": "Xd_knx",
       "col": 3.0,
-      "tier": 4.0
+      "tier": 3
     },
     {
       "ref": "Xd_mn3",
       "col": 4.0,
-      "tier": 4.0
+      "tier": 3
     },
     {
       "ref": "Xd_mn4",
       "col": 5.0,
-      "tier": 4.0
+      "tier": 3
     },
     {
       "ref": "Xd_mn5",
       "col": 6.0,
-      "tier": 4.0
+      "tier": 3
     },
     {
       "ref": "Xd_iqn",
       "col": 7.0,
-      "tier": 4.0
+      "tier": 3
     },
     {
       "ref": "Xd_knq1",
       "col": 8.0,
-      "tier": 4.0
+      "tier": 3
     },
     {
       "ref": "Xd_knq2",
       "col": 9.0,
-      "tier": 4.0
+      "tier": 3
     },
     {
       "ref": "Xd_knq3",
       "col": 10.0,
-      "tier": 4.0
+      "tier": 3
     },
     {
       "ref": "Xdd_a1n",
       "col": 11.0,
-      "tier": 4.0
+      "tier": 3
     },
     {
       "ref": "Xdd_t1n",
       "col": 12.0,
-      "tier": 4.0
+      "tier": 3
     },
     {
       "ref": "Xdd_a2n",
       "col": 13.0,
-      "tier": 4.0
+      "tier": 3
     },
     {
       "ref": "Xdd_b2n",
       "col": 14.0,
-      "tier": 4.0
+      "tier": 3
     },
     {
       "ref": "Xdd_a3n",
       "col": 15.0,
-      "tier": 4.0
+      "tier": 3
     },
     {
       "ref": "Xdd_b3n",
       "col": 16.0,
-      "tier": 4.0
+      "tier": 3
     },
     {
       "ref": "Xdet_pa",
-      "col": 18.0,
-      "tier": 0.0
+      "col": 0.0,
+      "tier": 5
     },
     {
       "ref": "Xdet_pb",
-      "col": 18.0,
-      "tier": 1.0
+      "col": 0.0,
+      "tier": 6
     },
     {
       "ref": "Xd1a_p",
-      "col": 19.0,
-      "tier": 0.0
+      "col": 1.0,
+      "tier": 5
     },
     {
       "ref": "Xd1b_p",
-      "col": 19.0,
-      "tier": 1.0
+      "col": 1.0,
+      "tier": 6
     },
     {
       "ref": "Xd2a_p",
-      "col": 20.0,
-      "tier": 0.0
+      "col": 2.0,
+      "tier": 5
     },
     {
       "ref": "Xd2b_p",
-      "col": 20.0,
-      "tier": 1.0
+      "col": 2.0,
+      "tier": 6
     },
     {
       "ref": "Xd3a_p",
-      "col": 21.0,
-      "tier": 0.0
+      "col": 3.0,
+      "tier": 5
     },
     {
       "ref": "Xd3b_p",
-      "col": 21.0,
-      "tier": 1.0
+      "col": 3.0,
+      "tier": 6
     },
     {
       "ref": "Xid0_p",
-      "col": 22.0,
-      "tier": 0.0
+      "col": 4.0,
+      "tier": 5
     },
     {
       "ref": "Xid1_p",
-      "col": 22.0,
-      "tier": 1.0
+      "col": 4.0,
+      "tier": 6
     },
     {
       "ref": "Xs0_pa",
-      "col": 23.0,
-      "tier": 0.0
+      "col": 5.0,
+      "tier": 5
     },
     {
       "ref": "Xs0_pb",
-      "col": 23.0,
-      "tier": 1.0
+      "col": 5.0,
+      "tier": 6
     },
     {
       "ref": "Xs0i_p",
-      "col": 24.0,
-      "tier": 0.0
+      "col": 6.0,
+      "tier": 5
     },
     {
       "ref": "Xs1_pa",
-      "col": 24.0,
-      "tier": 1.0
+      "col": 6.0,
+      "tier": 6
     },
     {
       "ref": "Xs1_pb",
-      "col": 25.0,
-      "tier": 0.0
+      "col": 7.0,
+      "tier": 5
     },
     {
       "ref": "Xs1i_p",
-      "col": 25.0,
-      "tier": 1.0
+      "col": 7.0,
+      "tier": 6
     },
     {
       "ref": "Xs2_pa",
-      "col": 26.0,
-      "tier": 0.0
+      "col": 8.0,
+      "tier": 5
     },
     {
       "ref": "Xs2_pb",
-      "col": 26.0,
-      "tier": 1.0
+      "col": 8.0,
+      "tier": 6
     },
     {
       "ref": "Xs2i_p",
-      "col": 27.0,
-      "tier": 0.0
+      "col": 9.0,
+      "tier": 5
     },
     {
       "ref": "Xs3_pa",
-      "col": 27.0,
-      "tier": 1.0
+      "col": 9.0,
+      "tier": 6
     },
     {
       "ref": "Xs3_pb",
-      "col": 28.0,
-      "tier": 0.0
+      "col": 10.0,
+      "tier": 5
     },
     {
       "ref": "Xs3i_p",
-      "col": 28.0,
-      "tier": 1.0
+      "col": 10.0,
+      "tier": 6
     },
     {
       "ref": "Xtg0_p",
-      "col": 29.0,
-      "tier": 0.0
+      "col": 11.0,
+      "tier": 5
     },
     {
       "ref": "Xtg1_p",
-      "col": 29.0,
-      "tier": 1.0
+      "col": 11.0,
+      "tier": 6
     },
     {
       "ref": "Xtg2_p",
-      "col": 30.0,
-      "tier": 0.0
+      "col": 12.0,
+      "tier": 5
     },
     {
       "ref": "Xtg3_p",
-      "col": 30.0,
-      "tier": 1.0
+      "col": 12.0,
+      "tier": 6
     },
     {
       "ref": "Xdet_na",
-      "col": 18.0,
-      "tier": 3.0
+      "col": 0.0,
+      "tier": 7
     },
     {
       "ref": "Xdet_nb",
-      "col": 18.0,
-      "tier": 4.0
+      "col": 0.0,
+      "tier": 8
     },
     {
       "ref": "Xd1a_n",
-      "col": 19.0,
-      "tier": 3.0
+      "col": 1.0,
+      "tier": 7
     },
     {
       "ref": "Xd1b_n",
-      "col": 19.0,
-      "tier": 4.0
+      "col": 1.0,
+      "tier": 8
     },
     {
       "ref": "Xd2a_n",
-      "col": 20.0,
-      "tier": 3.0
+      "col": 2.0,
+      "tier": 7
     },
     {
       "ref": "Xd2b_n",
-      "col": 20.0,
-      "tier": 4.0
+      "col": 2.0,
+      "tier": 8
     },
     {
       "ref": "Xd3a_n",
-      "col": 21.0,
-      "tier": 3.0
+      "col": 3.0,
+      "tier": 7
     },
     {
       "ref": "Xd3b_n",
-      "col": 21.0,
-      "tier": 4.0
+      "col": 3.0,
+      "tier": 8
     },
     {
       "ref": "Xid0_n",
-      "col": 22.0,
-      "tier": 3.0
+      "col": 4.0,
+      "tier": 7
     },
     {
       "ref": "Xid1_n",
-      "col": 22.0,
-      "tier": 4.0
+      "col": 4.0,
+      "tier": 8
     },
     {
       "ref": "Xs0_na",
-      "col": 23.0,
-      "tier": 3.0
+      "col": 5.0,
+      "tier": 7
     },
     {
       "ref": "Xs0_nb",
-      "col": 23.0,
-      "tier": 4.0
+      "col": 5.0,
+      "tier": 8
     },
     {
       "ref": "Xs0i_n",
-      "col": 24.0,
-      "tier": 3.0
+      "col": 6.0,
+      "tier": 7
     },
     {
       "ref": "Xs1_na",
-      "col": 24.0,
-      "tier": 4.0
+      "col": 6.0,
+      "tier": 8
     },
     {
       "ref": "Xs1_nb",
-      "col": 25.0,
-      "tier": 3.0
+      "col": 7.0,
+      "tier": 7
     },
     {
       "ref": "Xs1i_n",
-      "col": 25.0,
-      "tier": 4.0
+      "col": 7.0,
+      "tier": 8
     },
     {
       "ref": "Xs2_na",
-      "col": 26.0,
-      "tier": 3.0
+      "col": 8.0,
+      "tier": 7
     },
     {
       "ref": "Xs2_nb",
-      "col": 26.0,
-      "tier": 4.0
+      "col": 8.0,
+      "tier": 8
     },
     {
       "ref": "Xs2i_n",
-      "col": 27.0,
-      "tier": 3.0
+      "col": 9.0,
+      "tier": 7
     },
     {
       "ref": "Xs3_na",
-      "col": 27.0,
-      "tier": 4.0
+      "col": 9.0,
+      "tier": 8
     },
     {
       "ref": "Xs3_nb",
-      "col": 28.0,
-      "tier": 3.0
+      "col": 10.0,
+      "tier": 7
     },
     {
       "ref": "Xs3i_n",
-      "col": 28.0,
-      "tier": 4.0
+      "col": 10.0,
+      "tier": 8
     },
     {
       "ref": "Xtg0_n",
-      "col": 29.0,
-      "tier": 3.0
+      "col": 11.0,
+      "tier": 7
     },
     {
       "ref": "Xtg1_n",
-      "col": 29.0,
-      "tier": 4.0
+      "col": 11.0,
+      "tier": 8
     },
     {
       "ref": "Xtg2_n",
-      "col": 30.0,
-      "tier": 3.0
+      "col": 12.0,
+      "tier": 7
     },
     {
       "ref": "Xtg3_n",
-      "col": 30.0,
-      "tier": 4.0
+      "col": 12.0,
+      "tier": 8
     }
   ]
 }

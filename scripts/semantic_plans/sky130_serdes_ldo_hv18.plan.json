@@ -86,198 +86,211 @@
   "placements": [
     {
       "ref": "Xinv",
-      "col": 0.0,
-      "tier": 1.0
+      "col": 0,
+      "tier": 0
     },
     {
       "ref": "Xrefgate",
-      "col": 0.0,
-      "tier": 2.0
+      "col": 0,
+      "tier": 1
     },
     {
       "ref": "Xrefres",
-      "col": 1.0,
-      "tier": 1.0
+      "col": 1,
+      "tier": 0
     },
     {
       "ref": "Xrefcap",
-      "col": 1.0,
-      "tier": 2.0
+      "col": 1,
+      "tier": 1
     },
     {
       "ref": "Xrefreset",
-      "col": 2.0,
-      "tier": 1.0
+      "col": 2,
+      "tier": 0
     },
     {
       "ref": "Xcore",
-      "col": 5.0,
-      "tier": 1.0
+      "col": 0,
+      "tier": 2
     },
     {
       "ref": "Xrtop",
-      "col": 8.0,
-      "tier": 1.0
+      "col": 3,
+      "tier": 0
     },
     {
       "ref": "Xcff",
-      "col": 8.0,
-      "tier": 2.0
+      "col": 3,
+      "tier": 1
     },
     {
       "ref": "Xrfixed",
-      "col": 9.0,
-      "tier": 1.0
+      "col": 4,
+      "tier": 0
     },
     {
       "ref": "Xr5",
-      "col": 9.0,
-      "tier": 2.0
+      "col": 4,
+      "tier": 1
     },
     {
       "ref": "Xr4",
-      "col": 10.0,
-      "tier": 1.0
+      "col": 5,
+      "tier": 0
     },
     {
       "ref": "Xr3",
-      "col": 10.0,
-      "tier": 2.0
+      "col": 5,
+      "tier": 1
     },
     {
       "ref": "Xr2",
-      "col": 11.0,
-      "tier": 1.0
+      "col": 6,
+      "tier": 0
     },
     {
       "ref": "Xr1",
-      "col": 11.0,
-      "tier": 2.0
+      "col": 6,
+      "tier": 1
     },
     {
       "ref": "Xr0",
-      "col": 12.0,
-      "tier": 1.0
+      "col": 7,
+      "tier": 0
     },
     {
       "ref": "Xrdum_t0",
-      "col": 12.0,
-      "tier": 2.0
+      "col": 7,
+      "tier": 1
     },
     {
       "ref": "Xrdum_t1",
-      "col": 13.0,
-      "tier": 1.0
+      "col": 8,
+      "tier": 0
     },
     {
       "ref": "Xrdum_b0",
-      "col": 13.0,
-      "tier": 2.0
+      "col": 8,
+      "tier": 1
     },
     {
       "ref": "Xrdum_b1",
-      "col": 14.0,
-      "tier": 1.0
+      "col": 9,
+      "tier": 0
     },
     {
       "ref": "Xcl_en",
-      "col": 17.0,
-      "tier": 0.0
+      "col": 3,
+      "tier": 2
     },
     {
       "ref": "Xcl_p2",
-      "col": 18.0,
-      "tier": 0.0
+      "col": 4,
+      "tier": 2
     },
     {
       "ref": "Xcl_rref",
-      "col": 17.0,
-      "tier": 1.0
+      "col": 3,
+      "tier": 3
     },
     {
       "ref": "Xcl_rhp",
-      "col": 17.0,
-      "tier": 2.0
+      "col": 3,
+      "tier": 4
     },
     {
       "ref": "Xcl_chp",
-      "col": 18.0,
-      "tier": 1.0
+      "col": 4,
+      "tier": 3
     },
     {
       "ref": "Xcl_r1",
-      "col": 18.0,
-      "tier": 2.0
+      "col": 4,
+      "tier": 4
     },
     {
       "ref": "Xcl_r2",
-      "col": 19.0,
-      "tier": 1.0
+      "col": 5,
+      "tier": 3
     },
     {
       "ref": "Xcl_nref",
-      "col": 17.0,
-      "tier": 3.0
+      "col": 3,
+      "tier": 5
     },
     {
       "ref": "Xcl_off",
-      "col": 18.0,
-      "tier": 3.0
+      "col": 4,
+      "tier": 5
     },
     {
       "ref": "Xcl_n1",
-      "col": 19.0,
-      "tier": 3.0
+      "col": 5,
+      "tier": 5
     },
     {
       "ref": "Xcl_off2",
-      "col": 20.0,
-      "tier": 3.0
+      "col": 6,
+      "tier": 5
     },
     {
       "ref": "Xclamp",
-      "col": 21.0,
-      "tier": 3.0
+      "col": 7,
+      "tier": 5
     },
     {
       "ref": "Xs5",
-      "col": 24.0,
-      "tier": 2.0
+      "col": 2,
+      "tier": 4
     },
     {
       "ref": "Xs4",
-      "col": 25.0,
-      "tier": 2.0
+      "col": 1,
+      "tier": 4
     },
     {
       "ref": "Xs3",
-      "col": 26.0,
-      "tier": 2.0
+      "col": 0,
+      "tier": 4
     },
     {
       "ref": "Xs2",
-      "col": 27.0,
-      "tier": 2.0
+      "col": 2,
+      "tier": 3
     },
     {
       "ref": "Xs1",
-      "col": 28.0,
-      "tier": 2.0
+      "col": 1,
+      "tier": 3
     },
     {
       "ref": "Xs0",
-      "col": 29.0,
-      "tier": 2.0
+      "col": 0,
+      "tier": 3
     },
     {
       "ref": "Xcout",
-      "col": 30.0,
-      "tier": 2.0
+      "col": 9,
+      "tier": 3
     }
   ],
   "net_hints": {
     "stub_nets": [
+      "cl_nb",
+      "enable",
+      "fb_return",
+      "n0",
+      "n1",
+      "n2",
+      "n3",
+      "n4",
+      "n5",
       "off",
+      "quiet",
+      "ref_local",
+      "v_b",
+      "v_det",
       "vg_clamp"
     ]
   }

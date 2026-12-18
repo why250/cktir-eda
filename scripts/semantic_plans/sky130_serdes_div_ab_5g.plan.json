@@ -166,5 +166,21 @@
       "col": 5.0,
       "tier": 3.0
     }
-  ]
+  ],
+  "net_hints": {
+    "stub_nets": [
+      "ckh_n",
+      "ckh_p",
+      "h0n",
+      "h0p",
+      "mode_5g",
+      "mode_5g_b",
+      "q0n",
+      "q0p",
+      "q1n",
+      "q1p",
+      "rst",
+      "rst_n"
+    ]
+  }
 }
