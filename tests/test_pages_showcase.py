@@ -91,3 +91,23 @@ def test_curated_serdes_semantic_plans_are_valid_v2() -> None:
         assert doc["schema"] == "semantic-layout-plan-v2"
         assert doc.get("circuit_role")
         assert isinstance(doc.get("placements"), list) and len(doc["placements"]) >= 1
+
+
+def test_pfd_plan_has_no_stub_net_degeneration() -> None:
+    pfd_plan = REPO_ROOT / "scripts" / "semantic_plans" / "sky130_serdes_pfd_5g.plan.json"
+    doc = json.loads(pfd_plan.read_text(encoding="utf-8"))
+    stub_nets = doc.get("net_hints", {}).get("stub_nets", [])
+    assert len(stub_nets) == 0
+
+
+def test_select_best_layout_prefers_higher_calibrated_score() -> None:
+    builder = _load_builder()
+    plan_low = ("plan_svg", "semantic-layout-plan-v2", 21.0)
+    auto_high = ("auto_svg", "auto", 75.7)
+    chosen = builder._select_best_layout(plan_low, auto_high)
+    assert chosen == auto_high
+
+    plan_high = ("plan_svg", "semantic-layout-plan-v2", 96.6)
+    auto_low = ("auto_svg", "auto", 91.2)
+    assert builder._select_best_layout(plan_high, auto_low) == plan_high
+    assert builder._select_best_layout(None, auto_low) == auto_low
