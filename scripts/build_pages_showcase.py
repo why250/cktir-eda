@@ -157,6 +157,31 @@ def _load_semantic_plan(task_id: str) -> tuple[dict[str, Any] | None, Path | Non
     return None, None
 
 
+def _calibrated_layout_score(compiled: Any, root_module: Module) -> float | None:
+    """Return the calibrated schematic score (penalizing stub-net abuse), with fallback."""
+    try:
+        from cktir_flow.layer_d.scorer import evaluate_compiled_schematic
+
+        report = evaluate_compiled_schematic(compiled, root_module)
+        return round(float(report.score), 1)
+    except Exception:  # noqa: BLE001
+        if getattr(compiled, "metrics", None) is not None:
+            return round(float(compiled.metrics.layout_score), 1)
+        return None
+
+
+def _select_best_layout(
+    plan_candidate: tuple[Any, str, float | None] | None,
+    auto_candidate: tuple[Any, str, float | None],
+) -> tuple[Any, str, float | None]:
+    """Pick between semantic-plan and deterministic auto layouts by calibrated score."""
+    if plan_candidate is None:
+        return auto_candidate
+    plan_score = plan_candidate[2] if plan_candidate[2] is not None else -1.0
+    auto_score = auto_candidate[2] if auto_candidate[2] is not None else -1.0
+    return auto_candidate if auto_score > plan_score else plan_candidate
+
+
 def _render_preview_svg(
     design: Design,
     svg_path: Path,
@@ -172,20 +197,27 @@ def _render_preview_svg(
             raise
         return None, "none", None
     try:
-        cfg = (
-            FlowConfig(theme="xschem", semantic_plan_col_pitch=260, semantic_plan_row_pitch=260)
-            if semantic_plan is not None
-            else FlowConfig(theme="xschem")
-        )
-        compiled = FlowSchematicCompiler(cfg).compile(
+        auto_compiled = FlowSchematicCompiler(FlowConfig(theme="xschem")).compile(
             design.root,
-            semantic_plan=semantic_plan,
-            strict_semantic_plan=semantic_plan is not None,
+            semantic_plan=None,
+            strict_semantic_plan=False,
         )
+        auto_candidate = (auto_compiled, "auto", _calibrated_layout_score(auto_compiled, design.root))
+
+        plan_candidate: tuple[Any, str, float | None] | None = None
+        if semantic_plan is not None:
+            plan_cfg = FlowConfig(theme="xschem", semantic_plan_col_pitch=260, semantic_plan_row_pitch=260)
+            plan_compiled = FlowSchematicCompiler(plan_cfg).compile(
+                design.root,
+                semantic_plan=semantic_plan,
+                strict_semantic_plan=True,
+            )
+            plan_mode = str(semantic_plan.get("schema", "semantic-layout-plan-v2"))
+            plan_candidate = (plan_compiled, plan_mode, _calibrated_layout_score(plan_compiled, design.root))
+
+        compiled, mode, score = _select_best_layout(plan_candidate, auto_candidate)
         svg_path.parent.mkdir(parents=True, exist_ok=True)
         svg_path.write_text(compiled.svg, encoding="utf-8")
-        mode = str(semantic_plan.get("schema", "semantic-layout-plan-v2")) if semantic_plan is not None else "auto"
-        score = round(float(compiled.metrics.layout_score), 1) if compiled.metrics is not None else None
         return f"assets/previews/{svg_path.name}", mode, score
     except Exception:  # noqa: BLE001
         if render_mode == "flow":
