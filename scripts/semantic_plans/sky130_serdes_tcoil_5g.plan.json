@@ -52,12 +52,12 @@
     {
       "ref": "Cab_par",
       "col": 1.0,
-      "tier": 0.0,
+      "tier": -0.6,
       "horizontal": true
     },
     {
       "ref": "Cb_ext",
-      "col": 2.0,
+      "col": 1.0,
       "tier": 0.0,
       "horizontal": true
     },
@@ -92,12 +92,12 @@
     },
     {
       "ref": "Csub_p",
-      "col": 0.0,
+      "col": -0.5,
       "tier": 2.0
     },
     {
       "ref": "Rsub_p",
-      "col": 0.0,
+      "col": -0.5,
       "tier": 3.0
     },
     {
@@ -112,12 +112,12 @@
     },
     {
       "ref": "Csub_c",
-      "col": 3.0,
+      "col": 3.5,
       "tier": 2.0
     },
     {
       "ref": "Rsub_c",
-      "col": 3.0,
+      "col": 3.5,
       "tier": 3.0
     }
   ]
