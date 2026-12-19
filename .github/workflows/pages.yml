@@ -44,6 +44,14 @@ jobs:
           path: serdes-sky130
           fetch-depth: 1
 
+      - name: Shallow-clone why250/SG13G2_2.4GHz_LC_VCO_FPLL benchmark
+        uses: actions/checkout@v4
+        with:
+          repository: why250/SG13G2_2.4GHz_LC_VCO_FPLL
+          ref: dd4be9d800bd5c466d709e9b814459eb9a9308cf
+          path: sg13g2-pll
+          fetch-depth: 1
+
       - name: Shallow-clone why250/cktir-flow for SVG previews
         uses: actions/checkout@v4
         with:
@@ -68,6 +76,7 @@ jobs:
           python3 scripts/build_pages_showcase.py \
             --cktir-repo ./cktir-host \
             --serdes-repo ./serdes-sky130 \
+            --sg13g2-repo ./sg13g2-pll \
             --cktir-flow-repo ./cktir-flow \
             --out-dir _site \
             --render-mode flow
