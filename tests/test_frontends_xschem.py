@@ -94,3 +94,88 @@ def test_xschem_hierarchical_sar_adc_and_serdes_roundtrip(tmp_path: Path) -> Non
         assert reimp.ok, [d.message for d in reimp.diagnostics]
         svs = check_svs(_norm_design_for_xschem_svs(design), reimp, allow_port_rename=True)
         assert svs.equivalent is True, f"{label} SVS failed: {svs.summary} {svs.mismatches[:3]}"
+
+
+def test_xschem_multiline_statements_and_sg13g2_pdk_primitives(tmp_path: Path) -> None:
+    """Multi-line braced N/C records, bare pins, custom K {type=res}, and RF passives extract cleanly."""
+    sym_dir = tmp_path / "xschem" / "pdk_custom_SYM"
+    sym_dir.mkdir(parents=True)
+    (sym_dir / "ntap1_ring.sym").write_text(
+        "\n".join(
+            [
+                "v {xschem version=3.4.8 file_version=1.3}",
+                "G {}",
+                "K {type=res",
+                'format="@name @@P @@M @model"',
+                'template="name=R1 model=ntap1"}',
+                "V {}",
+                "S {}",
+                "E {}",
+                "B 5 -2.5 -32.5 2.5 -27.5 {name=P dir=inout}",
+                "B 5 -2.5 27.5 2.5 32.5 {name=M dir=inout}",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    sch_dir = tmp_path / "xschem" / "demo"
+    sch_dir.mkdir(parents=True)
+    sch_path = sch_dir / "RF_SLICE.sch"
+    sch_path.write_text(
+        "\n".join(
+            [
+                "v {xschem version=3.4.8 file_version=1.3}",
+                "G {}",
+                "K {}",
+                "V {}",
+                "S {}",
+                "E {}",
+                "N 0 -100 0 -30 {",
+                "lab=VDD}",
+                "N 0 30 0 100 {",
+                "lab=OUT}",
+                "N 60 0 100 0 {lab=OUT}",
+                "N 180 0 220 0 {lab=VBN}",
+                "N 140 -30 140 -60 {lab=VCTRL}",
+                "N 140 30 140 60 {lab=SUB!}",
+                "N -30 0 -70 0 {lab=SUB!}",
+                "N 300 -30 300 -60 {lab=VDD}",
+                "N 300 30 300 60 {lab=NW}",
+                "C {ipin.sym} 140 -60 0 0 {name=p_ctrl lab=VCTRL}",
+                "C {opin.sym} 0 100 0 0 {name=p_out lab=OUT}",
+                "C {opin.sym} 220 0 0 0 {name=p_vbn lab=VBN}",
+                "C {iopin.sym} -70 0 0 0 {name=p_sub lab=SUB!}",
+                "C {vdd.sym} 0 -100 0 0 {name=l_vdd lab=VDD}",
+                "C {vdd.sym} 300 -60 0 0 {name=l_vdd2 lab=VDD}",
+                "C {lab_pin.sym} 300 60 0 0 {name=l_nw lab=NW}",
+                "C {sg13g2_pr/cap_rfcmim.sym} 0 0 0 0 {",
+                "name=C1",
+                "model=cap_rfcmim",
+                "w=10u",
+                "l=10u}",
+                "C {sg13g2_pr/sg13_svaricap.sym} 140 0 0 0 {",
+                "name=C2",
+                "model=sg13_hv_svaricap",
+                "w=4u",
+                "l=0.8u}",
+                "C {xschem/pdk_custom_SYM/ntap1_ring.sym} 300 0 0 0 {name=R1 model=ntap1}",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    fe = XschemFrontend()
+    out_files = fe.import_project(sch_path, tmp_path / "ir")
+    assert len(out_files) == 1
+    design = load_design(out_files[0])
+    assert design.ok, [d.message for d in design.diagnostics]
+    devs = design.root.devices
+    assert {"C1", "C2", "R1"} <= set(devs)
+    assert devs["C1"].kind == "cap"
+    assert devs["C1"].pins["P"] == "VDD"
+    assert devs["C1"].pins["N"] == "OUT"
+    assert devs["C2"].kind == "cap"
+    assert devs["C2"].pins["CTRL"] == "VCTRL"
+    assert devs["R1"].kind == "res"
+    assert devs["R1"].pins == {"P": "VDD", "N": "NW"}

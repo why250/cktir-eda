@@ -39,6 +39,8 @@ _GENERIC_PIN_OFFSETS: dict[str, dict[str, tuple[float, float]]] = {
 _PDK_MOS_OFFSETS: dict[str, tuple[float, float]] = {"D": (20.0, -30.0), "G": (-20.0, 0.0), "S": (20.0, 30.0), "B": (20.0, 0.0)}
 _PDK_PMOS_OFFSETS: dict[str, tuple[float, float]] = {"S": (20.0, -30.0), "G": (-20.0, 0.0), "D": (20.0, 30.0), "B": (20.0, 0.0)}
 _PDK_TWO_PIN_OFFSETS: dict[str, tuple[float, float]] = {"P": (0.0, -30.0), "N": (0.0, 30.0)}
+_SG13G2_RFCMIM_OFFSETS: dict[str, tuple[float, float]] = {"P": (0.0, -30.0), "N": (0.0, 30.0), "SUB": (-30.0, 0.0)}
+_SG13G2_SVARICAP_OFFSETS: dict[str, tuple[float, float]] = {"P": (-40.0, 0.0), "N": (40.0, 0.0), "CTRL": (0.0, -30.0), "SUB": (0.0, 30.0)}
 
 _BSRC_OFFSETS: dict[str, tuple[float, float]] = {"P": (0.0, -40.0), "N": (0.0, 40.0)}
 _VSWITCH_OFFSETS: dict[str, tuple[float, float]] = {
@@ -317,6 +319,9 @@ def infer_kind_and_pins_from_sym(sym: str, attrs: Mapping[str, str]) -> tuple[st
     inv_generic = {v: k for k, v in _GENERIC_SYM_MAP.items()}
     if sym in inv_generic:
         return inv_generic[sym], dict(_GENERIC_PIN_OFFSETS[sym])
+    bare_generic = f"devices/{sym}" if "/" not in sym else ""
+    if bare_generic in inv_generic:
+        return inv_generic[bare_generic], dict(_GENERIC_PIN_OFFSETS[bare_generic])
     if sym == "cktir_bsrc.sym":
         return "bsrc", dict(_BSRC_OFFSETS)
     if sym == "cktir_vswitch.sym":
@@ -324,7 +329,12 @@ def infer_kind_and_pins_from_sym(sym: str, attrs: Mapping[str, str]) -> tuple[st
     if sym == "cktir_mutual.sym":
         return "mutual", dict(_MUTUAL_OFFSETS)
     if sym.startswith(("sky130_fd_pr/", "gf180mcu_fd_pr/", "sg13g2_pr/")):
+        low_sym = sym.lower()
         low = (attrs.get("model", "") or sym).lower()
+        if "svaricap" in low_sym or "svaricap" in low:
+            return "cap", dict(_SG13G2_SVARICAP_OFFSETS)
+        if "rfcmim" in low_sym or "rfcmim" in low:
+            return "cap", dict(_SG13G2_RFCMIM_OFFSETS)
         if "pfet" in low or "pmos" in low:
             return "pmos", dict(_PDK_PMOS_OFFSETS)
         if "nfet" in low or "nmos" in low:

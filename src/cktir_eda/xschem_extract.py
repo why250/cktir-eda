@@ -43,6 +43,110 @@ def _norm_design_for_xschem_svs(design: Design, *, native_lvs: bool = False) -> 
     return replace(design, root=norm_modules[design.root.name], modules=norm_modules)
 
 
+_BARE_PORT_SYMS: frozenset[str] = frozenset({"ipin.sym", "opin.sym", "iopin.sym"})
+_NET_LABEL_SYMS: frozenset[str] = frozenset({"lab_pin.sym", "lab_wire.sym", "vdd.sym", "gnd.sym"})
+_SKIP_META_SYMS: frozenset[str] = frozenset({
+    "code.sym", "code_shown.sym", "simulator_commands.sym", "simulator_commands_shown.sym",
+    "title.sym", "launcher.sym", "noconn.sym", "annotate_fet_params.sym",
+})
+_PRIM_K_TYPES: frozenset[str] = frozenset({"res", "cap", "ind", "diode", "nmos", "pmos", "npn", "pnp", "vsource", "isource"})
+
+
+def iter_xschem_statements(text: str) -> list[str]:
+    """Split an Xschem .sch/.sym file into logical statements, joining multi-line braced blocks."""
+    stmts: list[str] = []
+    buf: list[str] = []
+    depth = 0
+    escaped = False
+    for ch in text:
+        if escaped:
+            buf.append(ch)
+            escaped = False
+            continue
+        if ch == "\\":
+            buf.append(ch)
+            escaped = True
+            continue
+        if ch == "{":
+            depth += 1
+            buf.append(ch)
+        elif ch == "}":
+            if depth > 0:
+                depth -= 1
+            buf.append(ch)
+        elif ch == "\n" and depth == 0:
+            line = "".join(buf).strip()
+            if line:
+                stmts.append(line)
+            buf.clear()
+        elif ch in ("\r", "\n"):
+            buf.append(" ")
+        else:
+            buf.append(ch)
+    tail = "".join(buf).strip()
+    if tail:
+        stmts.append(tail)
+    return stmts
+
+
+def _find_project_root(start: Path) -> Path:
+    cur = start
+    for _ in range(4):
+        if (cur / "xschemrc").is_file() or (cur / ".xschemrc").is_file() or (cur / ".git").exists():
+            return cur
+        if cur.parent == cur:
+            break
+        cur = cur.parent
+    return start
+
+
+def _resolve_sym_file(sym: str, schematic: Path) -> Path | None:
+    if not sym.endswith(".sym"):
+        return None
+    rel = Path(sym)
+    if rel.is_absolute() and rel.is_file():
+        return rel
+    cur = schematic.parent
+    for _ in range(5):
+        cand = cur / rel
+        if cand.is_file():
+            return cand
+        if cur.parent == cur:
+            break
+        cur = cur.parent
+    root = _find_project_root(schematic.parent)
+    skip_dirs = {"simulations", "simulation", "lvs", "pex", "runs", ".git"}
+    hits = [
+        p for p in sorted(root.rglob(rel.name))
+        if not any(part.lower() in skip_dirs for part in p.relative_to(root).parts[:-1])
+    ]
+    return hits[0] if hits else None
+
+
+def _resolve_sub_sch_file(sub_name: str, sym_file: Path | None, schematic: Path) -> Path | None:
+    if sym_file is not None and sym_file.with_suffix(".sch").is_file():
+        return sym_file.with_suffix(".sch")
+    cand = schematic.parent / f"{sub_name}.sch"
+    if cand.is_file():
+        return cand
+    root = _find_project_root(schematic.parent)
+    skip_dirs = {"simulations", "simulation", "lvs", "pex", "runs", ".git"}
+    hits = [
+        p for p in sorted(root.rglob(f"{sub_name}.sch"))
+        if not any(part.lower() in skip_dirs for part in p.relative_to(root).parts[:-1])
+    ]
+    return hits[0] if hits else None
+
+
+def _parse_sym_k_attrs(sym_file: Path) -> dict[str, str]:
+    kv_re = re.compile(r'([A-Za-z_][A-Za-z0-9_]*)=("(?:\\.|[^"])*"|[^\s]+)')
+    for stmt in iter_xschem_statements(sym_file.read_text(encoding="utf-8", errors="ignore")):
+        if stmt.startswith("K ") and "{" in stmt and stmt.endswith("}"):
+            inner = stmt[stmt.find("{") + 1 : -1]
+            return {k: v.strip('"') for k, v in kv_re.findall(inner)}
+    return {}
+
+
 def _extract_xschem_module(
     schematic: Path, module_name: str, *, module_params: dict[str, str] | None = None,
     loaded_modules: dict[str, Module] | None = None,
@@ -83,11 +187,10 @@ def _extract_xschem_module(
     port_pin_labels: set[str] = set()
     wire_lab_at: dict[tuple[int, int], list[str]] = {}
     raw_devs: list[tuple[str, str, dict[str, tuple[float, float]], int, int, str, dict[str, str]]] = []
-    raw_insts: list[tuple[str, dict[str, tuple[float, float]], int, int, str, dict[str, str]]] = []
+    raw_insts: list[tuple[str, dict[str, tuple[float, float]], int, int, str, dict[str, str], Path | None]] = []
     wire_segments: list[tuple[tuple[int, int], tuple[int, int], str]] = []
 
-    for line in schematic.read_text(encoding="utf-8").splitlines():
-        s = line.strip()
+    for s in iter_xschem_statements(schematic.read_text(encoding="utf-8", errors="ignore")):
         if mk := k_block_re.match(s):
             k_attrs = _parse_attrs(mk.group(1))
             if "cktir_params" in k_attrs:
@@ -104,23 +207,37 @@ def _extract_xschem_module(
             continue
         if mc := comp_re.match(s):
             sym, ox, oy, rot, mir = mc.group(1), int(mc.group(2)), int(mc.group(3)), int(mc.group(4)), int(mc.group(5))
+            sym_base = Path(sym).name
             attrs = _parse_attrs(mc.group(6))
-            if sym in _ALL_PORT_SYMS:
+            if sym in _ALL_PORT_SYMS or sym_base in _BARE_PORT_SYMS or sym_base in _NET_LABEL_SYMS:
                 pt = (ox, oy)
                 _find(pt)
                 if attrs.get("lab"):
                     lab_pin_at.setdefault(pt, []).append(attrs["lab"])
-                    if sym != "devices/lab_pin.sym":
+                    if (sym in _ALL_PORT_SYMS and sym != "devices/lab_pin.sym") or sym_base in _BARE_PORT_SYMS:
                         port_pin_labels.add(attrs["lab"])
-            elif sym in ("devices/code_shown.sym", "devices/code.sym"):
+            elif sym_base in _SKIP_META_SYMS:
                 continue
+            elif (
+                not sym.startswith(("devices/", "sky130_fd_pr/", "gf180mcu_fd_pr/", "sg13g2_pr/", "cktir_"))
+                and (sym_file := _resolve_sym_file(sym, schematic)) is not None
+            ):
+                sub_pins = parse_xschem_sym_pins(sym_file)
+                if not sub_pins:
+                    continue
+                k_meta = _parse_sym_k_attrs(sym_file)
+                k_type = k_meta.get("type", "").lower()
+                sub_sch = _resolve_sub_sch_file(sym_file.stem, sym_file, schematic)
+                if sub_sch is None and k_type in _PRIM_K_TYPES:
+                    dev_kind = {"vsource": "vsrc", "isource": "isrc"}.get(k_type, k_type)
+                    if dev_kind in ("res", "cap", "ind") and set(sub_pins) == {"P", "M"}:
+                        sub_pins = {"P": sub_pins["P"], "N": sub_pins["M"]}
+                    raw_devs.append((sym, dev_kind, sub_pins, ox, oy, inv_rot_mir.get((rot, mir), "R0"), attrs))
+                else:
+                    raw_insts.append((sym_file.stem, sub_pins, ox, oy, inv_rot_mir.get((rot, mir), "R0"), attrs, sub_sch))
             elif (resolved := infer_kind_and_pins_from_sym(sym, attrs)) is not None:
                 kind, pin_offs = resolved
                 raw_devs.append((sym, kind, pin_offs, ox, oy, inv_rot_mir.get((rot, mir), "R0"), attrs))
-            elif sym.endswith(".sym") and (schematic.parent / sym).is_file():
-                sub_pins = parse_xschem_sym_pins(schematic.parent / sym)
-                if sub_pins:
-                    raw_insts.append((Path(sym).stem, sub_pins, ox, oy, inv_rot_mir.get((rot, mir), "R0"), attrs))
 
     wire_end_labs: dict[tuple[int, int], set[str]] = {}
     for p1, p2, wlab in wire_segments:
@@ -134,7 +251,7 @@ def _extract_xschem_module(
             pt = (int(round(ox + tdx)), int(round(oy + tdy)))
             _find(pt)
             dev_pin_pts.add(pt)
-    for _sub, sub_pins, ox, oy, orient, _attrs in raw_insts:
+    for _sub, sub_pins, ox, oy, orient, _attrs, _sub_sch in raw_insts:
         for dx, dy in sub_pins.values():
             tdx, tdy = apply_d4(dx, dy, orient)
             pt = (int(round(ox + tdx)), int(round(oy + tdy)))
@@ -270,7 +387,7 @@ def _extract_xschem_module(
         )
 
     instances: dict[str, Instance] = {}
-    for sub_name, sub_pins, ox, oy, orient, attrs in raw_insts:
+    for sub_name, sub_pins, ox, oy, orient, attrs, sub_sch in raw_insts:
         iname = attrs.get("name", f"X{len(instances)}")
         bindings = {
             pname: _net_at(int(round(ox + apply_d4(dx, dy, orient)[0])), int(round(oy + apply_d4(dx, dy, orient)[1])))
@@ -279,8 +396,7 @@ def _extract_xschem_module(
         inst_pbind = {k: v for k, v in attrs.items() if k != "name"}
         instances[iname] = Instance(name=iname, module_name=sub_name, pin_bindings=bindings, param_bindings=inst_pbind)
         if loaded_modules is not None and sub_name not in loaded_modules:
-            sub_sch = schematic.parent / f"{sub_name}.sch"
-            if sub_sch.is_file():
+            if sub_sch is not None and sub_sch.is_file():
                 loaded_modules[sub_name] = _extract_xschem_module(sub_sch, sub_name, loaded_modules=loaded_modules)
 
     ports = {lab: Port(name=lab, direction="inout") for lab in sorted(port_pin_labels or by_port_label)}

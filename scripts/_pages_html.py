@@ -5,6 +5,8 @@ import html
 import json
 from typing import Any
 
+from _pages_compare_tab import SG13G2_COMPARE_CSS, render_sg13g2_script, render_sg13g2_tab_panel
+
 
 def _esc(text: Any) -> str:
     return html.escape(str(text), quote=True)
@@ -22,6 +24,11 @@ def _render_kpi_cards(manifest: dict[str, Any]) -> str:
         ("ngspice DC OP Parity", dc_str, "Max |ΔV_DC| after 4-hop roundtrip", s.get("dc_max_delta_mv") is not None),
         ("ngspice AC Bode Parity", ac_str, "Max |ΔGain| (10 MHz – 20 GHz)", s.get("bode_max_delta_db") is not None),
     ]
+    if s.get("sg13g2_total", 0) > 0:
+        sg_ok = s.get("sg13g2_passed", 0) == s["sg13g2_total"]
+        avg_s = s.get("sg13g2_avg_score")
+        sg_sub = f"Avg Flow Score {avg_s} · Side-by-Side vs .sch Ref" if avg_s is not None else "Reference .sch SVG Rendered"
+        cards.insert(1, ("SG13G2 PLL Flow Parity", f"{s.get('sg13g2_passed', 0)}/{s['sg13g2_total']} PASS", sg_sub, sg_ok))
     out: list[str] = []
     for label, val, sub, ok in cards:
         cls = "kpi-val ok" if ok else "kpi-val"
@@ -93,6 +100,10 @@ def render_index_html(manifest: dict[str, Any]) -> str:
     all_zip = manifest.get("all_bundle_zip") or ""
     bode_svg = manifest.get("bode_svg") or ""
     tasks_json = json.dumps(manifest.get("serdes_tasks", []), ensure_ascii=False).replace("</", "<\\/")
+    sg13_tasks = manifest.get("sg13g2_tasks", [])
+    sg13_btn_lbl = f"SG13G2 PLL vs Reference ({len(sg13_tasks)})" if sg13_tasks else "SG13G2 PLL vs Reference"
+    sg13_panel_html = render_sg13g2_tab_panel(sg13_tasks)
+    sg13_script_js = render_sg13g2_script(sg13_tasks)
 
     all_zip_btn = (
         f'<a class="btn primary" href="{_esc(all_zip)}" download>Download All Xschem Projects (.zip)</a>'
@@ -256,6 +267,7 @@ def render_index_html(manifest: dict[str, Any]) -> str:
       margin-top: 32px; padding-top: 14px; border-top: 1px solid var(--border);
       font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px;
     }}
+    {SG13G2_COMPARE_CSS}
   </style>
 </head>
 <body>
@@ -263,7 +275,7 @@ def render_index_html(manifest: dict[str, Any]) -> str:
   <header>
     <div>
       <h1>cktir-eda · Interactive Xschem &amp; Cross-EDA Migration Showcase</h1>
-      <p>Live CI-verified bidirectional Xschem (<code>.sch</code>/<code>.sym</code>/<code>xschemrc</code>), KiCad (<code>.kicad_sch</code>), and LTspice (<code>.asc</code>) plugins for <a href="https://github.com/why250/cktir">CktIR</a> — featuring all 12 real 5 Gb/s <a href="https://github.com/why250/serdes_sky130">SKY130 SerDes</a> blocks and 4×4 cross-EDA parity.</p>
+      <p>Live CI-verified bidirectional Xschem (<code>.sch</code>/<code>.sym</code>/<code>xschemrc</code>), KiCad (<code>.kicad_sch</code>), and LTspice (<code>.asc</code>) plugins for <a href="https://github.com/why250/cktir">CktIR</a> — featuring all 12 5 Gb/s <a href="https://github.com/why250/serdes_sky130">SKY130 SerDes</a> blocks, IHP SG13G2 LC-VCO FPLL Flow vs Xschem Reference comparisons, and 4×4 cross-EDA parity.</p>
     </div>
     <div class="meta-pills">
       <span class="pill ok">cktir-eda v{ver}</span>
@@ -279,6 +291,7 @@ def render_index_html(manifest: dict[str, Any]) -> str:
 
   <nav class="tabs" role="tablist">
     <button class="tab-btn active" data-tab="gallery">SKY130 SerDes Xschem Gallery</button>
+    <button class="tab-btn" data-tab="sg13g2">{_esc(sg13_btn_lbl)}</button>
     <button class="tab-btn" data-tab="migration">4×4 Cross-EDA Matrix &amp; ngspice Parity</button>
     <button class="tab-btn" data-tab="quickstart">Quickstart &amp; PDK Coverage</button>
   </nav>
@@ -293,6 +306,8 @@ def render_index_html(manifest: dict[str, Any]) -> str:
       <div id="detail-panel" class="detail-panel"></div>
     </div>
   </section>
+
+  {sg13_panel_html}
 
   <section id="tab-migration" class="tab-panel">
     <h3>4-Hop Closed-Loop Migration (<code>Xschem → KiCad → LTspice → SPICE</code>)</h3>
@@ -367,6 +382,7 @@ document.querySelectorAll('.tab-btn').forEach(btn => {{
     document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
     btn.classList.add('active');
     document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+    if (btn.dataset.tab === 'sg13g2' && typeof renderSgDetail === 'function') renderSgDetail();
   }});
 }});
 
@@ -412,7 +428,7 @@ function openModal(t) {{
   const img = document.getElementById('modal-img');
   const vp = document.getElementById('modal-viewport');
   const lbl = document.getElementById('m-zoom-val');
-  document.getElementById('modal-title').textContent = t.task_id + ' · ' + t.module;
+  document.getElementById('modal-title').textContent = t.task_id + (t.module ? ' · ' + t.module : '');
   document.getElementById('m-raw-link').href = t.preview_svg;
   modal.classList.add('open');
   img.onload = () => {{ modalZoom = applyZoom(img, lbl, computeFitZoom(vp, img)); }};
@@ -539,6 +555,7 @@ function renderDetail() {{
 
 renderList();
 renderDetail();
+{sg13_script_js}
 </script>
 </body>
 </html>

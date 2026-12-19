@@ -43,6 +43,7 @@ if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from _pages_html import render_index_html  # noqa: E402
+from _sg13g2_compare import build_sg13g2_comparisons  # noqa: E402
 
 _DETERMINISTIC_ZIP_DT = (2026, 1, 1, 0, 0, 0)
 _SVS_COUNTS_RE = re.compile(r"(\d+)\s+devices?,\s*(\d+)\s+nets?,\s*(\d+)\s+root\s+ports?")
@@ -471,6 +472,7 @@ def build_showcase(
     out_dir: Path,
     cktir_repo: Path | None = None,
     serdes_repo: Path | None = None,
+    sg13g2_repo: Path | None = None,
     cktir_flow_repo: Path | None = None,
     render_mode: str = "auto",
     skip_ngspice: bool = False,
@@ -501,7 +503,15 @@ def build_showcase(
         hops, bode_svg, dc_mv, ac_db = _run_migration_and_bode(
             seed_design, cktir_repo, out_dir, work_dir / "hops", skip_ngspice
         )
+        sg13g2_records = build_sg13g2_comparisons(
+            cktir_repo=cktir_repo,
+            sg13g2_repo=sg13g2_repo,
+            work_dir=work_dir,
+            out_dir=out_dir,
+            render_mode=render_mode,
+        )
 
+    sg13g2_scores = [t["flow_score"] for t in sg13g2_records if t.get("flow_score") is not None]
     matrix_flat = [cell for row in matrix_4x4 for cell in row]
     manifest: dict[str, Any] = {
         "version": _package_version(repo_root),
@@ -517,6 +527,9 @@ def build_showcase(
             "serdes_total": len(serdes_records),
             "previews_rendered": sum(1 for t in serdes_records if t["preview_svg"]),
             "semantic_plan_rendered": sum(1 for t in serdes_records if str(t.get("layout_mode", "")).startswith("semantic-layout-plan")),
+            "sg13g2_total": len(sg13g2_records),
+            "sg13g2_passed": sum(1 for t in sg13g2_records if t.get("hard_gates_passed")),
+            "sg13g2_avg_score": round(sum(sg13g2_scores) / len(sg13g2_scores), 1) if sg13g2_scores else None,
             "total_modules": sum(int(t["module_count"]) for t in serdes_records),
             "total_devices": sum(int(t["device_count"]) for t in serdes_records),
             "matrix_passed": sum(1 for c in matrix_flat if c["passed"]),
@@ -525,6 +538,7 @@ def build_showcase(
             "dc_max_delta_mv": dc_mv,
         },
         "serdes_tasks": serdes_records,
+        "sg13g2_tasks": sg13g2_records,
         "migration_hops": hops,
         "matrix_4x4": matrix_4x4,
     }
@@ -537,6 +551,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build the cktir-eda GitHub Pages showcase.")
     parser.add_argument("--cktir-repo", type=Path, default=None, help="Path to why250/cktir checkout")
     parser.add_argument("--serdes-repo", type=Path, default=None, help="Path to why250/serdes_sky130 checkout")
+    parser.add_argument("--sg13g2-repo", type=Path, default=None, help="Path to why250/SG13G2_2.4GHz_LC_VCO_FPLL checkout")
     parser.add_argument("--cktir-flow-repo", type=Path, default=None, help="Path to why250/cktir-flow checkout")
     parser.add_argument("--out-dir", type=Path, required=True, help="Output directory (e.g. _site)")
     parser.add_argument("--render-mode", choices=("auto", "flow", "none"), default="auto")
@@ -546,6 +561,7 @@ def main(argv: list[str] | None = None) -> int:
         out_dir=args.out_dir,
         cktir_repo=args.cktir_repo,
         serdes_repo=args.serdes_repo,
+        sg13g2_repo=args.sg13g2_repo,
         cktir_flow_repo=args.cktir_flow_repo,
         render_mode=args.render_mode,
         skip_ngspice=args.skip_ngspice,
