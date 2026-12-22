@@ -16,41 +16,25 @@ def _render_kpi_cards(manifest: dict[str, Any]) -> str:
     s = manifest["summary"]
     serdes_ok = s["serdes_passed"] == s["serdes_total"] and s["serdes_total"] > 0
     mat_ok = s["matrix_passed"] == s["matrix_total"] and s["matrix_total"] > 0
-    dc_str = f"{s['dc_max_delta_mv']:.3f} mV" if s.get("dc_max_delta_mv") is not None else "N/A (offline)"
-    ac_str = f"{s['bode_max_delta_db']:.3f} dB" if s.get("bode_max_delta_db") is not None else "N/A (offline)"
+    dc_v = s.get("dc_max_delta_mv")
+    ac_v = s.get("bode_max_delta_db")
+    if dc_v is not None and ac_v is not None:
+        sim_val = f"{dc_v:.3f} mV · {ac_v:.3f} dB"
+        sim_ok = True
+    elif dc_v is not None:
+        sim_val = f"{dc_v:.3f} mV (DC)"
+        sim_ok = True
+    else:
+        sim_val = "N/A (offline)"
+        sim_ok = False
     cards = [
-        ("SKY130 SerDes Xschem", f"{s['serdes_passed']}/{s['serdes_total']} PASS", f"{s['total_modules']} modules · {s['total_devices']:,} devices", serdes_ok),
+        ("SKY130 SerDes Xschem", f"{s['serdes_passed']}/{s['serdes_total']} SVS", f"{s['total_modules']} modules · {s['total_devices']:,} devices", serdes_ok),
         ("4x4 Cross-EDA Matrix", f"{s['matrix_passed']}/{s['matrix_total']} PASS", "SPICE · Xschem · KiCad · LTspice", mat_ok),
-        ("ngspice DC OP Parity", dc_str, "Max |ΔV_DC| after 4-hop roundtrip", s.get("dc_max_delta_mv") is not None),
-        ("ngspice AC Bode Parity", ac_str, "Max |ΔGain| (10 MHz – 20 GHz)", s.get("bode_max_delta_db") is not None),
+        ("ngspice DC & AC Parity", sim_val, "Max |ΔV_DC| & |ΔGain| after 4-hop", sim_ok),
     ]
-    if s.get("semantics_compiled", 0) > 0:
-        sem_ok = s.get("semantics_hard_gates_passed", 0) == s["semantics_compiled"]
-        avg_sem = s.get("semantics_avg_score")
-        delta = s.get("semantics_avg_delta_vs_auto")
-        d_str = f" ({delta:+.1f} vs Auto)" if delta is not None else ""
-        ov_cnt = s.get("semantics_overlays_loaded", 0)
-        sem_sub = f"Avg {avg_sem}{d_str} · {ov_cnt} v0.2 overlays"
-        cards.insert(
-            1,
-            (
-                "Semantics-Driven Layout",
-                f"{s.get('semantics_hard_gates_passed', 0)}/{s['semantics_compiled']} PASS",
-                sem_sub,
-                sem_ok,
-            ),
-        )
     if s.get("sg13g2_total", 0) > 0:
         sg_ok = s.get("sg13g2_passed", 0) == s["sg13g2_total"]
-        avg_s = s.get("sg13g2_avg_score")
-        avg_sem_sg = s.get("sg13g2_semantics_avg_score")
-        if avg_s is not None and avg_sem_sg is not None:
-            sg_sub = f"Auto {avg_s} · Semantics {avg_sem_sg} vs .sch Ref"
-        elif avg_s is not None:
-            sg_sub = f"Avg Flow Score {avg_s} · Side-by-Side vs .sch Ref"
-        else:
-            sg_sub = "Reference .sch SVG Rendered"
-        cards.insert(1, ("SG13G2 PLL Flow Parity", f"{s.get('sg13g2_passed', 0)}/{s['sg13g2_total']} PASS", sg_sub, sg_ok))
+        cards.insert(1, ("SG13G2 PLL vs .sch Ref", f"{s.get('sg13g2_passed', 0)}/{s['sg13g2_total']} PASS", "Side-by-side vs. human Xschem", sg_ok))
     out: list[str] = []
     for label, val, sub, ok in cards:
         cls = "kpi-val ok" if ok else "kpi-val"
@@ -176,30 +160,36 @@ def render_index_html(manifest: dict[str, Any]) -> str:
     .ring3-card {{ background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }}
     .ring3-card strong {{ display: block; color: var(--accent); font-size: 13px; margin-bottom: 4px; }}
     .ring3-card p {{ margin: 0; color: var(--muted); font-size: 12px; }}
-    .wrap {{ max-width: 1280px; margin: 0 auto; padding: 20px 24px 48px; }}
+    .wrap {{ max-width: 1320px; margin: 0 auto; padding: 14px 20px 36px; }}
     header {{
-      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start;
-      gap: 16px; padding-bottom: 18px; border-bottom: 1px solid var(--border);
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border);
     }}
-    header h1 {{ margin: 0; font-size: 22px; color: #f8fafc; }}
-    header p {{ margin: 6px 0 0; color: var(--muted); font-size: 14px; max-width: 760px; }}
-    .meta-pills {{ display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }}
+    header h1 {{ margin: 0; font-size: 20px; color: #f8fafc; }}
+    header p {{ margin: 4px 0 0; color: var(--muted); font-size: 13px; max-width: 760px; }}
+    .meta-pills {{ display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }}
     .pill {{
-      font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px;
+      font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
       background: #172554; color: #7dd3fc; border: 1px solid #0284c7;
     }}
     .pill.ok {{ background: #14532d; color: #86efac; border-color: var(--green); }}
     .kpi-grid {{
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-      gap: 12px; margin: 18px 0 20px;
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 10px; margin: 12px 0 14px;
     }}
     .kpi-card {{
-      background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px;
     }}
-    .kpi-label {{ font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }}
-    .kpi-val {{ font-size: 20px; font-weight: 700; margin-top: 4px; color: #f8fafc; }}
+    .kpi-label {{ font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }}
+    .kpi-val {{ font-size: 17px; font-weight: 700; margin-top: 2px; color: #f8fafc; }}
     .kpi-val.ok {{ color: #4ade80; }}
-    .kpi-sub {{ font-size: 12px; color: var(--muted); margin-top: 4px; }}
+    .kpi-sub {{ font-size: 11.5px; color: var(--muted); margin-top: 2px; }}
+    .dot {{ display: inline-block; width: 8px; height: 8px; border-radius: 999px; margin-right: 6px; vertical-align: middle; }}
+    .dot.ok {{ background: var(--green); }}
+    .dot.fail {{ background: var(--red); }}
+    .sub-tabs {{ display: inline-flex; background: #0b1120; border: 1px solid var(--border); border-radius: 7px; padding: 2px; gap: 2px; }}
+    .sub-tab-btn {{ background: transparent; border: none; color: var(--muted); font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 5px; cursor: pointer; }}
+    .sub-tab-btn.active {{ background: #0284c7; color: #f8fafc; }}
     .tabs {{ display: flex; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--border); margin-bottom: 18px; }}
     .tab-btn {{
       background: transparent; border: none; border-bottom: 2px solid transparent;
@@ -227,7 +217,7 @@ def render_index_html(manifest: dict[str, Any]) -> str:
     }}
     .task-item {{
       width: 100%; text-align: left; background: transparent; border: 1px solid transparent;
-      border-radius: 8px; padding: 10px 12px; color: var(--text); cursor: pointer; margin-bottom: 4px;
+      border-radius: 8px; padding: 7px 10px; color: var(--text); cursor: pointer; margin-bottom: 3px;
     }}
     .task-item:hover {{ background: #1e293b; }}
     .task-item.active {{ background: #172554; border-color: #38bdf8; }}
@@ -249,7 +239,7 @@ def render_index_html(manifest: dict[str, Any]) -> str:
     .zoom-label {{ font-size: 12px; color: var(--muted); min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }}
     .preview-viewport {{
       background: #ffffff; border: 1px solid var(--border); border-radius: 8px;
-      height: 380px; overflow: auto; margin-bottom: 14px; position: relative; cursor: grab;
+      height: 450px; overflow: auto; margin-bottom: 8px; position: relative; cursor: grab;
       user-select: none;
     }}
     .preview-viewport.dragging {{ cursor: grabbing; }}
@@ -412,6 +402,7 @@ const TASKS = {tasks_json};
 let activeIdx = 0;
 let activeFile = 0;
 let serdesViewMode = 'semantics';
+let detailPane = 'schematic';
 let inlineZoom = 1.0;
 let modalZoom = 1.0;
 
@@ -529,10 +520,10 @@ function renderList() {{
     return `
     <button class="task-item ${{i === activeIdx ? 'active' : ''}}" data-idx="${{i}}">
       <div class="task-title">
-        <span>${{esc(t.task_id)}}</span>
-        <span><span class="badge ${{t.svs_equivalent ? 'ok' : 'fail'}}">${{t.svs_equivalent ? 'SVS PASS' : 'FAIL'}}</span> ${{dBadge}}</span>
+        <span><span class="dot ${{t.svs_equivalent ? 'ok' : 'fail'}}" title="${{t.svs_equivalent ? '1-WL SVS PASS' : 'SVS FAIL'}}"></span>${{esc(t.module)}}</span>
+        <span>${{dBadge}}</span>
       </div>
-      <div class="task-meta">${{esc(t.module)}} · ${{t.module_count}} mod · ${{t.device_count}} dev · ${{t.sch_count}} .sch / ${{t.sym_count}} .sym</div>
+      <div class="task-meta">${{t.device_count}} dev · ${{t.sch_count}} .sch · ${{t.sym_count}} .sym</div>
     </button>`;
   }}).join('');
   el.querySelectorAll('.task-item').forEach(btn => {{
@@ -583,12 +574,10 @@ function renderDetail() {{
     ? `<div class="zoom-bar">
          <div class="zoom-controls">
            ${{modeSwitch}}
-           <button class="btn sm" id="z-out">−</button>
+           <button class="btn sm" id="z-out" title="Zoom out">−</button>
            <span class="zoom-label" id="z-val">100%</span>
-           <button class="btn sm" id="z-in">+</button>
-           <button class="btn sm" id="z-fit">Fit</button>
-           <button class="btn sm" id="z-100">100%</button>
-           <button class="btn sm" id="z-200">200%</button>
+           <button class="btn sm" id="z-in" title="Zoom in">+</button>
+           <button class="btn sm" id="z-fit" title="Fit to viewport">Fit</button>
          </div>
          <div class="zoom-controls">
            <button class="btn sm primary" id="z-full">⛶ Fullscreen</button>
@@ -606,21 +595,34 @@ function renderDetail() {{
     `<button class="file-tab ${{idx === activeFile ? 'active' : ''}}" data-fidx="${{idx}}">${{esc(item.name)}}</button>`
   ).join('');
   const zipBtn = t.bundle_zip
-    ? `<a class="btn primary" href="${{esc(t.bundle_zip)}}" download>Download ${{esc(t.task_id)}}.zip</a>`
+    ? `<a class="btn sm primary" href="${{esc(t.bundle_zip)}}" download>Download .zip</a>`
     : '';
+  const sourceSection = `
+    <div class="file-tabs">${{fileTabs}}</div>
+    <div class="muted" style="font-size:12px;margin:-4px 0 8px;">Full <code>.sym</code> library and <code>xschemrc</code> config are included in the <code>.zip</code> archive.</div>
+    <pre class="code">${{f ? esc(f.content) : ''}}</pre>`;
   panel.innerHTML = `
     <div class="detail-head">
       <div>
-        <h2>${{esc(t.module)}} <span class="badge ${{t.svs_equivalent ? 'ok' : 'fail'}}">${{t.svs_equivalent ? '1-WL SVS PASS' : 'FAIL'}}</span> ${{t.layout_mode && t.layout_mode !== 'none' ? `<span class="pill" style="font-size:11px;padding:2px 8px;">${{esc(t.layout_mode)}}${{t.layout_score != null ? ' · score ' + t.layout_score : ''}}</span>` : ''}}</h2>
-        <div class="muted">${{esc(t.svs_summary)}} · Stubs: ${{stubs}}</div>
+        <h2>${{esc(t.module)}} <span class="badge ${{t.svs_equivalent ? 'ok' : 'fail'}}">${{t.svs_equivalent ? '1-WL SVS PASS' : 'FAIL'}}</span></h2>
+        <div class="muted" style="font-size:12px;">${{esc(t.svs_summary)}} · Stubs: ${{stubs}}</div>
       </div>
-      <div>${{zipBtn}}</div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <div class="sub-tabs">
+          <button class="sub-tab-btn ${{detailPane === 'schematic' ? 'active' : ''}}" data-dpane="schematic">Schematic</button>
+          <button class="sub-tab-btn ${{detailPane === 'files' ? 'active' : ''}}" data-dpane="files">Source Files (${{files.length}})</button>
+        </div>
+        ${{zipBtn}}
+      </div>
     </div>
-    ${{preview}}
-    <div class="file-tabs">${{fileTabs}}</div>
-    <div class="muted" style="font-size:12px;margin:-4px 0 8px;">Full <code>.sym</code> library and <code>xschemrc</code> config are included in the <code>.zip</code> archive.</div>
-    <pre class="code">${{f ? esc(f.content) : ''}}</pre>
+    ${{detailPane === 'schematic' ? preview : sourceSection}}
   `;
+  panel.querySelectorAll('.sub-tab-btn').forEach(btn => {{
+    btn.addEventListener('click', () => {{
+      detailPane = btn.dataset.dpane;
+      renderDetail();
+    }});
+  }});
   panel.querySelectorAll('.mode-btn').forEach(btn => {{
     btn.addEventListener('click', () => {{
       serdesViewMode = btn.dataset.vmode;
@@ -644,8 +646,6 @@ function renderDetail() {{
     document.getElementById('z-in').onclick = () => {{ inlineZoom = applyZoom(img, lbl, inlineZoom * 1.25); }};
     document.getElementById('z-out').onclick = () => {{ inlineZoom = applyZoom(img, lbl, inlineZoom / 1.25); }};
     document.getElementById('z-fit').onclick = () => {{ inlineZoom = applyZoom(img, lbl, computeFitZoom(vp, img)); }};
-    document.getElementById('z-100').onclick = () => {{ inlineZoom = applyZoom(img, lbl, 1.0); }};
-    document.getElementById('z-200').onclick = () => {{ inlineZoom = applyZoom(img, lbl, 2.0); }};
     document.getElementById('z-full').onclick = () => openModal({{task_id: t.task_id + ' (' + view.cur + ')', module: t.module, preview_svg: view.svgUrl}});
     vp.addEventListener('wheel', e => {{
       if (!e.ctrlKey && !e.metaKey) return;
