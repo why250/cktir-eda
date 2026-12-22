@@ -10,6 +10,7 @@ from _semantics_harness import (
     attach_semantics_overlay,
     compile_flow_mode,
     load_semantics_overlay,
+    resolve_overlays_dir,
     strip_module_semantics,
 )
 from _xschem_ref_svg import render_xschem_sch_svg
@@ -188,6 +189,7 @@ def build_sg13g2_comparisons(
     if sg13g2_repo is None or not sg13g2_repo.is_dir():
         return []
 
+    resolved_overlays_dir = resolve_overlays_dir(cktir_repo=cktir_repo, overlays_dir=overlays_dir)
     tasks = _load_sg13g2_task_specs(cktir_repo, sg13g2_repo)
     records: list[dict[str, Any]] = []
     fe = XschemFrontend()
@@ -247,7 +249,7 @@ def build_sg13g2_comparisons(
             task_id,
             out_dir,
             render_mode,
-            overlays_dir=overlays_dir,
+            overlays_dir=resolved_overlays_dir,
         )
         records.append(
             {
