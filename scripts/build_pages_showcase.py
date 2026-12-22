@@ -320,11 +320,6 @@ def _collect_sample_files(
             "name": overlay_path.name,
             "content": _truncate_text(overlay_path.read_text(encoding="utf-8", errors="replace"), "in semantics overlay"),
         })
-    if plan_path is not None and plan_path.is_file():
-        samples.append({
-            "name": plan_path.name,
-            "content": _truncate_text(plan_path.read_text(encoding="utf-8", errors="replace"), "in semantic layout plan"),
-        })
     if ckt_json_path is not None and ckt_json_path.is_file():
         samples.append({
             "name": f"{top_name}.ckt.json",
@@ -332,14 +327,9 @@ def _collect_sample_files(
         })
 
     preferred: list[str] = []
-    for cand in (f"{top_name}.sch", "xschemrc"):
+    for cand in (f"{top_name}.sch", f"{top_name}.spice"):
         if cand in written_names:
             preferred.append(cand)
-    syms = [n for n in written_names if n.endswith(".sym")]
-    if syms:
-        preferred.append(syms[0])
-    if f"{top_name}.spice" in written_names:
-        preferred.append(f"{top_name}.spice")
 
     for name in preferred[:4]:
         fpath = out_dir / name

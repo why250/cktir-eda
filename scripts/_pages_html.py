@@ -34,7 +34,7 @@ def _render_kpi_cards(manifest: dict[str, Any]) -> str:
         cards.insert(
             1,
             (
-                "cktir.semantics (No plan.json)",
+                "Semantics-Driven Layout",
                 f"{s.get('semantics_hard_gates_passed', 0)}/{s['semantics_compiled']} PASS",
                 sem_sub,
                 sem_ok,
@@ -321,7 +321,7 @@ def render_index_html(manifest: dict[str, Any]) -> str:
 
   <section id="tab-gallery" class="tab-panel active">
     <div class="toolbar">
-      <div class="muted">Select any block to toggle <code>Auto</code> / <code>cktir.semantics</code> / <code>plan.json</code> layouts, inspect canonical <code>.semantics.json</code> / <code>.ckt.json</code> / <code>.sch</code> / <code>.sym</code>, and download the Xschem archive.</div>
+      <div class="muted">Compare <code>Auto</code> (netlist-only) vs <code>Semantics</code> (coordinate-free <code>cktir.semantics</code>; internal layout plan is auto-generated). Inspect source files and download the Xschem archive.</div>
       <div>{all_zip_btn}</div>
     </div>
     <div class="gallery-grid">
@@ -486,10 +486,9 @@ function resolveSerdesView(t) {{
   const modes = [];
   if (cmp.auto && cmp.auto.svg) modes.push('auto');
   if (cmp.semantics && cmp.semantics.svg) modes.push('semantics');
-  if (cmp.plan && cmp.plan.svg) modes.push('plan');
   let cur = serdesViewMode;
   if (modes.length && !modes.includes(cur)) {{
-    cur = modes.includes('semantics') ? 'semantics' : (modes.includes('plan') ? 'plan' : modes[0]);
+    cur = modes.includes('semantics') ? 'semantics' : modes[0];
   }}
   const rec = cmp[cur] || null;
   const svgUrl = rec ? rec.svg : (t.preview_svg || '');
@@ -532,9 +531,8 @@ function renderDetail() {{
     : '<span class="muted">None</span>';
 
   const modeLabels = {{
-    auto: 'Auto',
-    semantics: 'cktir.semantics',
-    plan: 'plan.json (Ref)'
+    auto: 'Auto (Netlist Only)',
+    semantics: 'Semantics (cktir.semantics)'
   }};
   const modeSwitch = view.modes.length > 1
     ? `<div class="mode-switch">${{view.modes.map(m => {{
@@ -552,7 +550,6 @@ function renderDetail() {{
          <span class="file-tab">Stubs: ${{rec.stubbed_nets ?? 0}}</span>
          <span class="file-tab">AR: ${{rec.aspect_ratio ?? '—'}}</span>
          ${{fmtDeltaBadge('Δ Sem vs Auto', cmp.delta_sem_vs_auto)}}
-         ${{fmtDeltaBadge('Δ Sem vs plan.json', cmp.gap_sem_vs_plan)}}
        </div>`
     : '';
 
@@ -595,6 +592,7 @@ function renderDetail() {{
     </div>
     ${{preview}}
     <div class="file-tabs">${{fileTabs}}</div>
+    <div class="muted" style="font-size:12px;margin:-4px 0 8px;">Full <code>.sym</code> library and <code>xschemrc</code> config are included in the <code>.zip</code> archive.</div>
     <pre class="code">${{f ? esc(f.content) : ''}}</pre>
   `;
   panel.querySelectorAll('.mode-btn').forEach(btn => {{

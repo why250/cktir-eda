@@ -36,7 +36,7 @@ def render_sg13g2_tab_panel(sg13g2_tasks: list[dict[str, Any]]) -> str:
         '<section id="tab-sg13g2" class="tab-panel">'
         '<div class="toolbar">'
         '<div class="muted">3-way comparison: toggle <code>Auto (zero-hint)</code> vs '
-        '<code>cktir.semantics (v0.2, no plan.json)</code> side-by-side against human-drawn Xschem '
+        '<code>Semantics (cktir.semantics v0.2)</code> side-by-side against human-drawn Xschem '
         '<code>.sch</code> schematics (<code>why250/SG13G2_2.4GHz_LC_VCO_FPLL</code>, IHP SG13G2).</div>'
         '</div>'
         '<div class="gallery-grid">'
@@ -122,7 +122,7 @@ function renderSgDetail() {{
   const activeRec = (sgFlowMode === 'semantics' && cmp.semantics) ? cmp.semantics : (cmp.auto || t);
   const flowUrl = activeRec ? (activeRec.svg || t.flow_svg || '') : '';
   const flowLabel = sgFlowMode === 'semantics'
-    ? 'cktir.semantics (v0.2, no plan.json)'
+    ? 'Semantics (cktir.semantics v0.2)'
     : 'cktir-flow Auto (zero-hint)';
 
   const refUrl = (sgRefMode === 'png' && t.orig_png) ? t.orig_png : (t.ref_svg || t.orig_png || '');
