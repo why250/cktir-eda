@@ -1,4 +1,4 @@
-"""Optional Xschem, KiCad, and LTspice bidirectional EDA frontend and backend plugins for CktIR."""
+"""Optional Xschem, KiCad, LTspice, RNL, Canvas JSON, and EDA Source v3 plugins for CktIR."""
 from __future__ import annotations
 
 from ._eda_routing import (
@@ -9,6 +9,25 @@ from ._eda_routing import (
     reanchor_geometry_plan,
     resolve_upstream_geometry,
     route_nets_orthogonal,
+)
+from .backend_canvas_json import (
+    DEFAULT_SYMBOL_MAP,
+    FlowCanvasJsonBackend,
+    export_design_canvas_json,
+    export_geometry_canvas_json,
+    export_snapshot_canvas_json,
+)
+from .backend_eda_source_v3 import (
+    EDA_DEVICE_CLASS_MAP,
+    export_eda_source_v3,
+)
+from .backend_rnl import (
+    SPICE_PIN_ORDER,
+    FlowRnlBackend,
+    RnlDialect,
+    export_snapshot_rnl,
+    extract_geometry_plan,
+    extract_snapshot_geometry,
 )
 from .backend_xschem import (
     D4_ORIENTS,
@@ -50,14 +69,20 @@ __version__ = "0.5.0"
 __all__ = [
     "ALIGN_VALID_CONSTRAINTS",
     "D4_ORIENTS",
+    "DEFAULT_SYMBOL_MAP",
+    "EDA_DEVICE_CLASS_MAP",
+    "FlowCanvasJsonBackend",
+    "FlowRnlBackend",
     "KiCadBackend",
     "KiCadFrontend",
     "LTspiceBackend",
     "LTspiceFrontend",
     "ModuleGeometryPlan",
     "PlacedSymbolPlan",
+    "RnlDialect",
     "RoutedWire",
     "RoutingPlan",
+    "SPICE_PIN_ORDER",
     "VLSIR_PRIMITIVES_DOMAIN",
     "VlsirUnavailableError",
     "XschemBackend",
@@ -70,9 +95,16 @@ __all__ = [
     "design_to_vlsir_dict",
     "design_to_vlsir_package",
     "export_align_constraints",
+    "export_design_canvas_json",
+    "export_eda_source_v3",
+    "export_geometry_canvas_json",
     "export_klayout_constraints",
     "export_netgen_lvs_bundle",
+    "export_snapshot_canvas_json",
+    "export_snapshot_rnl",
     "export_vlsir_proto",
+    "extract_geometry_plan",
+    "extract_snapshot_geometry",
     "import_vlsir_proto",
     "infer_pdk",
     "parse_xschem_sym_pins",
