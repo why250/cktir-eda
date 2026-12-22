@@ -3,11 +3,18 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import sys
 import zipfile
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
-BUILDER_PATH = REPO_ROOT / "scripts" / "build_pages_showcase.py"
+SCRIPTS_DIR = REPO_ROOT / "scripts"
+BUILDER_PATH = SCRIPTS_DIR / "build_pages_showcase.py"
+
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
 
 
 def _load_builder():
@@ -38,10 +45,17 @@ def test_offline_pages_showcase_build_and_manifest(tmp_path: Path) -> None:
 
     manifest_file = out_dir / "manifest.json"
     index_file = out_dir / "index.html"
+    sem_summary_file = out_dir / "semantics_comparison_summary.json"
     assert manifest_file.is_file()
     assert index_file.is_file()
+    assert sem_summary_file.is_file()
     parsed = json.loads(manifest_file.read_text(encoding="utf-8"))
     assert parsed["summary"] == summary
+
+    sem_doc = json.loads(sem_summary_file.read_text(encoding="utf-8"))
+    assert sem_doc["schema"] == "cktir-eda-semantics-comparison/v1"
+    assert sem_doc["aggregates"]["total_modules"] == 1
+    assert len(sem_doc["modules"]) == 1
 
     sample_names = [f["name"] for f in manifest["serdes_tasks"][0]["sample_files"]]
     assert "SERDES_TCOIL_CTLE_TOP.ckt.json" in sample_names
@@ -52,6 +66,7 @@ def test_offline_pages_showcase_build_and_manifest(tmp_path: Path) -> None:
     assert "cktir-eda" in html_text
     assert "SERDES_TCOIL_CTLE_TOP" in html_text
     assert "svg-modal" in html_text
+    assert "semantics_comparison_summary.json" in html_text
     assert manifest["all_bundle_zip"] in html_text
     assert len(manifest["migration_hops"]) == 4
     assert all(h["svs_equivalent"] for h in manifest["migration_hops"])
@@ -93,6 +108,47 @@ def test_curated_serdes_semantic_plans_are_valid_v2() -> None:
         assert isinstance(doc.get("placements"), list) and len(doc["placements"]) >= 1
 
 
+def test_curated_semantics_overlays_are_coordinate_free_v02() -> None:
+    from _semantics_harness import validate_coordinate_free_overlay
+
+    overlays_dir = REPO_ROOT / "scripts" / "semantics_overlays"
+    overlay_files = sorted(overlays_dir.glob("*.semantics.json"))
+    assert len(overlay_files) == 20
+    serdes_count = sum(1 for p in overlay_files if p.name.startswith("sky130_serdes_"))
+    sg13g2_count = sum(1 for p in overlay_files if p.name.startswith("sg13g2_"))
+    assert serdes_count == 12
+    assert sg13g2_count == 8
+    for of in overlay_files:
+        doc = json.loads(of.read_text(encoding="utf-8"))
+        validate_coordinate_free_overlay(doc, of.name)
+        assert isinstance(doc.get("blocks"), dict) and len(doc["blocks"]) >= 1
+        assert isinstance(doc.get("signal_paths"), list) and len(doc["signal_paths"]) >= 1
+
+
+def test_semantics_overlay_rejects_coordinates_and_bad_schema() -> None:
+    from _semantics_harness import compiler_supports_cktir_semantics, validate_coordinate_free_overlay
+
+    with pytest.raises(ValueError, match="cktir-semantics/v0.2"):
+        validate_coordinate_free_overlay({"schema": "semantic-layout-plan-v2"}, "bad.json")
+
+    with pytest.raises(ValueError, match="forbidden"):
+        validate_coordinate_free_overlay(
+            {"schema": "cktir-semantics/v0.2", "blocks": {"a": ["M1"]}, "placements": [{"ref": "M1", "col": 0}]},
+            "coord.json",
+        )
+
+    class _LegacyCompiler:
+        def compile(self, module, *, semantic_plan=None, strict_semantic_plan=False):  # noqa: ANN001, ANN202
+            return None
+
+    class _ModernCompiler:
+        def compile(self, module, *, use_cktir_semantics=False):  # noqa: ANN001, ANN202
+            return None
+
+    assert compiler_supports_cktir_semantics(_LegacyCompiler) is False
+    assert compiler_supports_cktir_semantics(_ModernCompiler) is True
+
+
 def test_pfd_plan_has_no_stub_net_degeneration() -> None:
     pfd_plan = REPO_ROOT / "scripts" / "semantic_plans" / "sky130_serdes_pfd_5g.plan.json"
     doc = json.loads(pfd_plan.read_text(encoding="utf-8"))
@@ -114,7 +170,7 @@ def test_select_best_layout_prefers_higher_calibrated_score() -> None:
 
 
 def test_sg13g2_reference_svg_and_comparison_manifest(tmp_path: Path) -> None:
-    """Offline synthetic SG13G2 checkout renders .sch reference SVGs and comparison HTML tab."""
+    """Offline synthetic SG13G2 checkout renders .sch reference SVGs and 3-way comparison HTML tab."""
     sg_repo = tmp_path / "sg13g2_mock"
     sch_dir = sg_repo / "xschem" / "loop-filter"
     sp_dir = sg_repo / "spice"
@@ -187,6 +243,8 @@ def test_sg13g2_reference_svg_and_comparison_manifest(tmp_path: Path) -> None:
     html_txt = (out_dir / "index.html").read_text(encoding="utf-8")
     assert "SG13G2 PLL vs Reference (1)" in html_txt
     assert "SG13_TASKS" in html_txt
+    assert "sg-fm-auto" in html_txt
+    assert "sg-fm-sem" in html_txt
     assert "assets/sg13g2_ref/sg13g2_loop_filter.svg" in html_txt
 
     if importlib.util.find_spec("cktir_flow") is not None:
@@ -204,3 +262,12 @@ def test_sg13g2_reference_svg_and_comparison_manifest(tmp_path: Path) -> None:
         assert (flow_out / t_flow["flow_svg"]).is_file()
         assert t_flow["hard_gates_passed"] is True
         assert t_flow["flow_score"] is not None
+        assert t_flow["semantics_svg"] == "assets/sg13g2_semantics/sg13g2_loop_filter.svg"
+        assert (flow_out / t_flow["semantics_svg"]).is_file()
+        assert t_flow["semantics_hard_gates_passed"] is True
+        assert t_flow["semantics_score"] is not None
+        assert t_flow["delta_sem_vs_auto"] is not None
+
+        sem_summary = json.loads((flow_out / "semantics_comparison_summary.json").read_text(encoding="utf-8"))
+        assert sem_summary["aggregates"]["semantics_compiled"] == 2
+        assert sem_summary["aggregates"]["semantics_hard_gates_passed"] == 2

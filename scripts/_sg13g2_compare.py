@@ -1,4 +1,4 @@
-"""SG13G2 2.4 GHz LC-VCO FPLL schematic extraction and Flow vs Reference comparison builder."""
+"""SG13G2 2.4 GHz LC-VCO FPLL schematic extraction and 3-way Flow/Semantics/Reference comparison builder."""
 from __future__ import annotations
 
 import json
@@ -6,6 +6,12 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from _semantics_harness import (
+    attach_semantics_overlay,
+    compile_flow_mode,
+    load_semantics_overlay,
+    strip_module_semantics,
+)
 from _xschem_ref_svg import render_xschem_sch_svg
 from cktir.import_spice import import_spice_file
 from cktir.model import Design
@@ -55,47 +61,117 @@ def _resolve_sch_path(sg13g2_repo: Path, top_module: str) -> Path | None:
     return matches[0] if matches else None
 
 
-def _compile_sg13g2_flow(design: Design, flow_svg_path: Path, render_mode: str) -> dict[str, Any]:
+def _compile_sg13g2_flow(
+    design: Design,
+    task_id: str,
+    out_dir: Path,
+    render_mode: str,
+    *,
+    overlays_dir: Path | None = None,
+) -> dict[str, Any]:
+    overlay, overlay_path = load_semantics_overlay(task_id, overlays_dir=overlays_dir)
+    sem_mod, sem_audit = attach_semantics_overlay(design.root, overlay)
     if render_mode == "none":
-        return {"flow_svg": None, "flow_score": None, "hard_gates_passed": None, "tier": None}
-    try:
-        from cktir_flow import FlowConfig, FlowSchematicCompiler
-        from cktir_flow.layer_d import evaluate_compiled_schematic
-    except ImportError:
-        if render_mode == "flow":
-            raise
-        return {"flow_svg": None, "flow_score": None, "hard_gates_passed": None, "tier": None}
+        return {
+            "flow_svg": None,
+            "flow_score": None,
+            "hard_gates_passed": None,
+            "tier": None,
+            "semantics_overlay": overlay_path.name if overlay_path else None,
+            "semantics_audit": sem_audit,
+            "semantics_svg": None,
+            "semantics_score": None,
+            "semantics_hard_gates_passed": None,
+            "semantics_tier": None,
+            "semantics_source": "overlay" if overlay is not None else "auto_synthesized",
+            "delta_sem_vs_auto": None,
+            "comparison": {"auto": None, "semantics": None, "delta_sem_vs_auto": None},
+        }
 
-    compiled = FlowSchematicCompiler(FlowConfig(theme="xschem")).compile(design.root)
-    report = evaluate_compiled_schematic(compiled, design.root)
-    flow_svg_path.parent.mkdir(parents=True, exist_ok=True)
-    flow_svg_path.write_text(compiled.svg, encoding="utf-8")
-
-    hg_fields = (
-        "connectivity_opens",
-        "connectivity_shorts",
-        "floating_ports",
-        "device_overlaps",
-        "wire_device_crossings",
-        "label_collisions",
-        "vdd_label_crossings",
-        "inverted_above_vdd",
-        "viewbox_clipping",
+    auto_mod = strip_module_semantics(design.root)
+    auto_rel = f"assets/sg13g2_flow/{task_id}.svg"
+    _, auto_rec = compile_flow_mode(
+        auto_mod,
+        svg_path=out_dir / auto_rel,
+        svg_rel=auto_rel,
+        render_mode=render_mode,
+        use_cktir_semantics=False,
     )
-    nonzero_gates = {f: int(getattr(report.hard_gates, f)) for f in hg_fields if getattr(report.hard_gates, f) > 0}
-    diag = {k: float(v) for k, v in dict(report.diagnostics).items()}
+    if auto_rec is None:
+        return {
+            "flow_svg": None,
+            "flow_score": None,
+            "hard_gates_passed": None,
+            "tier": None,
+            "semantics_overlay": overlay_path.name if overlay_path else None,
+            "semantics_audit": sem_audit,
+            "semantics_svg": None,
+            "semantics_score": None,
+            "semantics_hard_gates_passed": None,
+            "semantics_tier": None,
+            "semantics_source": "overlay" if overlay is not None else "auto_synthesized",
+            "delta_sem_vs_auto": None,
+            "comparison": {"auto": None, "semantics": None, "delta_sem_vs_auto": None},
+        }
+
+    sem_rel = f"assets/sg13g2_semantics/{task_id}.svg"
+    _, sem_rec = compile_flow_mode(
+        sem_mod,
+        svg_path=out_dir / sem_rel,
+        svg_rel=sem_rel,
+        render_mode=render_mode,
+        use_cktir_semantics=True,
+    )
+    if sem_rec is not None:
+        sem_rec["source"] = "overlay" if overlay is not None else "auto_synthesized"
+        if overlay is not None:
+            _, auto_syn_rec = compile_flow_mode(
+                auto_mod,
+                svg_path=None,
+                svg_rel=None,
+                render_mode=render_mode,
+                use_cktir_semantics=True,
+            )
+            sem_rec["auto_synthesized_score"] = auto_syn_rec["flow_score"] if auto_syn_rec else None
+        else:
+            sem_rec["auto_synthesized_score"] = sem_rec["flow_score"]
+
+    auto_score = auto_rec.get("flow_score")
+    sem_score = sem_rec.get("flow_score") if sem_rec else None
+    delta_sem = (
+        round(float(sem_score) - float(auto_score), 1)
+        if auto_score is not None and sem_score is not None
+        else None
+    )
+
     return {
-        "flow_svg": f"assets/sg13g2_flow/{flow_svg_path.name}",
-        "flow_score": round(float(report.score), 1),
-        "hard_gates_passed": bool(report.hard_gates.passed),
-        "tier": int(report.tier),
-        "aspect_ratio": round(float(compiled.metrics.aspect_ratio), 2),
-        "area_utilization": round(float(compiled.metrics.area_utilization), 3),
-        "wire_crossings": int(diag.get("wire_wire_crossings", 0)),
-        "wire_bends": int(diag.get("wire_bends", 0)),
-        "text_crossings": int(diag.get("text_crossings", 0)),
-        "off_grid_segs": int(diag.get("off_grid_segs", 0)),
-        "nonzero_hard_gates": nonzero_gates,
+        "flow_svg": auto_rec["svg"],
+        "flow_score": auto_score,
+        "hard_gates_passed": auto_rec["hard_gates_passed"],
+        "tier": auto_rec["tier"],
+        "aspect_ratio": auto_rec["aspect_ratio"],
+        "area_utilization": auto_rec["area_utilization"],
+        "wire_crossings": auto_rec["wire_crossings"],
+        "wire_bends": auto_rec["wire_bends"],
+        "text_crossings": auto_rec["text_crossings"],
+        "off_grid_segs": auto_rec["off_grid_segs"],
+        "stubbed_nets": auto_rec["stubbed_nets"],
+        "short_jog_stubs": auto_rec["short_jog_stubs"],
+        "parallel_double_lines": auto_rec["parallel_double_lines"],
+        "nonzero_hard_gates": auto_rec["nonzero_hard_gates"],
+        "semantics_overlay": overlay_path.name if overlay_path else None,
+        "semantics_audit": sem_audit,
+        "semantics_svg": sem_rec["svg"] if sem_rec else None,
+        "semantics_score": sem_score,
+        "semantics_hard_gates_passed": sem_rec["hard_gates_passed"] if sem_rec else None,
+        "semantics_tier": sem_rec["tier"] if sem_rec else None,
+        "semantics_source": sem_rec["source"] if sem_rec else None,
+        "delta_sem_vs_auto": delta_sem,
+        "comparison": {
+            "auto": auto_rec,
+            "semantics": sem_rec,
+            "delta_sem_vs_auto": delta_sem,
+        },
     }
 
 
@@ -106,8 +182,9 @@ def build_sg13g2_comparisons(
     work_dir: Path,
     out_dir: Path,
     render_mode: str,
+    overlays_dir: Path | None = None,
 ) -> list[dict[str, Any]]:
-    """Build Flow SVG + Reference Xschem SVG (+ optional upstream PNG) pairs for SG13G2 PLL."""
+    """Build Auto Flow SVG + Semantics Flow SVG + Reference Xschem SVG pairs for SG13G2 PLL."""
     if sg13g2_repo is None or not sg13g2_repo.is_dir():
         return []
 
@@ -165,7 +242,13 @@ def build_sg13g2_comparisons(
                 shutil.copy2(png_src, png_dst)
                 orig_png_rel = f"assets/sg13g2_ref/{task_id}_orig.png"
 
-        flow_info = _compile_sg13g2_flow(design, out_dir / "assets" / "sg13g2_flow" / f"{task_id}.svg", render_mode)
+        flow_info = _compile_sg13g2_flow(
+            design,
+            task_id,
+            out_dir,
+            render_mode,
+            overlays_dir=overlays_dir,
+        )
         records.append(
             {
                 "task_id": task_id,
@@ -173,7 +256,10 @@ def build_sg13g2_comparisons(
                 "module_count": len(design.modules),
                 "device_count": len(design.root.devices),
                 "instance_count": len(design.root.instances),
-                "net_count": len({n for d in design.root.devices.values() for n in d.pins.values() if n} | {n for inst in design.root.instances.values() for n in inst.pin_bindings.values() if n}),
+                "net_count": len(
+                    {n for d in design.root.devices.values() for n in d.pins.values() if n}
+                    | {n for inst in design.root.instances.values() for n in inst.pin_bindings.values() if n}
+                ),
                 "port_count": len(design.root.ports),
                 "sch_path": str(sch_path.relative_to(sg13g2_repo)).replace("\\", "/") if sch_path else None,
                 "ref_svg": ref_svg_rel,
