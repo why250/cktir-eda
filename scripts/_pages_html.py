@@ -157,6 +157,25 @@ def render_index_html(manifest: dict[str, Any]) -> str:
     }}
     a {{ color: var(--accent); text-decoration: none; }}
     a:hover {{ text-decoration: underline; }}
+    .eco-bar {{
+      background: #060a14; border-bottom: 1px solid var(--border); font-size: 12px;
+    }}
+    .eco-bar-inner {{
+      max-width: 1420px; margin: 0 auto; padding: 6px 18px;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+    }}
+    .eco-brand {{ font-weight: 700; color: #f8fafc; }}
+    .eco-links {{ display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }}
+    .eco-links a {{ padding: 3px 10px; border-radius: 6px; color: var(--muted); text-decoration: none; font-weight: 500; }}
+    .eco-links a:hover {{ color: #f8fafc; background: var(--panel); text-decoration: none; }}
+    .eco-links a.active {{ color: #06101f; background: var(--accent); font-weight: 700; }}
+    .eco-ext {{ display: flex; align-items: center; gap: 12px; }}
+    .eco-ext a {{ color: var(--muted); font-size: 12px; }}
+    .eco-ext a:hover {{ color: var(--accent); }}
+    .ring3-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 14px; }}
+    .ring3-card {{ background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }}
+    .ring3-card strong {{ display: block; color: var(--accent); font-size: 13px; margin-bottom: 4px; }}
+    .ring3-card p {{ margin: 0; color: var(--muted); font-size: 12px; }}
     .wrap {{ max-width: 1280px; margin: 0 auto; padding: 20px 24px 48px; }}
     header {{
       display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start;
@@ -294,11 +313,25 @@ def render_index_html(manifest: dict[str, Any]) -> str:
   </style>
 </head>
 <body>
+<nav class="eco-bar" aria-label="CktIR Ecosystem">
+  <div class="eco-bar-inner">
+    <span class="eco-brand">CktIR Ecosystem</span>
+    <div class="eco-links">
+      <a href="https://why250.github.io/cktir/">Portal &amp; IR</a>
+      <a href="https://why250.github.io/cktir-flow/">Schematic Compiler (flow)</a>
+      <a class="active" href="https://why250.github.io/cktir-eda/">EDA Bridges (eda)</a>
+    </div>
+    <div class="eco-ext">
+      <a href="https://github.com/why250/cktir/blob/main/docs/papers/gauge-invariant-analog-schematic-textualization.md" target="_blank" rel="noopener">Charter Paper &#8599;</a>
+      <a href="https://github.com/why250/cktir-eda" target="_blank" rel="noopener">GitHub &#8599;</a>
+    </div>
+  </div>
+</nav>
 <div class="wrap">
   <header>
     <div>
       <h1>cktir-eda · Interactive Xschem &amp; Cross-EDA Migration Showcase</h1>
-      <p>Live CI-verified bidirectional Xschem (<code>.sch</code>/<code>.sym</code>/<code>xschemrc</code>), KiCad (<code>.kicad_sch</code>), and LTspice (<code>.asc</code>) plugins for <a href="https://github.com/why250/cktir">CktIR</a> — featuring 3-way <code>Auto</code> / <code>cktir.semantics (v0.2)</code> / <code>Reference</code> comparisons across all 12 5 Gb/s <a href="https://github.com/why250/serdes_sky130">SKY130 SerDes</a> blocks and 8 IHP SG13G2 LC-VCO FPLL blocks.</p>
+      <p>Ring-3 bidirectional Xschem (<code>.sch</code>/<code>.sym</code>/<code>xschemrc</code>), KiCad (<code>.kicad_sch</code>), LTspice (<code>.asc</code>), <code>flow-rnl</code>, <code>flow-canvas</code>, and <code>VLSIR</code> bridges for <a href="https://github.com/why250/cktir">CktIR</a> — featuring downloadable SKY130 SerDes Xschem projects, SG13G2 FPLL vs. human Xschem comparisons, and a verified 4&times;4 cross-EDA matrix.</p>
     </div>
     <div class="meta-pills">
       <span class="pill ok">cktir-eda v{ver}</span>
@@ -313,16 +346,18 @@ def render_index_html(manifest: dict[str, Any]) -> str:
   </section>
 
   <nav class="tabs" role="tablist">
-    <button class="tab-btn active" data-tab="gallery">SKY130 SerDes Xschem Gallery</button>
+    <button class="tab-btn active" data-tab="gallery">SKY130 SerDes Xschem Projects</button>
     <button class="tab-btn" data-tab="sg13g2">{_esc(sg13_btn_lbl)}</button>
-    <button class="tab-btn" data-tab="migration">4×4 Cross-EDA Matrix &amp; ngspice Parity</button>
-    <button class="tab-btn" data-tab="quickstart">Quickstart &amp; PDK Coverage</button>
+    <button class="tab-btn" data-tab="migration">4×4 Cross-EDA Matrix &amp; Ring-3 Exports</button>
   </nav>
 
   <section id="tab-gallery" class="tab-panel active">
     <div class="toolbar">
-      <div class="muted">Compare <code>Auto</code> (netlist-only) vs <code>Semantics</code> (coordinate-free <code>cktir.semantics</code>; internal layout plan is auto-generated). Inspect source files and download the Xschem archive.</div>
-      <div>{all_zip_btn}</div>
+      <div class="muted">Inspect generated Xschem projects (<code>Auto</code> vs. <code>cktir.semantics</code> compiled by <code>cktir-flow</code>) and download full <code>.sch</code>/<code>.sym</code>/<code>xschemrc</code> archives.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <a class="btn sm" href="https://why250.github.io/cktir-flow/real_world_semantics.html" target="_blank" rel="noopener">Compiler Metrics (cktir-flow) &#8599;</a>
+        {all_zip_btn}
+      </div>
     </div>
     <div class="gallery-grid">
       <div id="task-list" class="task-list"></div>
@@ -338,38 +373,18 @@ def render_index_html(manifest: dict[str, Any]) -> str:
     {_render_hops_table(manifest)}
     <h3>4×4 Bidirectional Compatibility Matrix (<code>SERDES_TCOIL_CTLE_TOP</code>)</h3>
     {_render_matrix_table(manifest)}
-  </section>
-
-  <section id="tab-quickstart" class="tab-panel">
-    <h3>Install &amp; CLI Usage</h3>
-    <pre class="code">pip install "cktir[eda]"
-# Optional: enable cktir-flow deterministic schematic layout handoff
-pip install "cktir[eda,schematic]"
-
-# Import any EDA schematic into canonical .ckt.json
-cktir import-project my_amp.sch -o ir_out
-cktir import-project my_amp.kicad_sch -o ir_out
-cktir import-project my_amp.asc -o ir_out
-
-# Materialize to Xschem, KiCad, or LTspice
-cktir materialize ir_out/my_amp.ckt.json -b xschem -o xschem_proj --layout-compiler auto
-cktir materialize ir_out/my_amp.ckt.json -b kicad -o kicad_proj
-cktir materialize ir_out/my_amp.ckt.json -b ltspice -o ltspice_proj</pre>
-    <h3>Native PDK &amp; Primitive Support</h3>
-    <table class="data-table">
-      <thead><tr><th>Domain</th><th>Target Symbols / Stubs</th><th>Notes</th></tr></thead>
-      <tbody>
-        <tr><td><code>sky130</code></td><td><code>sky130_fd_pr/*.sym</code></td><td>NFET/PFET, high-poly resistors, MIM capacitors, varactors, <code>W/L/nf/m</code> preserved</td></tr>
-        <tr><td><code>gf180mcu</code></td><td><code>gf180mcu_fd_pr/*.sym</code></td><td>3.3 V / 6 V MOS &amp; passive mapping</td></tr>
-        <tr><td><code>ihp_sg13g2</code></td><td><code>sg13g2_pr/*.sym</code></td><td>LV/HV MOS &amp; RF passive mapping</td></tr>
-        <tr><td><code>K / S / B</code> Primitives</td><td><code>cktir_mutual.sym</code>, <code>cktir_vswitch.sym</code>, <code>cktir_bsrc.sym</code></td><td>Self-contained local stubs emitted alongside <code>xschemrc</code></td></tr>
-      </tbody>
-    </table>
+    <h3>Ring-3 Interchange &amp; Physical Export Modules (<code>v0.5.0</code>)</h3>
+    <div class="ring3-grid">
+      <div class="ring3-card"><strong>flow-rnl &amp; flow-canvas</strong><p>Export deterministic <code>ModuleGeometryPlan</code> layouts to SPICE+RNL 0.4 and Portable Canvas JSON (<code>analog-canvas</code> interop).</p></div>
+      <div class="ring3-card"><strong>VLSIR Protobuf Interop</strong><p>Bidirectional <code>cktir_eda.interop_vlsir</code> package conversion via <code>pip install "cktir[vlsir]"</code>.</p></div>
+      <div class="ring3-card"><strong>Physical Layout &amp; LVS Constraints</strong><p>ALIGN, KLayout, and Netgen LVS bundle export via <code>cktir_eda.layout_constraints</code>.</p></div>
+      <div class="ring3-card"><strong>Native Open-PDK Symbols</strong><p><code>sky130</code>, <code>gf180mcu</code>, <code>ihp_sg13g2</code> plus self-contained <code>K/S/B</code> stubs and project <code>xschemrc</code>.</p></div>
+    </div>
   </section>
 
   <footer>
-    <span>Built automatically from <code>why250/cktir-eda@{sha}</code> ({built}){flow_footer} · Apache-2.0</span>
-    <span><a href="manifest.json">manifest.json</a> · <a href="{_esc(sem_json_rel)}">semantics_comparison_summary.json</a> · <a href="https://why250.github.io/cktir-flow/">cktir-flow Layout Showcase</a></span>
+    <span>Install: <code>pip install "cktir[eda]"</code> · Built from <code>why250/cktir-eda@{sha}</code> ({built}){flow_footer} · Apache-2.0</span>
+    <span><a href="manifest.json">manifest.json</a> · <a href="{_esc(sem_json_rel)}">semantics_comparison_summary.json</a> · <a href="https://github.com/why250/cktir-eda#readme">Quickstart &amp; Docs &#8599;</a></span>
   </footer>
 </div>
 
@@ -400,14 +415,25 @@ let serdesViewMode = 'semantics';
 let inlineZoom = 1.0;
 let modalZoom = 1.0;
 
+function activateTab(tabId, updateHash) {{
+  const btn = document.querySelector(`.tab-btn[data-tab="${{tabId}}"]`);
+  const panel = document.getElementById('tab-' + tabId);
+  if (!btn || !panel) return;
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  btn.classList.add('active');
+  panel.classList.add('active');
+  if (updateHash && window.location.hash !== '#' + tabId) {{
+    history.replaceState(null, '', '#' + tabId);
+  }}
+  if (tabId === 'sg13g2' && typeof renderSgDetail === 'function') renderSgDetail();
+}}
 document.querySelectorAll('.tab-btn').forEach(btn => {{
-  btn.addEventListener('click', () => {{
-    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
-    btn.classList.add('active');
-    document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
-    if (btn.dataset.tab === 'sg13g2' && typeof renderSgDetail === 'function') renderSgDetail();
-  }});
+  btn.addEventListener('click', () => activateTab(btn.dataset.tab, true));
+}});
+window.addEventListener('hashchange', () => {{
+  const h = window.location.hash.replace(/^#/, '');
+  if (h) activateTab(h, false);
 }});
 
 function esc(s) {{
@@ -632,6 +658,8 @@ function renderDetail() {{
 {sg13_script_js}
 renderList();
 renderDetail();
+const initHash = window.location.hash.replace(/^#/, '');
+if (initHash) activateTab(initHash, false);
 </script>
 </body>
 </html>

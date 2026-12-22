@@ -73,6 +73,11 @@ def test_offline_pages_showcase_build_and_manifest(tmp_path: Path) -> None:
     assert "Auto (Netlist Only)" in html_text
     assert "Semantics (cktir.semantics)" in html_text
     assert manifest["all_bundle_zip"] in html_text
+    assert 'class="eco-bar"' in html_text
+    assert "https://why250.github.io/cktir/" in html_text
+    assert "https://why250.github.io/cktir-flow/" in html_text
+    assert "activateTab(" in html_text
+    assert 'id="tab-quickstart"' not in html_text
     assert len(manifest["migration_hops"]) == 4
     assert all(h["svs_equivalent"] for h in manifest["migration_hops"])
 
