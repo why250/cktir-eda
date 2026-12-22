@@ -5,13 +5,93 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, labeled]
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  test-and-lint:
+  changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code_changed: ${{ steps.detect.outputs.code_changed }}
+      full_matrix: ${{ steps.detect.outputs.full_matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+
+      - name: Classify changed files and CI tier
+        id: detect
+        env:
+          HAS_FULL_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "code_changed=true" >> "$GITHUB_OUTPUT"
+            echo "full_matrix=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed="$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")"
+          if echo "$changed" | grep -qvE '(^docs/|\.md$|^LICENSE$|^\.gitignore$)'; then
+            echo "code_changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code_changed=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$HAS_FULL_LABEL" = "true" ]; then
+            echo "full_matrix=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "full_matrix=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  test-and-lint:
+    name: test-and-lint (3.12)
+    needs: changes
+    if: needs.changes.outputs.code_changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: cktir-eda
+      - uses: actions/checkout@v4
+        with:
+          repository: why250/cktir
+          ref: main
+          path: cktir
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Install dependencies
+        run: |
+          uv pip install --system -e ./cktir
+          uv pip install --system --no-deps -e ./cktir-eda
+          uv pip install --system "pytest>=8.0" "ruff>=0.6.0"
+      - name: Lint with ruff
+        working-directory: cktir-eda
+        run: ruff check src tests scripts
+      - name: Run unit tests
+        working-directory: cktir-eda
+        run: pytest -q
+
+  test-compat:
+    name: test-and-lint (${{ matrix.python-version }})
+    needs: changes
+    if: needs.changes.outputs.code_changed == 'true' && needs.changes.outputs.full_matrix == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
     strategy:
+      fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13"]
+        python-version: ["3.11", "3.13"]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,15 +104,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
       - name: Install dependencies
         run: |
-          python -m pip install --upgrade pip
-          pip install -e ./cktir
-          pip install --no-deps -e ./cktir-eda
-          pip install "pytest>=8.0" "ruff>=0.6.0"
-      - name: Lint with ruff
-        working-directory: cktir-eda
-        run: ruff check src tests scripts
+          uv pip install --system -e ./cktir
+          uv pip install --system --no-deps -e ./cktir-eda
+          uv pip install --system "pytest>=8.0"
       - name: Run unit tests
         working-directory: cktir-eda
         run: pytest -q
