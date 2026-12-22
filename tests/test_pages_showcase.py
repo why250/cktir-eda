@@ -108,21 +108,43 @@ def test_curated_serdes_semantic_plans_are_valid_v2() -> None:
         assert isinstance(doc.get("placements"), list) and len(doc["placements"]) >= 1
 
 
-def test_curated_semantics_overlays_are_coordinate_free_v02() -> None:
-    from _semantics_harness import validate_coordinate_free_overlay
+def test_semantics_overlays_resolve_from_cktir_ssot_without_local_duplicates(tmp_path: Path) -> None:
+    from _semantics_harness import load_semantics_overlay, resolve_overlays_dir
 
-    overlays_dir = REPO_ROOT / "scripts" / "semantics_overlays"
-    overlay_files = sorted(overlays_dir.glob("*.semantics.json"))
-    assert len(overlay_files) == 20
-    serdes_count = sum(1 for p in overlay_files if p.name.startswith("sky130_serdes_"))
-    sg13g2_count = sum(1 for p in overlay_files if p.name.startswith("sg13g2_"))
-    assert serdes_count == 12
-    assert sg13g2_count == 8
-    for of in overlay_files:
-        doc = json.loads(of.read_text(encoding="utf-8"))
-        validate_coordinate_free_overlay(doc, of.name)
-        assert isinstance(doc.get("blocks"), dict) and len(doc["blocks"]) >= 1
-        assert isinstance(doc.get("signal_paths"), list) and len(doc["signal_paths"]) >= 1
+    local_dir = REPO_ROOT / "scripts" / "semantics_overlays"
+    local_overlays = list(local_dir.glob("*.semantics.json")) if local_dir.is_dir() else []
+    assert local_overlays == []
+
+    # Missing repo and no local copy returns None gracefully
+    assert resolve_overlays_dir(cktir_repo=None, overlays_dir=None) is None
+    assert load_semantics_overlay("sky130_serdes_ctle_5g") == (None, None)
+
+    # SSOT directory inside why250/cktir checkout resolves automatically
+    cktir_mock = tmp_path / "cktir_host"
+    ssot_dir = cktir_mock / "benchmarks" / "external_rf" / "semantics_overlays"
+    ssot_dir.mkdir(parents=True)
+    sample_overlay = {
+        "schema": "cktir-semantics/v0.2",
+        "blocks": {"core": ["M1", "M2"]},
+        "signal_paths": [{"id": "main", "path": ["IN", "M1", "OUT"]}],
+    }
+    (ssot_dir / "sky130_serdes_ctle_5g.semantics.json").write_text(json.dumps(sample_overlay), encoding="utf-8")
+
+    assert resolve_overlays_dir(cktir_repo=cktir_mock) == ssot_dir
+    doc, path = load_semantics_overlay("sky130_serdes_ctle_5g", cktir_repo=cktir_mock)
+    assert doc == sample_overlay
+    assert path == ssot_dir / "sky130_serdes_ctle_5g.semantics.json"
+
+    # Explicit override takes precedence over cktir SSOT
+    override_dir = tmp_path / "custom_overlays"
+    override_dir.mkdir()
+    assert resolve_overlays_dir(cktir_repo=cktir_mock, overlays_dir=override_dir) == override_dir
+
+
+def test_pages_workflow_supports_cktir_flow_repository_dispatch() -> None:
+    wf = (REPO_ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+    assert "repository_dispatch:" in wf
+    assert "cktir-flow-updated" in wf
 
 
 def test_semantics_overlay_rejects_coordinates_and_bad_schema() -> None:

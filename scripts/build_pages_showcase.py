@@ -48,6 +48,7 @@ from _semantics_harness import (  # noqa: E402
     build_semantics_comparison_summary,
     compile_flow_mode,
     load_semantics_overlay,
+    resolve_overlays_dir,
     strip_module_semantics,
 )
 from _sg13g2_compare import build_sg13g2_comparisons  # noqa: E402
@@ -579,6 +580,7 @@ def build_showcase(
     out_dir.mkdir(parents=True, exist_ok=True)
     _ensure_registered()
     flow_ver, flow_sha = _detect_cktir_flow_info(cktir_flow_repo)
+    resolved_overlays_dir = resolve_overlays_dir(cktir_repo=cktir_repo, overlays_dir=overlays_dir)
 
     with tempfile.TemporaryDirectory(prefix="cktir_eda_pages_") as tmp:
         work_dir = Path(tmp)
@@ -593,7 +595,7 @@ def build_showcase(
                 work_dir,
                 out_dir,
                 render_mode,
-                overlays_dir=overlays_dir,
+                overlays_dir=resolved_overlays_dir,
             )
             serdes_records.append(rec)
             all_zip_entries.extend(entries)
@@ -614,7 +616,7 @@ def build_showcase(
             work_dir=work_dir,
             out_dir=out_dir,
             render_mode=render_mode,
-            overlays_dir=overlays_dir,
+            overlays_dir=resolved_overlays_dir,
         )
 
     sem_summary = build_semantics_comparison_summary(
@@ -686,6 +688,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cktir-flow-repo", type=Path, default=None, help="Path to why250/cktir-flow checkout")
     parser.add_argument("--out-dir", type=Path, required=True, help="Output directory (e.g. _site)")
     parser.add_argument("--render-mode", choices=("auto", "flow", "none"), default="auto")
+    parser.add_argument("--overlays-dir", type=Path, default=None, help="Optional override directory for semantics overlays")
     parser.add_argument("--skip-ngspice", action="store_true", help="Skip live ngspice Bode simulation")
     args = parser.parse_args(argv)
     manifest = build_showcase(
@@ -696,6 +699,7 @@ def main(argv: list[str] | None = None) -> int:
         cktir_flow_repo=args.cktir_flow_repo,
         render_mode=args.render_mode,
         skip_ngspice=args.skip_ngspice,
+        overlays_dir=args.overlays_dir,
     )
     print(json.dumps(manifest["summary"], indent=2))
     return 0

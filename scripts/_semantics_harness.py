@@ -52,11 +52,32 @@ def validate_coordinate_free_overlay(doc: dict[str, Any], source_name: str = "<o
         raise ValueError(f"{source_name}: coordinate/layout keys forbidden in semantics overlay: {forbidden}")
 
 
+def resolve_overlays_dir(
+    cktir_repo: Path | None = None,
+    overlays_dir: Path | None = None,
+) -> Path | None:
+    """Resolve the SSOT semantics overlay directory (explicit override > cktir SSOT > local fallback)."""
+    if overlays_dir is not None:
+        return overlays_dir
+    if cktir_repo is not None:
+        ssot = cktir_repo / "benchmarks" / "external_rf" / "semantics_overlays"
+        if ssot.is_dir():
+            return ssot
+    if DEFAULT_OVERLAYS_DIR.is_dir():
+        return DEFAULT_OVERLAYS_DIR
+    return None
+
+
 def load_semantics_overlay(
-    task_id: str, overlays_dir: Path | None = None
+    task_id: str,
+    overlays_dir: Path | None = None,
+    *,
+    cktir_repo: Path | None = None,
 ) -> tuple[dict[str, Any] | None, Path | None]:
     """Load and validate an optional clean-room coordinate-free semantics overlay for task_id."""
-    base = overlays_dir or DEFAULT_OVERLAYS_DIR
+    base = resolve_overlays_dir(cktir_repo=cktir_repo, overlays_dir=overlays_dir)
+    if base is None:
+        return None, None
     overlay_path = base / f"{task_id}.semantics.json"
     if not overlay_path.is_file():
         return None, None
