@@ -111,3 +111,48 @@ python3 scripts/build_pages_showcase.py --out-dir /tmp/cktir_eda_site --render-m
 | Mode B `1-WL SVS` parity | Unmeasured | **`20 / 20` (`100%`)** |
 | Interactive 3-way comparison UI (`Auto` / `Semantics` / `Ref`) | Missing | Live on `https://why250.github.io/cktir-eda/` |
 | Actionable `cktir-flow` Ring-1 / `semantics_bridge` gap list | None | Quantified per-module delta report (`semantics_comparison_summary.json`) |
+
+---
+
+## 7. Measured Benchmark Results & Tracked Ecosystem Gaps (S1–S3 Complete)
+
+Measured against `why250/cktir@aaec420` (`v5.6.0`), `why250/cktir-flow@828bdca` (`v0.28.0`, post-PR #125 Three-Ring freeze), `why250/serdes_sky130@70d2101`, and `why250/SG13G2_2.4GHz_LC_VCO_FPLL@e5ad771` with all **20/20** coordinate-free `cktir-semantics/v0.2` overlays (`0` Tier-W audit warnings, `0` stale/dangling refs):
+
+### Aggregate Summary (`semantics_comparison_summary.json`)
+- **Modules Compiled (`use_cktir_semantics=True`):** `20 / 20` (`12` SKY130 SerDes + `8` SG13G2 FPLL)
+- **Mode B Hard-Gate Pass Rate:** **`20 / 20` (`100%`)**
+- **Mode B `1-WL SVS` Parity:** **`20 / 20` (`100%`)**
+- **Average Calibrated Score (`20` modules):** Auto `63.8` -> `cktir.semantics` **`64.7`** (**`+0.95`** overall vs Auto)
+- **SKY130 SerDes (`12` modules) vs Hand-Written `plan.json`:** `cktir.semantics` averages **`+3.88` pts** over hand-crafted `plan.json` (`avg_plan_score = 49.9`)
+
+### Per-Module 3-Way Benchmark Table
+
+| Suite | Task ID | Auto | `cktir.semantics` | `Δ Sem−Auto` | `plan.json` | `Δ Sem−Plan` | Stubs (`A/S/P`) | Crossings (`A/S/P`) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| SKY130 SerDes | `sky130_serdes_div_ab_5g` | `0.0` | **`29.7`** | **`+29.7`** | `53.9` | `-24.2` | `13 / 20 / 13` | `50 / 8 / 13` |
+| SKY130 SerDes | `sky130_serdes_cp_v5` | `22.7` | **`36.1`** | **`+13.4`** | `0.8` | **`+35.3`** | `20 / 17 / 32` | `23 / 35 / 4` |
+| IHP SG13G2 | `sg13g2_bandgap_ref` | `56.3` | **`66.8`** | **`+10.5`** | — | — | `3 / 6 / —` | `11 / 14 / —` |
+| SKY130 SerDes | `sky130_serdes_ldo_hv18` | `27.8` | **`36.3`** | **`+8.5`** | `42.6` | `-6.3` | `10 / 20 / 18` | `27 / 5 / 8` |
+| SKY130 SerDes | `sky130_serdes_slicer_5g` | `86.9` | **`92.4`** | **`+5.5`** | `94.3` | `-1.9` | `0 / 0 / 0` | `4 / 3 / 7` |
+| IHP SG13G2 | `sg13g2_lc_vco_fpll` | `81.6` | **`85.2`** | **`+3.6`** | — | — | `0 / 2 / —` | `12 / 6 / —` |
+| IHP SG13G2 | `sg13g2_pfd_cp_lf` | `93.3` | **`93.7`** | **`+0.4`** | — | — | `0 / 0 / —` | `6 / 2 / —` |
+| SKY130 SerDes | `sky130_serdes_hs_esd_5g` | `93.3` | **`93.4`** | **`+0.1`** | `90.9` | **`+2.5`** | `0 / 0 / 0` | `0 / 0 / 0` |
+| SKY130 SerDes | `sky130_serdes_ctle_5g` | `91.0` | `91.0` | `+0.0` | `89.0` | **`+2.0`** | `0 / 0 / 0` | `0 / 0 / 0` |
+| IHP SG13G2 | `sg13g2_phase_freq_det` | `82.6` | `82.6` | `+0.0` | — | — | `0 / 0 / —` | `6 / 7 / —` |
+| SKY130 SerDes | `sky130_serdes_sspd_5g` | `0.0` | `0.0` | `+0.0` | `0.0` | `+0.0` | `36 / 49 / 41` | `12 / 5 / 9` |
+| SKY130 SerDes | `sky130_serdes_pi_v4_5g` | `0.0` | `0.0` | `+0.0` | `0.0` | `+0.0` | `45 / 44 / 43` | `506 / 702 / 697` |
+| SKY130 SerDes | `sky130_serdes_lf_5g` | `45.4` | `43.9` | `-1.5` | `47.4` | `-3.5` | `0 / 1 / 15` | `46 / 50 / 3` |
+| IHP SG13G2 | `sg13g2_charge_pump` | `94.7` | `92.9` | `-1.8` | — | — | `0 / 0 / —` | `7 / 1 / —` |
+| SKY130 SerDes | `sky130_serdes_lc_vco_5g` | `92.0` | `89.9` | `-2.1` | `91.7` | `-1.8` | `0 / 0 / 0` | `0 / 0 / 4` |
+| SKY130 SerDes | `sky130_serdes_pfd_5g` | `56.1` | `52.4` | `-3.7` | `0.0` | **`+52.4`** | `8 / 12 / 30` | `147 / 110 / 11` |
+| IHP SG13G2 | `sg13g2_loop_filter` | `94.1` | `86.9` | `-7.2` | — | — | `0 / 0 / —` | `1 / 2 / —` |
+| IHP SG13G2 | `sg13g2_lc_vco` | `80.3` | `71.2` | `-9.1` | — | — | `0 / 0 / —` | `14 / 15 / —` |
+| SKY130 SerDes | `sky130_serdes_tcoil_5g` | `91.3` | `80.4` | `-10.9` | `88.3` | `-7.9` | `0 / 0 / 0` | `6 / 12 / 1` |
+| IHP SG13G2 | `sg13g2_lc_vco_noind` | `86.4` | `70.0` | `-16.4` | — | — | `0 / 0 / —` | `10 / 21 / —` |
+
+### Tracked Generic Ring-1 / `semantics_bridge` / `cktir.semantics` Gaps
+1. **Cross-coupled LC-VCO group vs. symmetry conflict (`sg13g2_lc_vco_noind` `-16.4`, `sg13g2_lc_vco` `-9.1`):** In `cktir-flow` `semantics_bridge`, emitting both ordered `groups` (including 12 well-tie resistors) and `symmetry_pairs` perturbs native cross-coupled symmetry alignment (`10 -> 21` crossings). Ring-1 should treat well-tie/passive auxiliary groups as soft peripheral clusters that never displace symmetric active cores.
+2. **Passive ladder / T-coil group ordering (`sky130_serdes_tcoil_5g` `-10.9`, `sg13g2_loop_filter` `-7.2`):** Sequential `groups` ordering on purely passive networks overrides vertical shunt-RC column alignment (`6 -> 12` crossings on `tcoil_5g`).
+3. **Explicit `semantics.rails` overridden by `classify_rails` heuristic (`sky130_serdes_lc_vco_5g` `-2.1`):** In `cktir.semantics.build_signal_graph`, `classify_rails(module)` is unioned with `module.semantics["rails"]`, causing differential RF outputs `vp`/`vn` to be treated as power/ground rails even when `semantics.rails` explicitly declares only `vdd`/`vss`.
+4. **Over-broad `_SUBSTRATE_PINS` stripping on subcircuit instances (`sky130_serdes_ldo_hv18`):** `cktir.semantics.build_signal_graph` strips pin `"b"` on 2-terminal passive/tgate subcircuit instances (`Xrefgate`, `Xrtop`) because `_SUBSTRATE_PINS` matches `"B"` unconditionally regardless of device/instance kind.
+5. **High-density stub-net compaction (`sspd_5g`, `pi_v4_5g`, `div_ab_5g`, `ldo_hv18`, `bandgap_ref`):** On 30–112 device/instance blocks, `semantics_bridge` group spacing still produces `6`–`49` `distant_net_stubs` under single-page routing, indicating Ring-1 needs group-aware compaction and stub-budget balancing.
