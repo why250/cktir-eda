@@ -1,4 +1,4 @@
-"""HTML/CSS/JS fragment for the SG13G2 LC-VCO FPLL Flow vs Reference comparison tab."""
+"""HTML/CSS/JS fragment for the SG13G2 LC-VCO FPLL 3-way Auto / cktir.semantics / Reference comparison tab."""
 from __future__ import annotations
 
 import json
@@ -13,11 +13,18 @@ SG13G2_COMPARE_CSS = """
     .cmp-vp { background: #ffffff; border: 1px solid var(--border); border-radius: 6px; height: 420px; overflow: auto; cursor: grab; user-select: none; }
     .cmp-vp.dragging { cursor: grabbing; }
     .cmp-stats { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .mode-switch { display: inline-flex; gap: 4px; align-items: center; background: #020617; border: 1px solid var(--border); border-radius: 8px; padding: 3px; }
+    .mode-btn { background: transparent; border: none; color: var(--muted); font-size: 12px; font-weight: 600; padding: 4px 9px; border-radius: 6px; cursor: pointer; }
+    .mode-btn:hover { color: #f8fafc; background: #1e293b; }
+    .mode-btn.active { background: #0284c7; color: #f8fafc; }
+    .badge.delta-pos { background: #14532d; color: #86efac; }
+    .badge.delta-neg { background: #78350f; color: #fde68a; }
+    .badge.delta-zero { background: #1e293b; color: #cbd5e1; }
 """
 
 
 def render_sg13g2_tab_panel(sg13g2_tasks: list[dict[str, Any]]) -> str:
-    """Render the static shell of the SG13G2 comparison tab (populated client-side)."""
+    """Render the static shell of the SG13G2 3-way comparison tab (populated client-side)."""
     if not sg13g2_tasks:
         return (
             '<section id="tab-sg13g2" class="tab-panel">'
@@ -28,8 +35,9 @@ def render_sg13g2_tab_panel(sg13g2_tasks: list[dict[str, Any]]) -> str:
     return (
         '<section id="tab-sg13g2" class="tab-panel">'
         '<div class="toolbar">'
-        '<div class="muted">Side-by-side comparison of <code>cktir-flow</code> deterministic synthesis from '
-        'SPICE netlists against human-drawn Xschem <code>.sch</code> schematics (<code>why250/SG13G2_2.4GHz_LC_VCO_FPLL</code>, IHP SG13G2).</div>'
+        '<div class="muted">3-way comparison: toggle <code>Auto (zero-hint)</code> vs '
+        '<code>cktir.semantics (v0.2, no plan.json)</code> side-by-side against human-drawn Xschem '
+        '<code>.sch</code> schematics (<code>why250/SG13G2_2.4GHz_LC_VCO_FPLL</code>, IHP SG13G2).</div>'
         '</div>'
         '<div class="gallery-grid">'
         '<div id="sg13-list" class="task-list"></div>'
@@ -40,23 +48,35 @@ def render_sg13g2_tab_panel(sg13g2_tasks: list[dict[str, Any]]) -> str:
 
 
 def render_sg13g2_script(sg13g2_tasks: list[dict[str, Any]]) -> str:
-    """Emit client-side JS controlling the SG13G2 side-by-side comparison tab."""
+    """Emit client-side JS controlling the SG13G2 3-way comparison tab."""
     sg_json = json.dumps(sg13g2_tasks, ensure_ascii=False).replace("</", "<\\/")
     return f"""
 const SG13_TASKS = {sg_json};
 let sgIdx = 0;
 let sgRefMode = 'sch';
+let sgFlowMode = 'semantics';
+
+function fmtDeltaBadge(label, val) {{
+  if (val == null) return '';
+  const sign = val > 0 ? '+' : '';
+  const cls = val > 0 ? 'delta-pos' : (val < 0 ? 'delta-neg' : 'delta-zero');
+  return `<span class="badge ${{cls}}">${{esc(label)}} ${{sign}}${{val}}</span>`;
+}}
 
 function renderSgList() {{
   const el = document.getElementById('sg13-list');
   if (!el || !SG13_TASKS.length) return;
   el.innerHTML = SG13_TASKS.map((t, i) => {{
-    const ok = t.hard_gates_passed;
-    const badge = t.flow_score != null
-      ? `<span class="badge ${{ok ? 'ok' : 'fail'}}">${{ok ? 'T' + t.tier + ' ' + t.flow_score : 'FAIL'}}</span>`
+    const semScore = t.semantics_score;
+    const score = semScore != null ? semScore : t.flow_score;
+    const ok = semScore != null ? t.semantics_hard_gates_passed : t.hard_gates_passed;
+    const tier = semScore != null ? t.semantics_tier : t.tier;
+    const badge = score != null
+      ? `<span class="badge ${{ok ? 'ok' : 'fail'}}">${{ok ? 'T' + tier + ' ' + score : 'FAIL'}}</span>`
       : '<span class="badge">REF ONLY</span>';
+    const dBadge = fmtDeltaBadge('Δ', t.delta_sem_vs_auto);
     return `<button class="task-item ${{i === sgIdx ? 'active' : ''}}" data-sidx="${{i}}">
-      <div class="task-title"><span>${{esc(t.module)}}</span>${{badge}}</div>
+      <div class="task-title"><span>${{esc(t.module)}}</span><span>${{badge}} ${{dBadge}}</span></div>
       <div class="task-meta">${{t.device_count}} dev · ${{t.instance_count}} inst · ${{t.net_count}} net · ${{t.port_count}} port</div>
     </button>`;
   }}).join('');
@@ -95,31 +115,57 @@ function renderSgDetail() {{
   const panel = document.getElementById('sg13-detail');
   if (!panel || !SG13_TASKS.length) return;
   const t = SG13_TASKS[sgIdx];
+  const cmp = t.comparison || {{}};
+  const hasSem = !!(cmp.semantics && cmp.semantics.svg);
+  const hasAuto = !!(cmp.auto && cmp.auto.svg) || !!t.flow_svg;
+  if (sgFlowMode === 'semantics' && !hasSem) sgFlowMode = 'auto';
+  const activeRec = (sgFlowMode === 'semantics' && cmp.semantics) ? cmp.semantics : (cmp.auto || t);
+  const flowUrl = activeRec ? (activeRec.svg || t.flow_svg || '') : '';
+  const flowLabel = sgFlowMode === 'semantics'
+    ? 'cktir.semantics (v0.2, no plan.json)'
+    : 'cktir-flow Auto (zero-hint)';
+
   const refUrl = (sgRefMode === 'png' && t.orig_png) ? t.orig_png : (t.ref_svg || t.orig_png || '');
   const refToggle = t.orig_png && t.ref_svg
     ? `<button class="btn sm ${{sgRefMode === 'sch' ? 'primary' : ''}}" id="sg-mode-sch">.sch Vector</button>
        <button class="btn sm ${{sgRefMode === 'png' ? 'primary' : ''}}" id="sg-mode-png">Author PNG</button>`
     : '';
+  const flowToggle = (hasAuto || hasSem)
+    ? `<div class="mode-switch">
+         ${{hasAuto ? `<button class="mode-btn ${{sgFlowMode === 'auto' ? 'active' : ''}}" id="sg-fm-auto">Auto${{cmp.auto && cmp.auto.flow_score != null ? ' (' + cmp.auto.flow_score + ')' : ''}}</button>` : ''}}
+         ${{hasSem ? `<button class="mode-btn ${{sgFlowMode === 'semantics' ? 'active' : ''}}" id="sg-fm-sem">cktir.semantics${{cmp.semantics && cmp.semantics.flow_score != null ? ' (' + cmp.semantics.flow_score + ')' : ''}}</button>` : ''}}
+       </div>`
+    : '';
+
   const schNote = (t.sch_device_count != null || t.sch_instance_count != null)
     ? `<span class="pill" style="font-size:11px;padding:2px 8px;">XschemFrontend: ${{t.sch_device_count ?? 0}} dev / ${{t.sch_instance_count ?? 0}} inst</span>`
     : '';
-  const flowBadge = t.flow_score != null
-    ? `<span class="badge ${{t.hard_gates_passed ? 'ok' : 'fail'}}">${{t.hard_gates_passed ? 'Tier-' + t.tier + ' Score ' + t.flow_score : 'Tier-0 FAIL'}}</span>`
+  const overlayPill = t.semantics_overlay
+    ? `<span class="pill ok" style="font-size:11px;padding:2px 8px;">overlay: ${{esc(t.semantics_overlay)}}</span>`
+    : '';
+  const scoreVal = activeRec ? activeRec.flow_score : null;
+  const hgOk = activeRec ? activeRec.hard_gates_passed : null;
+  const tierVal = activeRec ? activeRec.tier : null;
+  const flowBadge = scoreVal != null
+    ? `<span class="badge ${{hgOk ? 'ok' : 'fail'}}">${{hgOk ? 'Tier-' + tierVal + ' Score ' + scoreVal : 'Tier-0 FAIL'}}</span>`
     : '<span class="badge">Flow Disabled</span>';
-  const statPills = t.flow_score != null
-    ? `<span class="file-tab">Crossings: ${{t.wire_crossings ?? 0}}</span>
-       <span class="file-tab">Bends: ${{t.wire_bends ?? 0}}</span>
-       <span class="file-tab">Text Crossings: ${{t.text_crossings ?? 0}}</span>
-       <span class="file-tab">Off-Grid: ${{t.off_grid_segs ?? 0}}</span>
-       <span class="file-tab">AR: ${{t.aspect_ratio ?? '—'}}</span>
-       <span class="file-tab">Util: ${{t.area_utilization != null ? Math.round(t.area_utilization * 100) + '%' : '—'}}</span>`
+  const deltaBadge = fmtDeltaBadge('Δ Sem vs Auto', t.delta_sem_vs_auto);
+  const statPills = scoreVal != null
+    ? `<span class="file-tab">Crossings: ${{activeRec.wire_crossings ?? 0}}</span>
+       <span class="file-tab">Bends: ${{activeRec.wire_bends ?? 0}}</span>
+       <span class="file-tab">Text Crossings: ${{activeRec.text_crossings ?? 0}}</span>
+       <span class="file-tab">Stubs: ${{activeRec.stubbed_nets ?? 0}}</span>
+       <span class="file-tab">Off-Grid: ${{activeRec.off_grid_segs ?? 0}}</span>
+       <span class="file-tab">AR: ${{activeRec.aspect_ratio ?? '—'}}</span>
+       <span class="file-tab">Util: ${{activeRec.area_utilization != null ? Math.round(activeRec.area_utilization * 100) + '%' : '—'}}</span>`
     : '';
   panel.innerHTML = `
     <div class="detail-head">
       <div>
-        <h2>${{esc(t.module)}} ${{flowBadge}} ${{schNote}}</h2>
+        <h2>${{esc(t.module)}} ${{flowBadge}} ${{deltaBadge}} ${{schNote}} ${{overlayPill}}</h2>
         <div class="muted">${{esc(t.sch_path || '')}} · ${{t.device_count}} dev · ${{t.instance_count}} inst · ${{t.net_count}} nets · ${{t.port_count}} ports</div>
       </div>
+      <div>${{flowToggle}}</div>
     </div>
     <div class="cmp-stats">${{statPills}}</div>
     <div class="cmp-grid">
@@ -141,7 +187,7 @@ function renderSgDetail() {{
       </div>
       <div class="cmp-pane">
         <div class="cmp-pane-head">
-          <span class="cmp-pane-title">cktir-flow Render (from SPICE)</span>
+          <span class="cmp-pane-title">${{esc(flowLabel)}}</span>
           <div class="zoom-controls">
             <button class="btn sm" id="sg-f-out">−</button>
             <span class="zoom-label" id="sg-f-val">Fit</span>
@@ -150,8 +196,8 @@ function renderSgDetail() {{
             <button class="btn sm" id="sg-f-full">⛶</button>
           </div>
         </div>
-        ${{t.flow_svg
-          ? `<div class="cmp-vp" id="sg-f-vp"><div class="preview-canvas"><img id="sg-f-img" src="${{esc(t.flow_svg)}}" alt="${{esc(t.module)}} cktir-flow render"/></div></div>`
+        ${{flowUrl
+          ? `<div class="cmp-vp" id="sg-f-vp"><div class="preview-canvas"><img id="sg-f-img" src="${{esc(flowUrl)}}" alt="${{esc(t.module)}} ${{esc(flowLabel)}}"/></div></div>`
           : '<div class="preview-empty"><p class="muted">cktir-flow rendering disabled in this build.</p></div>'}}
       </div>
     </div>
@@ -160,8 +206,12 @@ function renderSgDetail() {{
   const bPng = document.getElementById('sg-mode-png');
   if (bSch) bSch.onclick = () => {{ sgRefMode = 'sch'; renderSgDetail(); }};
   if (bPng) bPng.onclick = () => {{ sgRefMode = 'png'; renderSgDetail(); }};
+  const bAuto = document.getElementById('sg-fm-auto');
+  const bSem = document.getElementById('sg-fm-sem');
+  if (bAuto) bAuto.onclick = () => {{ sgFlowMode = 'auto'; renderSgDetail(); }};
+  if (bSem) bSem.onclick = () => {{ sgFlowMode = 'semantics'; renderSgDetail(); }};
   if (refUrl) bindPaneZoom('sg-r-vp', 'sg-r-img', 'sg-r-val', 'sg-r-in', 'sg-r-out', 'sg-r-fit', 'sg-r-full', t.module + ' Reference', refUrl);
-  if (t.flow_svg) bindPaneZoom('sg-f-vp', 'sg-f-img', 'sg-f-val', 'sg-f-in', 'sg-f-out', 'sg-f-fit', 'sg-f-full', t.module + ' cktir-flow', t.flow_svg);
+  if (flowUrl) bindPaneZoom('sg-f-vp', 'sg-f-img', 'sg-f-val', 'sg-f-in', 'sg-f-out', 'sg-f-fit', 'sg-f-full', t.module + ' ' + flowLabel, flowUrl);
 }}
 
 renderSgList();

@@ -24,10 +24,32 @@ def _render_kpi_cards(manifest: dict[str, Any]) -> str:
         ("ngspice DC OP Parity", dc_str, "Max |ΔV_DC| after 4-hop roundtrip", s.get("dc_max_delta_mv") is not None),
         ("ngspice AC Bode Parity", ac_str, "Max |ΔGain| (10 MHz – 20 GHz)", s.get("bode_max_delta_db") is not None),
     ]
+    if s.get("semantics_compiled", 0) > 0:
+        sem_ok = s.get("semantics_hard_gates_passed", 0) == s["semantics_compiled"]
+        avg_sem = s.get("semantics_avg_score")
+        delta = s.get("semantics_avg_delta_vs_auto")
+        d_str = f" ({delta:+.1f} vs Auto)" if delta is not None else ""
+        ov_cnt = s.get("semantics_overlays_loaded", 0)
+        sem_sub = f"Avg {avg_sem}{d_str} · {ov_cnt} v0.2 overlays"
+        cards.insert(
+            1,
+            (
+                "cktir.semantics (No plan.json)",
+                f"{s.get('semantics_hard_gates_passed', 0)}/{s['semantics_compiled']} PASS",
+                sem_sub,
+                sem_ok,
+            ),
+        )
     if s.get("sg13g2_total", 0) > 0:
         sg_ok = s.get("sg13g2_passed", 0) == s["sg13g2_total"]
         avg_s = s.get("sg13g2_avg_score")
-        sg_sub = f"Avg Flow Score {avg_s} · Side-by-Side vs .sch Ref" if avg_s is not None else "Reference .sch SVG Rendered"
+        avg_sem_sg = s.get("sg13g2_semantics_avg_score")
+        if avg_s is not None and avg_sem_sg is not None:
+            sg_sub = f"Auto {avg_s} · Semantics {avg_sem_sg} vs .sch Ref"
+        elif avg_s is not None:
+            sg_sub = f"Avg Flow Score {avg_s} · Side-by-Side vs .sch Ref"
+        else:
+            sg_sub = "Reference .sch SVG Rendered"
         cards.insert(1, ("SG13G2 PLL Flow Parity", f"{s.get('sg13g2_passed', 0)}/{s['sg13g2_total']} PASS", sg_sub, sg_ok))
     out: list[str] = []
     for label, val, sub, ok in cards:
@@ -83,7 +105,7 @@ def _render_hops_table(manifest: dict[str, Any]) -> str:
 
 def render_index_html(manifest: dict[str, Any]) -> str:
     """Render the self-contained interactive HTML showcase from a build manifest."""
-    ver = _esc(manifest.get("version", "0.4.0"))
+    ver = _esc(manifest.get("version", "0.5.0"))
     sha = _esc(manifest.get("git_sha", "local"))
     built = _esc(manifest.get("built_at_utc", ""))
     flow_ver = manifest.get("cktir_flow_version")
@@ -99,6 +121,7 @@ def render_index_html(manifest: dict[str, Any]) -> str:
 
     all_zip = manifest.get("all_bundle_zip") or ""
     bode_svg = manifest.get("bode_svg") or ""
+    sem_json_rel = manifest.get("semantics_comparison_json") or "semantics_comparison_summary.json"
     tasks_json = json.dumps(manifest.get("serdes_tasks", []), ensure_ascii=False).replace("</", "<\\/")
     sg13_tasks = manifest.get("sg13g2_tasks", [])
     sg13_btn_lbl = f"SG13G2 PLL vs Reference ({len(sg13_tasks)})" if sg13_tasks else "SG13G2 PLL vs Reference"
@@ -148,7 +171,7 @@ def render_index_html(manifest: dict[str, Any]) -> str:
     }}
     .pill.ok {{ background: #14532d; color: #86efac; border-color: var(--green); }}
     .kpi-grid {{
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
       gap: 12px; margin: 18px 0 20px;
     }}
     .kpi-card {{
@@ -275,7 +298,7 @@ def render_index_html(manifest: dict[str, Any]) -> str:
   <header>
     <div>
       <h1>cktir-eda · Interactive Xschem &amp; Cross-EDA Migration Showcase</h1>
-      <p>Live CI-verified bidirectional Xschem (<code>.sch</code>/<code>.sym</code>/<code>xschemrc</code>), KiCad (<code>.kicad_sch</code>), and LTspice (<code>.asc</code>) plugins for <a href="https://github.com/why250/cktir">CktIR</a> — featuring all 12 5 Gb/s <a href="https://github.com/why250/serdes_sky130">SKY130 SerDes</a> blocks, IHP SG13G2 LC-VCO FPLL Flow vs Xschem Reference comparisons, and 4×4 cross-EDA parity.</p>
+      <p>Live CI-verified bidirectional Xschem (<code>.sch</code>/<code>.sym</code>/<code>xschemrc</code>), KiCad (<code>.kicad_sch</code>), and LTspice (<code>.asc</code>) plugins for <a href="https://github.com/why250/cktir">CktIR</a> — featuring 3-way <code>Auto</code> / <code>cktir.semantics (v0.2)</code> / <code>Reference</code> comparisons across all 12 5 Gb/s <a href="https://github.com/why250/serdes_sky130">SKY130 SerDes</a> blocks and 8 IHP SG13G2 LC-VCO FPLL blocks.</p>
     </div>
     <div class="meta-pills">
       <span class="pill ok">cktir-eda v{ver}</span>
@@ -298,7 +321,7 @@ def render_index_html(manifest: dict[str, Any]) -> str:
 
   <section id="tab-gallery" class="tab-panel active">
     <div class="toolbar">
-      <div class="muted">Select any block to zoom/pan its schematic, inspect canonical <code>.ckt.json</code> / <code>.sch</code> / <code>.sym</code> / <code>xschemrc</code> / <code>.spice</code>, and download the ready-to-open Xschem archive.</div>
+      <div class="muted">Select any block to toggle <code>Auto</code> / <code>cktir.semantics</code> / <code>plan.json</code> layouts, inspect canonical <code>.semantics.json</code> / <code>.ckt.json</code> / <code>.sch</code> / <code>.sym</code>, and download the Xschem archive.</div>
       <div>{all_zip_btn}</div>
     </div>
     <div class="gallery-grid">
@@ -346,7 +369,7 @@ cktir materialize ir_out/my_amp.ckt.json -b ltspice -o ltspice_proj</pre>
 
   <footer>
     <span>Built automatically from <code>why250/cktir-eda@{sha}</code> ({built}){flow_footer} · Apache-2.0</span>
-    <span><a href="manifest.json">manifest.json</a> · <a href="https://why250.github.io/cktir-flow/">cktir-flow Layout Showcase</a></span>
+    <span><a href="manifest.json">manifest.json</a> · <a href="{_esc(sem_json_rel)}">semantics_comparison_summary.json</a> · <a href="https://why250.github.io/cktir-flow/">cktir-flow Layout Showcase</a></span>
   </footer>
 </div>
 
@@ -373,6 +396,7 @@ cktir materialize ir_out/my_amp.ckt.json -b ltspice -o ltspice_proj</pre>
 const TASKS = {tasks_json};
 let activeIdx = 0;
 let activeFile = 0;
+let serdesViewMode = 'semantics';
 let inlineZoom = 1.0;
 let modalZoom = 1.0;
 
@@ -457,17 +481,35 @@ mVp.addEventListener('wheel', e => {{
   modalZoom = applyZoom(mImg, mLbl, modalZoom * (e.deltaY < 0 ? 1.15 : 0.87));
 }}, {{ passive: false }});
 
+function resolveSerdesView(t) {{
+  const cmp = t.comparison || {{}};
+  const modes = [];
+  if (cmp.auto && cmp.auto.svg) modes.push('auto');
+  if (cmp.semantics && cmp.semantics.svg) modes.push('semantics');
+  if (cmp.plan && cmp.plan.svg) modes.push('plan');
+  let cur = serdesViewMode;
+  if (modes.length && !modes.includes(cur)) {{
+    cur = modes.includes('semantics') ? 'semantics' : (modes.includes('plan') ? 'plan' : modes[0]);
+  }}
+  const rec = cmp[cur] || null;
+  const svgUrl = rec ? rec.svg : (t.preview_svg || '');
+  return {{ cur, modes, cmp, rec, svgUrl }};
+}}
+
 function renderList() {{
   const el = document.getElementById('task-list');
-  el.innerHTML = TASKS.map((t, i) => `
+  el.innerHTML = TASKS.map((t, i) => {{
+    const cmp = t.comparison || {{}};
+    const dBadge = fmtDeltaBadge('Δ', cmp.delta_sem_vs_auto);
+    return `
     <button class="task-item ${{i === activeIdx ? 'active' : ''}}" data-idx="${{i}}">
       <div class="task-title">
         <span>${{esc(t.task_id)}}</span>
-        <span class="badge ${{t.svs_equivalent ? 'ok' : 'fail'}}">${{t.svs_equivalent ? 'SVS PASS' : 'FAIL'}}</span>
+        <span><span class="badge ${{t.svs_equivalent ? 'ok' : 'fail'}}">${{t.svs_equivalent ? 'SVS PASS' : 'FAIL'}}</span> ${{dBadge}}</span>
       </div>
       <div class="task-meta">${{esc(t.module)}} · ${{t.module_count}} mod · ${{t.device_count}} dev · ${{t.sch_count}} .sch / ${{t.sym_count}} .sym</div>
-    </button>
-  `).join('');
+    </button>`;
+  }}).join('');
   el.querySelectorAll('.task-item').forEach(btn => {{
     btn.addEventListener('click', () => {{
       activeIdx = Number(btn.dataset.idx);
@@ -482,27 +524,57 @@ function renderDetail() {{
   const panel = document.getElementById('detail-panel');
   const t = TASKS[activeIdx];
   if (!t) {{ panel.innerHTML = '<p class="muted">No tasks found.</p>'; return; }}
+  const view = resolveSerdesView(t);
+  const cmp = view.cmp;
+  const rec = view.rec;
   const stubs = (t.primitive_stubs && t.primitive_stubs.length)
     ? t.primitive_stubs.map(s => `<code>${{esc(s)}}</code>`).join(' ')
     : '<span class="muted">None</span>';
-  const preview = t.preview_svg
+
+  const modeLabels = {{
+    auto: 'Auto',
+    semantics: 'cktir.semantics',
+    plan: 'plan.json (Ref)'
+  }};
+  const modeSwitch = view.modes.length > 1
+    ? `<div class="mode-switch">${{view.modes.map(m => {{
+        const sc = cmp[m] && cmp[m].flow_score != null ? ' (' + cmp[m].flow_score + ')' : '';
+        return `<button class="mode-btn ${{m === view.cur ? 'active' : ''}}" data-vmode="${{m}}">${{modeLabels[m] || m}}${{sc}}</button>`;
+      }}).join('')}}</div>`
+    : '';
+
+  const statPills = rec && rec.flow_score != null
+    ? `<div class="cmp-stats">
+         <span class="file-tab">Tier: T${{rec.tier ?? '—'}}</span>
+         <span class="file-tab">Score: ${{rec.flow_score}}</span>
+         <span class="file-tab">Crossings: ${{rec.wire_crossings ?? 0}}</span>
+         <span class="file-tab">Bends: ${{rec.wire_bends ?? 0}}</span>
+         <span class="file-tab">Stubs: ${{rec.stubbed_nets ?? 0}}</span>
+         <span class="file-tab">AR: ${{rec.aspect_ratio ?? '—'}}</span>
+         ${{fmtDeltaBadge('Δ Sem vs Auto', cmp.delta_sem_vs_auto)}}
+         ${{fmtDeltaBadge('Δ Sem vs plan.json', cmp.gap_sem_vs_plan)}}
+       </div>`
+    : '';
+
+  const preview = view.svgUrl
     ? `<div class="zoom-bar">
          <div class="zoom-controls">
+           ${{modeSwitch}}
            <button class="btn sm" id="z-out">−</button>
            <span class="zoom-label" id="z-val">100%</span>
            <button class="btn sm" id="z-in">+</button>
            <button class="btn sm" id="z-fit">Fit</button>
            <button class="btn sm" id="z-100">100%</button>
            <button class="btn sm" id="z-200">200%</button>
-           <span class="muted" style="font-size:11px;">Drag to pan · Ctrl+Wheel to zoom</span>
          </div>
          <div class="zoom-controls">
            <button class="btn sm primary" id="z-full">⛶ Fullscreen</button>
-           <a class="btn sm" href="${{esc(t.preview_svg)}}" target="_blank" rel="noopener">↗ Raw SVG</a>
+           <a class="btn sm" href="${{esc(view.svgUrl)}}" target="_blank" rel="noopener">↗ Raw SVG</a>
          </div>
        </div>
+       ${{statPills}}
        <div class="preview-viewport" id="inline-vp">
-         <div class="preview-canvas"><img id="inline-img" src="${{esc(t.preview_svg)}}" alt="${{esc(t.module)}} schematic preview"/></div>
+         <div class="preview-canvas"><img id="inline-img" src="${{esc(view.svgUrl)}}" alt="${{esc(t.module)}} schematic preview"/></div>
        </div>`
     : '<div class="preview-empty"><p class="muted">SVG preview disabled in offline mode — download the .zip archive to open in Xschem.</p></div>';
   const files = t.sample_files || [];
@@ -525,6 +597,12 @@ function renderDetail() {{
     <div class="file-tabs">${{fileTabs}}</div>
     <pre class="code">${{f ? esc(f.content) : ''}}</pre>
   `;
+  panel.querySelectorAll('.mode-btn').forEach(btn => {{
+    btn.addEventListener('click', () => {{
+      serdesViewMode = btn.dataset.vmode;
+      renderDetail();
+    }});
+  }});
   panel.querySelectorAll('.file-tab').forEach(btn => {{
     btn.addEventListener('click', () => {{
       activeFile = Number(btn.dataset.fidx);
@@ -544,7 +622,7 @@ function renderDetail() {{
     document.getElementById('z-fit').onclick = () => {{ inlineZoom = applyZoom(img, lbl, computeFitZoom(vp, img)); }};
     document.getElementById('z-100').onclick = () => {{ inlineZoom = applyZoom(img, lbl, 1.0); }};
     document.getElementById('z-200').onclick = () => {{ inlineZoom = applyZoom(img, lbl, 2.0); }};
-    document.getElementById('z-full').onclick = () => openModal(t);
+    document.getElementById('z-full').onclick = () => openModal({{task_id: t.task_id + ' (' + view.cur + ')', module: t.module, preview_svg: view.svgUrl}});
     vp.addEventListener('wheel', e => {{
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
@@ -553,9 +631,9 @@ function renderDetail() {{
   }}
 }}
 
+{sg13_script_js}
 renderList();
 renderDetail();
-{sg13_script_js}
 </script>
 </body>
 </html>
