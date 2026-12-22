@@ -43,6 +43,13 @@ if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from _pages_html import render_index_html  # noqa: E402
+from _semantics_harness import (  # noqa: E402
+    attach_semantics_overlay,
+    build_semantics_comparison_summary,
+    compile_flow_mode,
+    load_semantics_overlay,
+    strip_module_semantics,
+)
 from _sg13g2_compare import build_sg13g2_comparisons  # noqa: E402
 
 _DETERMINISTIC_ZIP_DT = (2026, 1, 1, 0, 0, 0)
@@ -74,7 +81,7 @@ def _package_version(repo_root: Path) -> str:
         m = re.search(r'^version\s*=\s*"([^"]+)"', pyproject.read_text(encoding="utf-8"), re.MULTILINE)
         if m:
             return m.group(1)
-    return "0.4.0"
+    return "0.5.0"
 
 
 def _detect_cktir_flow_info(cktir_flow_repo: Path | None) -> tuple[str | None, str | None]:
@@ -185,45 +192,109 @@ def _select_best_layout(
 
 def _render_preview_svg(
     design: Design,
-    svg_path: Path,
+    task_id: str,
+    out_dir: Path,
     render_mode: str,
     semantic_plan: dict[str, Any] | None = None,
-) -> tuple[str | None, str, float | None]:
+    semantics_overlay: dict[str, Any] | None = None,
+) -> tuple[str | None, str, float | None, dict[str, Any], dict[str, Any] | None]:
+    sem_mod, sem_audit = attach_semantics_overlay(design.root, semantics_overlay)
+    empty_cmp: dict[str, Any] = {
+        "auto": None,
+        "semantics": None,
+        "plan": None,
+        "delta_sem_vs_auto": None,
+        "gap_sem_vs_plan": None,
+    }
     if render_mode == "none":
-        return None, "none", None
-    try:
-        from cktir_flow import FlowConfig, FlowSchematicCompiler
-    except ImportError:
-        if render_mode == "flow":
-            raise
-        return None, "none", None
-    try:
-        auto_compiled = FlowSchematicCompiler(FlowConfig(theme="xschem")).compile(
-            design.root,
-            semantic_plan=None,
-            strict_semantic_plan=False,
-        )
-        auto_candidate = (auto_compiled, "auto", _calibrated_layout_score(auto_compiled, design.root))
+        return None, "none", None, empty_cmp, sem_audit
 
+    try:
+        auto_mod = strip_module_semantics(design.root)
+        auto_rel = f"assets/previews/{task_id}_auto.svg"
+        auto_compiled, auto_rec = compile_flow_mode(
+            auto_mod,
+            svg_path=out_dir / auto_rel,
+            svg_rel=auto_rel,
+            render_mode=render_mode,
+            use_cktir_semantics=False,
+        )
+        if auto_compiled is None or auto_rec is None:
+            return None, "none", None, empty_cmp, sem_audit
+
+        sem_rel = f"assets/previews/{task_id}_semantics.svg"
+        _, sem_rec = compile_flow_mode(
+            sem_mod,
+            svg_path=out_dir / sem_rel,
+            svg_rel=sem_rel,
+            render_mode=render_mode,
+            use_cktir_semantics=True,
+        )
+        if sem_rec is not None:
+            sem_rec["source"] = "overlay" if semantics_overlay is not None else "auto_synthesized"
+            if semantics_overlay is not None:
+                _, auto_syn_rec = compile_flow_mode(
+                    auto_mod,
+                    svg_path=None,
+                    svg_rel=None,
+                    render_mode=render_mode,
+                    use_cktir_semantics=True,
+                )
+                sem_rec["auto_synthesized_score"] = auto_syn_rec["flow_score"] if auto_syn_rec else None
+            else:
+                sem_rec["auto_synthesized_score"] = sem_rec["flow_score"]
+
+        auto_candidate = (auto_compiled, "auto", auto_rec["flow_score"])
         plan_candidate: tuple[Any, str, float | None] | None = None
+        plan_rec: dict[str, Any] | None = None
         if semantic_plan is not None:
-            plan_cfg = FlowConfig(theme="xschem", semantic_plan_col_pitch=260, semantic_plan_row_pitch=260)
-            plan_compiled = FlowSchematicCompiler(plan_cfg).compile(
-                design.root,
+            plan_rel = f"assets/previews/{task_id}_plan.svg"
+            plan_compiled, plan_rec = compile_flow_mode(
+                auto_mod,
+                svg_path=out_dir / plan_rel,
+                svg_rel=plan_rel,
+                render_mode=render_mode,
                 semantic_plan=semantic_plan,
                 strict_semantic_plan=True,
+                use_cktir_semantics=False,
+                col_pitch=260,
+                row_pitch=260,
             )
-            plan_mode = str(semantic_plan.get("schema", "semantic-layout-plan-v2"))
-            plan_candidate = (plan_compiled, plan_mode, _calibrated_layout_score(plan_compiled, design.root))
+            if plan_compiled is not None and plan_rec is not None:
+                plan_mode = str(semantic_plan.get("schema", "semantic-layout-plan-v2"))
+                plan_rec["schema"] = plan_mode
+                plan_candidate = (plan_compiled, plan_mode, plan_rec["flow_score"])
 
         compiled, mode, score = _select_best_layout(plan_candidate, auto_candidate)
+        svg_path = out_dir / "assets" / "previews" / f"{task_id}.svg"
         svg_path.parent.mkdir(parents=True, exist_ok=True)
         svg_path.write_text(compiled.svg, encoding="utf-8")
-        return f"assets/previews/{svg_path.name}", mode, score
+
+        auto_score = auto_rec.get("flow_score")
+        sem_score = sem_rec.get("flow_score") if sem_rec else None
+        plan_score = plan_rec.get("flow_score") if plan_rec else None
+        delta_auto = (
+            round(float(sem_score) - float(auto_score), 1)
+            if sem_score is not None and auto_score is not None
+            else None
+        )
+        gap_plan = (
+            round(float(sem_score) - float(plan_score), 1)
+            if sem_score is not None and plan_score is not None
+            else None
+        )
+        comparison = {
+            "auto": auto_rec,
+            "semantics": sem_rec,
+            "plan": plan_rec,
+            "delta_sem_vs_auto": delta_auto,
+            "gap_sem_vs_plan": gap_plan,
+        }
+        return f"assets/previews/{svg_path.name}", mode, score, comparison, sem_audit
     except Exception:  # noqa: BLE001
         if render_mode == "flow":
             raise
-        return None, "none", None
+        return None, "none", None, empty_cmp, sem_audit
 
 
 def _truncate_text(text: str, note: str) -> str:
@@ -240,8 +311,14 @@ def _collect_sample_files(
     top_name: str,
     ckt_json_path: Path | None,
     plan_path: Path | None = None,
+    overlay_path: Path | None = None,
 ) -> list[dict[str, str]]:
     samples: list[dict[str, str]] = []
+    if overlay_path is not None and overlay_path.is_file():
+        samples.append({
+            "name": overlay_path.name,
+            "content": _truncate_text(overlay_path.read_text(encoding="utf-8", errors="replace"), "in semantics overlay"),
+        })
     if plan_path is not None and plan_path.is_file():
         samples.append({
             "name": plan_path.name,
@@ -281,6 +358,8 @@ def _materialize_task(
     work_dir: Path,
     out_dir: Path,
     render_mode: str,
+    *,
+    overlays_dir: Path | None = None,
 ) -> tuple[dict[str, Any], list[tuple[str, bytes]]]:
     proj_dir = work_dir / task_id / "xschem"
     proj_dir.mkdir(parents=True, exist_ok=True)
@@ -306,14 +385,21 @@ def _materialize_task(
     _write_deterministic_zip(out_dir / bundle_rel, zip_entries)
 
     semantic_plan, plan_path = _load_semantic_plan(task_id)
-    preview_rel, layout_mode, layout_score = _render_preview_svg(
-        design, out_dir / "assets" / "previews" / f"{task_id}.svg", render_mode, semantic_plan=semantic_plan
+    semantics_overlay, overlay_path = load_semantics_overlay(task_id, overlays_dir=overlays_dir)
+    preview_rel, layout_mode, layout_score, comparison, sem_audit = _render_preview_svg(
+        design,
+        task_id,
+        out_dir,
+        render_mode,
+        semantic_plan=semantic_plan,
+        semantics_overlay=semantics_overlay,
     )
     record = {
         "task_id": task_id,
         "module": design.root.name,
         "module_count": len(design.modules),
         "device_count": dev_cnt,
+        "instance_count": len(design.root.instances),
         "net_count": net_cnt,
         "port_count": port_cnt,
         "sch_count": len(sch_files),
@@ -325,7 +411,17 @@ def _materialize_task(
         "preview_svg": preview_rel,
         "layout_mode": layout_mode,
         "layout_score": layout_score,
-        "sample_files": _collect_sample_files(proj_dir, names, design.root.name, ckt_json_path, plan_path=plan_path),
+        "semantics_overlay": overlay_path.name if overlay_path else None,
+        "semantics_audit": sem_audit,
+        "comparison": comparison,
+        "sample_files": _collect_sample_files(
+            proj_dir,
+            names,
+            design.root.name,
+            ckt_json_path,
+            plan_path=plan_path,
+            overlay_path=overlay_path,
+        ),
     }
     prefixed_entries = [(f"{task_id}/{n}", data) for n, data in zip_entries]
     return record, prefixed_entries
@@ -476,6 +572,7 @@ def build_showcase(
     cktir_flow_repo: Path | None = None,
     render_mode: str = "auto",
     skip_ngspice: bool = False,
+    overlays_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Build the complete static GitHub Pages showcase into out_dir."""
     repo_root = Path(__file__).resolve().parents[1]
@@ -489,7 +586,15 @@ def build_showcase(
         serdes_records: list[dict[str, Any]] = []
         all_zip_entries: list[tuple[str, bytes]] = []
         for task_id, design, ckt_json_path in serdes_designs:
-            rec, entries = _materialize_task(design, task_id, ckt_json_path, work_dir, out_dir, render_mode)
+            rec, entries = _materialize_task(
+                design,
+                task_id,
+                ckt_json_path,
+                work_dir,
+                out_dir,
+                render_mode,
+                overlays_dir=overlays_dir,
+            )
             serdes_records.append(rec)
             all_zip_entries.extend(entries)
 
@@ -509,9 +614,22 @@ def build_showcase(
             work_dir=work_dir,
             out_dir=out_dir,
             render_mode=render_mode,
+            overlays_dir=overlays_dir,
         )
 
+    sem_summary = build_semantics_comparison_summary(
+        serdes_records,
+        sg13g2_records,
+        flow_version=flow_ver,
+        flow_sha=flow_sha,
+    )
+    sem_agg = sem_summary["aggregates"]
+    (out_dir / "semantics_comparison_summary.json").write_text(
+        json.dumps(sem_summary, indent=2) + "\n", encoding="utf-8"
+    )
+
     sg13g2_scores = [t["flow_score"] for t in sg13g2_records if t.get("flow_score") is not None]
+    sg13g2_sem_scores = [t["semantics_score"] for t in sg13g2_records if t.get("semantics_score") is not None]
     matrix_flat = [cell for row in matrix_4x4 for cell in row]
     manifest: dict[str, Any] = {
         "version": _package_version(repo_root),
@@ -522,14 +640,27 @@ def build_showcase(
         "mode": "full" if serdes_repo is not None else "offline",
         "all_bundle_zip": all_bundle_rel,
         "bode_svg": bode_svg,
+        "semantics_comparison_json": "semantics_comparison_summary.json",
         "summary": {
             "serdes_passed": sum(1 for t in serdes_records if t["svs_equivalent"]),
             "serdes_total": len(serdes_records),
             "previews_rendered": sum(1 for t in serdes_records if t["preview_svg"]),
-            "semantic_plan_rendered": sum(1 for t in serdes_records if str(t.get("layout_mode", "")).startswith("semantic-layout-plan")),
+            "semantic_plan_rendered": sum(
+                1 for t in serdes_records if str(t.get("layout_mode", "")).startswith("semantic-layout-plan")
+            ),
             "sg13g2_total": len(sg13g2_records),
             "sg13g2_passed": sum(1 for t in sg13g2_records if t.get("hard_gates_passed")),
             "sg13g2_avg_score": round(sum(sg13g2_scores) / len(sg13g2_scores), 1) if sg13g2_scores else None,
+            "sg13g2_semantics_avg_score": (
+                round(sum(sg13g2_sem_scores) / len(sg13g2_sem_scores), 1) if sg13g2_sem_scores else None
+            ),
+            "semantics_total": sem_agg["total_modules"],
+            "semantics_compiled": sem_agg["semantics_compiled"],
+            "semantics_hard_gates_passed": sem_agg["semantics_hard_gates_passed"],
+            "semantics_overlays_loaded": sem_agg["overlays_loaded"],
+            "semantics_avg_score": sem_agg["avg_semantics_score"],
+            "semantics_avg_delta_vs_auto": sem_agg["avg_delta_sem_vs_auto"],
+            "semantics_avg_gap_vs_plan": sem_agg["avg_gap_sem_vs_plan"],
             "total_modules": sum(int(t["module_count"]) for t in serdes_records),
             "total_devices": sum(int(t["device_count"]) for t in serdes_records),
             "matrix_passed": sum(1 for c in matrix_flat if c["passed"]),
