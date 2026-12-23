@@ -1,6 +1,6 @@
 # T1 Xschem De-gauging Hardening, Passive/Instance Support & Real Roundtrip Plan
 
-- **Status:** `Draft` (Lightweight Hardening Plan Gate — runs in parallel with `why250/cktir` and `why250/cktir-flow` hardening PRs)
+- **Status:** `Completed` (Lightweight Hardening Plan Gate — runs in parallel with `why250/cktir` and `why250/cktir-flow` hardening PRs)
 - **Baseline:** `why250/cktir-eda` `origin/main@2aa8c48` (`PR #29`, `#30` merged; `0` open PRs; `18` modules in `src/cktir_eda/`).
 - **Objective:** Fix the 3 concrete code-level gaps found in the T1 health check (`xschem_degauge.py:76,112,123` and `backend_xschem.py:76`) and add an automated `.sch -> degauge -> .plan.json -> cktir-flow` roundtrip test proving that de-gauged plans are actually consumed end-to-end.
 - **Companion Parallel Plans:** `why250/cktir` (`docs/plans/t4-pr-review-hardening-and-dogfooding-plan.md`), `why250/cktir-flow` (`docs/plans/t2-tier3-folded-synergy-and-visual-verification-plan.md`).
