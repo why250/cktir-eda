@@ -1,6 +1,6 @@
 # Xschem Visual De-gauging (Touchstone 1) & Folded Array Export Plan
 
-- **Status:** `Draft` (Milestone Plan Gate — runs in parallel with `why250/cktir` and `why250/cktir-flow` Wave 1)
+- **Status:** `Completed & Archived` (Merged: PR `#29` `@eea6c72`, PR `#30` `@da6ab9b`)
 - **Baseline:** `why250/cktir-eda` `origin/main@7181c9f` (`v0.5.0`, `17` modules in `src/cktir_eda/`: `frontend_xschem.py` `42` nb LOC, `xschem_extract.py` `407` nb LOC, `backend_xschem.py` `338` nb LOC; `0` open PRs; host `why250/cktir@409b83b` with PR `#145` merged).
 - **Objective:** Close the bidirectional **Pipeline A** reverse path (**Touchstone 1**): visually de-gauge human-drawn open-PDK Xschem `.sch` files into `<module>.ckt.json` (`E (+) M`) plus relative topological sidecar `<module>.plan.json` (`T`), and prepare **Wave 2C** folded-array Xschem export once `cktir-flow` Wave 2A lands.
 - **Companion Parallel Plans:** `why250/cktir` (`docs/plans/pr-semantic-diff-and-serdes-level1-plan.md`), `why250/cktir-flow` (`docs/plans/tier3-routing-and-folded-arrays-plan.md`).
