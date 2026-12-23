@@ -1,10 +1,12 @@
 """Xschem (.sch / xschemrc project) frontend plugin for CktIR (cktir.frontends)."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
 from ._frontend_io import write_design_to_ckt_json
+from .xschem_degauge import degauge_xschem_sch
 from .xschem_extract import _extract_xschem_sch_design
 
 
@@ -41,7 +43,14 @@ class XschemFrontend:
         return _is_xschem_sch(p)
 
     def import_project(
-        self, path: Path, out_dir: Path, *, pdk: str | None = None, **kwargs: Any,
+        self,
+        path: Path,
+        out_dir: Path,
+        *,
+        pdk: str | None = None,
+        emit_plan: bool = False,
+        lift_notes: bool = True,
+        **kwargs: Any,
     ) -> list[Path]:
         p = Path(path)
         sch_path = _pick_top_sch(p) if p.is_dir() else p
@@ -49,7 +58,24 @@ class XschemFrontend:
             raise FileNotFoundError(f"Xschem schematic not found: '{sch_path}'.")
         mod_name = str(kwargs.get("module_name") or sch_path.stem)
         design = _extract_xschem_sch_design(sch_path, mod_name)
-        return write_design_to_ckt_json(design, Path(out_dir))
+        out = Path(out_dir)
+        written = write_design_to_ckt_json(design, out)
+        if (emit_plan or lift_notes) and written:
+            degauged = degauge_xschem_sch(sch_path, design.root)
+            if lift_notes and degauged.intent_notes:
+                top_path = written[0]
+                doc = json.loads(top_path.read_text(encoding="utf-8"))
+                sem = dict(doc.get("semantics") or {"schema": "cktir-semantics/v0.2"})
+                sem["intent_notes"] = list(degauged.intent_notes)
+                doc["semantics"] = sem
+                top_path.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            if emit_plan:
+                plan_path = out / f"{design.root.name.lower()}.plan.json"
+                plan_path.write_text(
+                    json.dumps(degauged.plan, indent=2, ensure_ascii=False) + "\n",
+                    encoding="utf-8",
+                )
+        return written
 
 
 __all__ = ["XschemFrontend"]
