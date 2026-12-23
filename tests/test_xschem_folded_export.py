@@ -186,3 +186,33 @@ def test_xschem_materialize_folded_array_from_geometry_plan_passes_svs(tmp_path:
     folded_design = replace(design, root=folded_mods[design.root.name], modules=folded_mods)
     svs = verify_xschem_extraction(folded_design, sch_path, tmp_path / "svs_work")
     assert svs.equivalent is True, f"Folded Xschem 1-WL SVS failed: {svs}"
+
+
+def test_fold_module_for_xschem_preserves_internal_bus_net_name() -> None:
+    bp_members = tuple(f"B_P<{i}>" for i in range(8))
+    sub_ports = {"VDD": Port("VDD", "inout", "power"), "VSS": Port("VSS", "inout", "ground")}
+    for m in bp_members:
+        sub_ports[m] = Port(m, "in", "digital")
+    sub = Module(
+        name="CHILD_BUS",
+        kind="module",
+        ports=sub_ports,
+        devices={"M1": Device("M1", "nmos", "svt", {"D": "VDD", "G": "B_P<0>", "S": "VSS", "B": "VSS"})},
+        port_buses=(PortBus("B_P<0:7>", bp_members, "in", "digital"),),
+    )
+    parent = Module(
+        name="PARENT_TOP",
+        kind="module",
+        ports={"VDD": Port("VDD", "inout", "power"), "VSS": Port("VSS", "inout", "ground")},
+        instances={
+            "XSUB": Instance(
+                "XSUB",
+                "CHILD_BUS",
+                {"VDD": "VDD", "VSS": "VSS", **{f"B_P<{i}>": f"INT_CTRL<{i}>" for i in range(8)}},
+            ),
+        },
+        port_buses=(PortBus("DUMMY<0:1>", ("DUMMY<0>", "DUMMY<1>"), "out", "digital"),),
+    )
+    folded = fold_module_for_xschem(parent, sub_modules={"CHILD_BUS": sub})
+    assert folded.instances["XSUB"].pin_bindings["B_P<0:7>"] == "INT_CTRL<0:7>"
+    assert folded.instances["XSUB"].pin_bindings["B_P<0:7>"] != "B_P<0:7>"
