@@ -27,6 +27,8 @@ _BOILERPLATE_RE = re.compile(
 _SUPPLY_NET_RE = re.compile(r"^(?:0|gnd\w*|vss\w*|vdd\w*|avss\w*|avdd\w*|dvss\w*|dvdd\w*|vpwr|vgnd|vcc|vee)$", re.I)
 _MID_RAIL_RE = re.compile(r"^(?:vcm\w*|vmid\w*|vref\w*|vbias\w*|avdd_mid|vhalf)$", re.I)
 _ACTIVE_KINDS = frozenset({"nmos", "pmos", "npn", "pnp"})
+_PASSIVE_KINDS = frozenset({"res", "cap", "ind", "diode"})
+_PLACED_KINDS = _ACTIVE_KINDS | _PASSIVE_KINDS
 
 
 @dataclass(frozen=True)
@@ -65,15 +67,29 @@ def _estimate_pitch(coords: list[float], default: float = 40.0) -> float:
     return max(20.0, min(120.0, float(statistics.median(diffs)) * 0.45))
 
 
+def _is_clusterable(module: Module, ref: str) -> bool:
+    return (ref in module.devices and module.devices[ref].kind in _PLACED_KINDS) or ref in module.instances
+
+
 def _signal_nets(module: Module, ref: str) -> set[str]:
+    dev = module.devices.get(ref)
+    if dev is not None:
+        return {n for p, n in dev.pins.items() if p not in ("B", "SUB", "DNW", "ISO") and not _SUPPLY_NET_RE.match(n)}
+    inst = module.instances.get(ref)
+    if inst is not None:
+        return {n for n in inst.pin_bindings.values() if not _SUPPLY_NET_RE.match(n)}
+    return set()
+
+
+def _supply_nets(module: Module, ref: str) -> set[str]:
     dev = module.devices.get(ref)
     if dev is None:
         return set()
-    return {n for p, n in dev.pins.items() if p not in ("B", "SUB", "DNW", "ISO") and not _SUPPLY_NET_RE.match(n)}
+    return {n for p, n in dev.pins.items() if p not in ("B", "SUB", "DNW", "ISO") and _SUPPLY_NET_RE.match(n)}
 
 
 def _cluster_columns(placed: list[_PlacedComp], module: Module, x_tol: float) -> tuple[list[list[str]], list[float]]:
-    active = [c for c in placed if c.ref in module.devices and module.devices[c.ref].kind in _ACTIVE_KINDS]
+    active = [c for c in placed if _is_clusterable(module, c.ref)]
     if not active:
         return [], []
     active.sort(key=lambda c: (c.x, c.y, c.ref))
@@ -109,20 +125,22 @@ def _cluster_columns(placed: list[_PlacedComp], module: Module, x_tol: float) ->
 
 
 def _detect_symmetry_pairs(placed: list[_PlacedComp], module: Module, y_tol: float) -> list[list[str]]:
-    active = [c for c in placed if c.ref in module.devices and module.devices[c.ref].kind in _ACTIVE_KINDS]
+    active = [c for c in placed if c.ref in module.devices and module.devices[c.ref].kind in _PLACED_KINDS]
     candidates: list[tuple[float, str, str]] = []
     for i, a in enumerate(active):
         da = module.devices[a.ref]
         na = _signal_nets(module, a.ref)
+        sa = _supply_nets(module, a.ref) if da.kind in _PASSIVE_KINDS else set()
         for b in active[i + 1 :]:
             db = module.devices[b.ref]
             if (da.kind, da.variant) != (db.kind, db.variant):
                 continue
             if abs(a.y - b.y) > y_tol:
                 continue
-            if a.mir == b.mir:
-                continue
-            if not (na & _signal_nets(module, b.ref)):
+            if da.kind in _ACTIVE_KINDS:
+                if a.mir == b.mir or not (na & _signal_nets(module, b.ref)):
+                    continue
+            elif not ((na & _signal_nets(module, b.ref)) or (sa & _supply_nets(module, b.ref))):
                 continue
             left, right = (a, b) if (a.x, a.ref) <= (b.x, b.ref) else (b, a)
             candidates.append((abs(a.y - b.y), left.ref, right.ref))
@@ -198,13 +216,42 @@ def degauge_xschem_sch(sch_path: Path, module: Module) -> DegaugedSchematic:
     symmetry_pairs = _detect_symmetry_pairs(placed, module, y_tol)
     stage_order = _quantize_stages(centroids, x_tol)
 
+    by_ref = {c.ref: c for c in placed}
+    overlap_refs = set(module.devices.keys()) & set(module.instances.keys())
+
+    def _fmt_ref(ref: str) -> str:
+        return f"inst:{ref}" if ref in overlap_refs and ref in module.instances else ref
+
+    placements: list[dict[str, Any]] = []
+    groups: list[dict[str, Any]] = []
+    align_x: list[list[str]] = []
+    for col_idx, col in enumerate(columns):
+        fmt_col = [_fmt_ref(r) for r in col]
+        for row_idx, r in enumerate(col):
+            comp = by_ref[r]
+            entry: dict[str, Any] = {"ref": _fmt_ref(r), "col": float(col_idx), "tier": float(row_idx)}
+            if comp.mir == 1:
+                entry["flip_x"] = True
+            if comp.rot in (1, 3):
+                entry["horizontal"] = True
+            placements.append(entry)
+        if fmt_col:
+            groups.append({"id": f"col_{col_idx}", "refs": fmt_col, "order": stage_order[col_idx]})
+        if len(fmt_col) >= 2:
+            align_x.append(fmt_col)
+
     plan: dict[str, Any] = {
         "schema": "semantic-layout-plan-v3",
-        "module": module.name,
-        "columns": columns,
-        "symmetry_pairs": symmetry_pairs,
-        "stage_order": stage_order,
+        "placements": placements,
+        "symmetry_pairs": [[_fmt_ref(a), _fmt_ref(b)] for a, b in symmetry_pairs],
+        "groups": groups,
     }
+    if align_x:
+        plan["align_x"] = align_x
+    if mid_rails:
+        plan["rails"] = {"mid": mid_rails}
+    if len(placements) < len(module.devices) + len(module.instances):
+        plan["partial"] = True
     return DegaugedSchematic(intent_notes=notes, mid_rails=mid_rails, plan=plan)
 
 

@@ -1,6 +1,7 @@
 """D4 zero-jog Xschem schematic backend and cross-EDA SVS roundtrip verifier."""
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -146,6 +147,27 @@ _PORT_SYMS: dict[str, str] = {"in": "devices/ipin.sym", "out": "devices/opin.sym
 _ALL_PORT_SYMS: frozenset[str] = frozenset({"devices/lab_pin.sym", *_PORT_SYMS.values()})
 
 
+_BUS_ELEM_RE = re.compile(r"^(.+)<(\d+)>$")
+_BUS_SLICE_RE = re.compile(r"^.+<\d+:\d+>$")
+
+
+def _infer_bus_net_name(nets: list[str], net_to_bus: Mapping[str, str], fallback: str) -> str:
+    """Infer parent bus net name from matched member nets without overwriting internal buses."""
+    for net in nets:
+        if net in net_to_bus:
+            return net_to_bus[net]
+    if len(nets) == 1 and _BUS_SLICE_RE.match(nets[0]):
+        return nets[0]
+    if nets:
+        matches = [_BUS_ELEM_RE.match(n) for n in nets]
+        if all(m is not None for m in matches):
+            stems = {m.group(1) for m in matches if m is not None}
+            idxs = [int(m.group(2)) for m in matches if m is not None]
+            if len(stems) == 1 and len(set(idxs)) == len(idxs) and max(idxs) - min(idxs) == len(idxs) - 1:
+                return f"{next(iter(stems))}<{idxs[0]}:{idxs[-1]}>"
+    return fallback
+
+
 def fold_module_for_xschem(
     mod: Module, *, sub_modules: Mapping[str, Module] | None = None,
 ) -> Module:
@@ -187,6 +209,9 @@ def fold_module_for_xschem(
             sub_buses = getattr(sub_mod, "port_buses", ()) or () if sub_mod is not None else ()
             if sub_buses:
                 sub_m2b = {m: bus for bus in sub_buses for m in bus.members}
+                sb_nets: dict[str, list[str]] = {}
+                for bus in sub_buses:
+                    sb_nets[bus.raw_name] = [inst.pin_bindings[m] for m in bus.members if m in inst.pin_bindings]
                 new_pins: dict[str, str] = {}
                 seen_sb: set[str] = set()
                 for pk, net in inst.pin_bindings.items():
@@ -195,7 +220,7 @@ def fold_module_for_xschem(
                         new_pins[pk] = net_to_bus.get(net, net)
                     elif sbus.raw_name not in seen_sb:
                         seen_sb.add(sbus.raw_name)
-                        new_pins[sbus.raw_name] = net_to_bus.get(net, sbus.raw_name)
+                        new_pins[sbus.raw_name] = _infer_bus_net_name(sb_nets[sbus.raw_name], net_to_bus, sbus.raw_name)
                 folded_insts[iname] = replace(inst, pin_bindings=new_pins)
             else:
                 folded_insts[iname] = inst

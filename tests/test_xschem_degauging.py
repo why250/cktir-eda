@@ -140,9 +140,9 @@ def test_xschem_degauging_roundtrip_svs_and_coordinate_free_plan(tmp_path: Path,
     assert plan_path.is_file()
     plan = json.loads(plan_path.read_text(encoding="utf-8"))
     assert plan["schema"] == "semantic-layout-plan-v3"
-    assert plan["module"] == design.root.name
-    assert len(plan["columns"]) >= 1
-    assert len(plan["stage_order"]) == len(plan["columns"])
+    assert "module" not in plan and "columns" not in plan and "stage_order" not in plan
+    assert len(plan["placements"]) >= 1
+    assert len(plan["groups"]) >= 1
     _assert_no_raw_coords(plan)
 
 
@@ -174,6 +174,98 @@ def test_degauge_detects_mirror_symmetry_pairs_and_mid_rails(tmp_path: Path) -> 
     assert ["M1", "M2"] in res.plan["symmetry_pairs"]
     assert ["M3", "M4"] in res.plan["symmetry_pairs"]
     assert ["M5", "M6"] in res.plan["symmetry_pairs"]
-    assert ["M5", "M3", "M1"] in res.plan["columns"]
-    assert ["M6", "M4", "M2"] in res.plan["columns"]
+    group_refs = [g["refs"] for g in res.plan["groups"]]
+    assert ["M5", "M3", "M1"] in group_refs
+    assert ["M6", "M4", "M2"] in group_refs
+    assert res.plan["rails"]["mid"] == ["VCM"]
     _assert_no_raw_coords(res.plan)
+
+
+def test_degauge_includes_passives_instances_and_passive_symmetry(tmp_path: Path) -> None:
+    sub = {
+        "$schema": "cktir/v0.2",
+        "module": "OUT_BUF",
+        "kind": "module",
+        "ports": {"IN": "in signal", "OUT": "out signal", "VDD": "inout power", "VSS": "inout power"},
+        "devices": {
+            "MN": "nmos (OUT IN VSS B=VSS) w=2u l=180n",
+            "MP": "pmos (OUT IN VDD B=VDD) w=4u l=180n",
+        },
+    }
+    top = {
+        "$schema": "cktir/v0.2",
+        "module": "RF_DIFF_LOAD",
+        "kind": "module",
+        "ports": {
+            "INP": "in signal", "INN": "in signal", "VBN": "in bias",
+            "OUTP": "out signal", "OUTN": "out signal", "VOUT": "out signal",
+            "VDD": "inout power", "VSS": "inout power",
+        },
+        "devices": {
+            "M1": "nmos (OUTP INP TAIL B=VSS) w=4u l=180n",
+            "M2": "nmos (OUTN INN TAIL B=VSS) w=4u l=180n",
+            "M_TAIL": "nmos (TAIL VBN VSS B=VSS) w=8u l=360n",
+            "R1": "res (VDD OUTP) 2k",
+            "R2": "res (VDD OUTN) 2k",
+            "C1": "cap (OUTP OUTN) 200f",
+        },
+        "instances": {
+            "XBUF": "OUT_BUF (IN=OUTP OUT=VOUT VDD=VDD VSS=VSS)",
+        },
+    }
+    from cktir.model import Design
+
+    sub_mod = parse_design_dict(sub).root
+    top_mod = parse_design_dict(top).root
+    design = Design(root=top_mod, modules={"RF_DIFF_LOAD": top_mod, "OUT_BUF": sub_mod})
+
+    sch = "\n".join([
+        "v {xschem version=3.4.5 file_version=1.2}",
+        "G {}", "K {}", "V {}", "S {}", "E {}",
+        "C {devices/res.sym} 100 0 0 0 {name=R1}",
+        "C {devices/res.sym} 300 0 0 0 {name=R2}",
+        "C {devices/capa.sym} 200 60 1 0 {name=C1}",
+        "C {devices/nmos.sym} 100 120 0 0 {name=M1}",
+        "C {devices/nmos.sym} 300 120 0 1 {name=M2}",
+        "C {devices/nmos.sym} 200 240 0 0 {name=M_TAIL}",
+        "C {OUT_BUF.sym} 500 120 0 0 {name=XBUF}",
+    ]) + "\n"
+    sch_path = tmp_path / "rf_diff.sch"
+    sch_path.write_text(sch, encoding="utf-8")
+
+    res = degauge_xschem_sch(sch_path, design.root)
+    placed_refs = {p["ref"] for p in res.plan["placements"]}
+    assert {"R1", "R2", "C1", "M1", "M2", "M_TAIL", "XBUF"} <= placed_refs
+    assert ["M1", "M2"] in res.plan["symmetry_pairs"]
+    assert ["R1", "R2"] in res.plan["symmetry_pairs"]
+    _assert_no_raw_coords(res.plan)
+
+
+@pytest.mark.parametrize(
+    "factory",
+    [_folded_cascode_ota_dict, _bandgap_ref_dict, _strongarm_comp_dict],
+    ids=["folded_cascode_ota", "bandgap_ref", "strongarm_comp"],
+)
+def test_degauged_plan_roundtrips_through_cktir_flow_end_to_end(tmp_path: Path, factory) -> None:
+    semantic_plan = pytest.importorskip("cktir_flow.layer_b.semantic_plan")
+    compiler_mod = pytest.importorskip("cktir_flow.compiler")
+    from cktir.schematic import audit_svg_connectivity
+
+    design = parse_design_dict(factory())
+    mat_dir = tmp_path / "mat"
+    XschemBackend().materialize(design, mat_dir)
+    sch_path = mat_dir / f"{design.root.name}.sch"
+    res = degauge_xschem_sch(sch_path, design.root)
+
+    parsed = semantic_plan.parse_semantic_plan(
+        res.plan,
+        valid_refs=design.root.devices.keys(),
+        valid_instance_refs=design.root.instances.keys(),
+        module=design.root,
+    )
+    assert parsed.schema == "semantic-layout-plan-v3"
+
+    compiled = compiler_mod.FlowSchematicCompiler().compile(design.root, semantic_plan=res.plan)
+    audit = audit_svg_connectivity(compiled, design.root)
+    assert audit.passed is True, f"Roundtrip cktir-flow audit failed: {audit}"
+    assert compiled.metrics.device_overlaps == 0
