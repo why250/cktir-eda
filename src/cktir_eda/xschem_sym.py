@@ -9,10 +9,10 @@ snapping for Xschem compatibility.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-from cktir.model import Module
+from cktir.model import Module, Port
 from cktir.motifs import classify_rails
 
 _PIN_BOX_RE = re.compile(
@@ -334,8 +334,30 @@ def _render_iconic_sym(
     return "\n".join(lines) + "\n", pin_offsets
 
 
-def render_xschem_sym(mod: Module, *, grid_step: float = 20.0) -> tuple[str, dict[str, tuple[float, float]]]:
+def fold_module_port_buses(mod: Module) -> Module:
+    """Collapse expanded scalar ports belonging to PortBus descriptors into single bused pins."""
+    port_buses = getattr(mod, "port_buses", ()) or ()
+    if not port_buses:
+        return mod
+    member_to_bus = {m: bus for bus in port_buses for m in bus.members}
+    folded_ports: dict[str, Port] = {}
+    emitted_buses: set[str] = set()
+    for pname, port in mod.ports.items():
+        bus = member_to_bus.get(pname)
+        if bus is None:
+            folded_ports[pname] = port
+        elif bus.raw_name not in emitted_buses:
+            emitted_buses.add(bus.raw_name)
+            folded_ports[bus.raw_name] = replace(port, name=bus.raw_name, direction=bus.direction)
+    return replace(mod, ports=folded_ports)
+
+
+def render_xschem_sym(
+    mod: Module, *, grid_step: float = 20.0, fold_buses: bool = False,
+) -> tuple[str, dict[str, tuple[float, float]]]:
     """Generate a deterministic Xschem .sym file for a subcircuit Module and its exact pin offsets."""
+    if fold_buses:
+        mod = fold_module_port_buses(mod)
     layout = classify_xschem_pins(mod)
     if layout.shape in {"inverter", "buffer", "opamp"}:
         return _render_iconic_sym(mod, layout, grid_step)

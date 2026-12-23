@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 
 from cktir.backend import SpiceBackend
-from cktir.model import Design, Device, Module
+from cktir.model import Design, Device, Instance, Module
 from cktir.motifs import classify_rails, detect_motifs
 from cktir.svs import check_svs
 
@@ -14,7 +15,7 @@ from ._frontend_io import get_device_extension
 from .xschem_extract import _extract_xschem_sch_design, _norm_design_for_xschem_svs, verify_xschem_extraction
 from .xschem_pdk import fmt_xschem_attr, infer_pdk, resolve_xschem_device_symbol
 from .xschem_project import render_code_blocks, write_xschemrc
-from .xschem_sym import render_xschem_sym
+from .xschem_sym import fold_module_port_buses, render_xschem_sym
 
 D4_ORIENTS: tuple[str, ...] = ("R0", "R90", "R180", "R270", "MX", "MY", "MXR90", "MYR90")
 
@@ -145,6 +146,86 @@ _PORT_SYMS: dict[str, str] = {"in": "devices/ipin.sym", "out": "devices/opin.sym
 _ALL_PORT_SYMS: frozenset[str] = frozenset({"devices/lab_pin.sym", *_PORT_SYMS.values()})
 
 
+def fold_module_for_xschem(
+    mod: Module, *, sub_modules: Mapping[str, Module] | None = None,
+) -> Module:
+    """Collapse DeviceArray, InstanceArray, and PortBus members into compact Xschem bused entries."""
+    dev_arrays = getattr(mod, "device_arrays", ()) or ()
+    inst_arrays = getattr(mod, "instance_arrays", ()) or ()
+    port_buses = getattr(mod, "port_buses", ()) or ()
+    if not (dev_arrays or inst_arrays or port_buses):
+        return mod
+
+    folded = fold_module_port_buses(mod)
+    net_to_bus = {m: bus.raw_name for bus in port_buses for m in bus.members}
+    dev_member_to_arr = {m: arr for arr in dev_arrays for m in arr.members}
+    folded_devs: dict[str, Device] = {}
+    emitted_dev_arrs: set[str] = set()
+    for ref, dev in mod.devices.items():
+        arr = dev_member_to_arr.get(ref)
+        if arr is None:
+            folded_devs[ref] = dev
+        elif arr.raw_ref not in emitted_dev_arrs:
+            emitted_dev_arrs.add(arr.raw_ref)
+            folded_devs[arr.raw_ref] = Device(
+                ref=arr.raw_ref,
+                kind=arr.kind or dev.kind,
+                variant=arr.variant or dev.variant,
+                pins=dict(arr.pin_bindings),
+                value=arr.value if arr.value is not None else dev.value,
+                params=dict(arr.params) if arr.params else dict(dev.params),
+                extensions=dict(dev.extensions),
+            )
+
+    inst_member_to_arr = {m: arr for arr in inst_arrays for m in arr.members}
+    folded_insts: dict[str, Instance] = {}
+    emitted_inst_arrs: set[str] = set()
+    for iname, inst in mod.instances.items():
+        arr = inst_member_to_arr.get(iname)
+        if arr is None:
+            sub_mod = (sub_modules or {}).get(inst.module_name)
+            sub_buses = getattr(sub_mod, "port_buses", ()) or () if sub_mod is not None else ()
+            if sub_buses:
+                sub_m2b = {m: bus for bus in sub_buses for m in bus.members}
+                new_pins: dict[str, str] = {}
+                seen_sb: set[str] = set()
+                for pk, net in inst.pin_bindings.items():
+                    sbus = sub_m2b.get(pk)
+                    if sbus is None:
+                        new_pins[pk] = net_to_bus.get(net, net)
+                    elif sbus.raw_name not in seen_sb:
+                        seen_sb.add(sbus.raw_name)
+                        new_pins[sbus.raw_name] = net_to_bus.get(net, sbus.raw_name)
+                folded_insts[iname] = replace(inst, pin_bindings=new_pins)
+            else:
+                folded_insts[iname] = inst
+        elif arr.raw_name not in emitted_inst_arrs:
+            emitted_inst_arrs.add(arr.raw_name)
+            folded_insts[arr.raw_name] = Instance(
+                name=arr.raw_name,
+                module_name=arr.module_name or inst.module_name,
+                pin_bindings=dict(arr.pin_bindings),
+                param_bindings=dict(arr.param_bindings) if arr.param_bindings else dict(inst.param_bindings),
+            )
+    return replace(folded, devices=folded_devs, instances=folded_insts)
+
+
+def _has_folded_plan_anchors(mod: Module, geometry_plan: ModuleGeometryPlan | None) -> bool:
+    """Return True when geometry_plan carries folded DeviceArray or InstanceArray anchors."""
+    if geometry_plan is None:
+        return False
+    placements = getattr(geometry_plan, "placements", None) or {}
+    if not placements:
+        return False
+    for arr in getattr(mod, "device_arrays", ()) or ():
+        if arr.raw_ref in placements:
+            return True
+    for arr in getattr(mod, "instance_arrays", ()) or ():
+        if arr.raw_name in placements or f"inst:{arr.raw_name}" in placements:
+            return True
+    return False
+
+
 class XschemBackend:
     """Open-source Xschem (.sch) schematic and companion SPICE (.spice) materializer using D4 grid alignment."""
 
@@ -173,9 +254,14 @@ class XschemBackend:
         sub_pin_offsets: Mapping[str, Mapping[str, tuple[float, float]]] | None = None,
         pdk: str | None = None, code_blocks: list[str] | None = None,
         collected_stubs: dict[str, str] | None = None,
+        fold_arrays: bool | None = None,
+        sub_modules: Mapping[str, Module] | None = None,
     ) -> str:
         from cktir.backends_eda import _compute_grid_positions
 
+        use_folded = bool(fold_arrays) if fold_arrays is not None else _has_folded_plan_anchors(mod, geometry_plan)
+        if use_folded:
+            mod = fold_module_for_xschem(mod, sub_modules=sub_modules)
         pos = _compute_grid_positions(mod)
         motifs = detect_motifs(mod)
         power, ground = classify_rails(mod)
@@ -207,21 +293,30 @@ class XschemBackend:
                 psym = "devices/lab_pin.sym"
             lines.append(f"C {{{psym}}} {px} {py} 0 0 {{name={name} lab={net}}}")
 
+        gp_placements = getattr(geometry_plan, "placements", None) or {}
         inst_cursor_y = 120
         for inst in mod.instances.values():
             sub_offs = (sub_pin_offsets or {}).get(inst.module_name, {})
             half_h = int(max((abs(dy) for _, dy in sub_offs.values()), default=60))
-            inst_y = int(round((inst_cursor_y + half_h) / 20.0)) * 20
+            gp_inst = gp_placements.get(inst.name) or gp_placements.get(f"inst:{inst.name}") if use_folded else None
+            if gp_inst is not None:
+                inst_x = int(round(_snap_grid(float(gp_inst.x), 20.0)))
+                inst_y = int(round(_snap_grid(float(gp_inst.y), 20.0)))
+                while any(abs(inst_x - px) < 160.0 and abs(inst_y - py) < 120.0 for px, py in placed_origins):
+                    inst_y += max(half_h * 2 + 60, 160)
+            else:
+                inst_x = 120
+                inst_y = int(round((inst_cursor_y + half_h) / 20.0)) * 20
             inst_attrs = [f"name={inst.name}"]
             for pk, pv in sorted(inst.param_bindings.items()):
                 inst_attrs.append(fmt_xschem_attr(pk, pv))
-            lines.append(f"C {{{inst.module_name}.sym}} 120 {inst_y} 0 0 {{{' '.join(inst_attrs)}}}")
-            placed_origins.append((120.0, float(inst_y)))
+            lines.append(f"C {{{inst.module_name}.sym}} {inst_x} {inst_y} 0 0 {{{' '.join(inst_attrs)}}}")
+            placed_origins.append((float(inst_x), float(inst_y)))
             for p_idx, (pname, net) in enumerate(inst.pin_bindings.items()):
                 if pname in sub_offs:
-                    px, py = int(round(120.0 + sub_offs[pname][0])), int(round(inst_y + sub_offs[pname][1]))
+                    px, py = int(round(inst_x + sub_offs[pname][0])), int(round(inst_y + sub_offs[pname][1]))
                 else:
-                    px, py = 200, inst_y + p_idx * 40
+                    px, py = inst_x + 80, inst_y + p_idx * 40
                 if net in all_rails or net in port_names:
                     _emit_pin_sym(px, py, f"p_{inst.name}_{pname}", net)
                 all_pin_coords.setdefault((float(px), float(py)), set()).add(net)
@@ -295,7 +390,7 @@ class XschemBackend:
 
     def materialize(
         self, design: Design, out_dir: Path, *, geometry_plan: Mapping[str, ModuleGeometryPlan] | None = None,
-        pdk: str | None = None,
+        pdk: str | None = None, fold_arrays: bool | None = None,
     ) -> list[Path]:
         if not design.ok:
             raise ValueError("Cannot materialize Xschem files for invalid design.")
@@ -306,10 +401,14 @@ class XschemBackend:
         sp_path.write_text(self.emit_netlist(design), encoding="utf-8")
         written.append(sp_path)
 
+        any_folded = bool(fold_arrays) if fold_arrays is not None else any(
+            _has_folded_plan_anchors(m, geometry_plan.get(m.name) if geometry_plan else None)
+            for m in design.modules.values()
+        )
         sub_pin_offsets: dict[str, dict[str, tuple[float, float]]] = {}
         for mod in design.modules.values():
             if mod.name != design.root.name:
-                sym_text, offs = render_xschem_sym(mod)
+                sym_text, offs = render_xschem_sym(mod, fold_buses=any_folded)
                 sym_path = out_dir / f"{mod.name}.sym"
                 sym_path.write_text(sym_text, encoding="utf-8")
                 written.append(sym_path)
@@ -326,6 +425,8 @@ class XschemBackend:
                 pdk=eff_pdk,
                 code_blocks=root_code if mod.name == design.root.name else None,
                 collected_stubs=collected_stubs,
+                fold_arrays=fold_arrays,
+                sub_modules=design.modules,
             )
             sch_path.write_text(sch_text, encoding="utf-8")
             written.append(sch_path)
@@ -383,5 +484,5 @@ def verify_eda_roundtrip_svs(design: Design, backend_name: str, work_dir: Path) 
 
 __all__ = [
     "D4_ORIENTS", "XschemBackend", "_build_neighbor_target_anchors", "_extract_xschem_sch_design",
-    "_place_with_d4_anchors", "apply_d4", "solve_d4_zero_jog_origin", "verify_eda_roundtrip_svs", "verify_xschem_extraction",
+    "_place_with_d4_anchors", "apply_d4", "fold_module_for_xschem", "solve_d4_zero_jog_origin", "verify_eda_roundtrip_svs", "verify_xschem_extraction",
 ]
