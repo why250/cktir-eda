@@ -205,17 +205,20 @@ def compile_flow_mode(
             raise
         return None, None
 
+    cfg_params = inspect.signature(FlowConfig).parameters
     cfg_kwargs: dict[str, Any] = {"theme": "xschem"}
-    if col_pitch is not None:
+    if col_pitch is not None and "semantic_plan_col_pitch" in cfg_params:
         cfg_kwargs["semantic_plan_col_pitch"] = col_pitch
-    if row_pitch is not None:
+    if row_pitch is not None and "semantic_plan_row_pitch" in cfg_params:
         cfg_kwargs["semantic_plan_row_pitch"] = row_pitch
     compiler = FlowSchematicCompiler(FlowConfig(**cfg_kwargs))
 
-    compile_kwargs: dict[str, Any] = {
-        "semantic_plan": semantic_plan,
-        "strict_semantic_plan": strict_semantic_plan,
-    }
+    compile_params = inspect.signature(FlowSchematicCompiler.compile).parameters
+    compile_kwargs: dict[str, Any] = {}
+    if "semantic_plan" in compile_params:
+        compile_kwargs["semantic_plan"] = semantic_plan
+    if "strict_semantic_plan" in compile_params:
+        compile_kwargs["strict_semantic_plan"] = strict_semantic_plan
     supported = compiler_supports_cktir_semantics(FlowSchematicCompiler)
     if use_cktir_semantics and supported:
         compile_kwargs["use_cktir_semantics"] = True
