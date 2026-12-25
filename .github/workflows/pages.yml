@@ -10,8 +10,6 @@ on:
       - ".github/workflows/pages.yml"
   schedule:
     - cron: "0 6 * * *"
-  release:
-    types: [published]
   repository_dispatch:
     types: [cktir-flow-updated]
   workflow_dispatch:
