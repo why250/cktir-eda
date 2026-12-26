@@ -354,7 +354,9 @@ class XschemBackend:
                 return ("MY",)
             return ("R0", "R90", "R180", "R270") if getattr(d, "kind", "") in ("res", "cap", "ind", "diode") else ("R0", "MY")
 
-        upstream = reanchor_geometry_plan(geometry_plan, mod.devices, 20.0, _xschem_allowed, scale=1.0, min_sep_x=80.0, min_sep_y=100.0) if geometry_plan is not None else {}
+        _plan_step = float(getattr(geometry_plan, "grid_step", 20.0) or 20.0) if geometry_plan is not None else 20.0
+        _plan_scale = (20.0 / _plan_step) if 0.0 < _plan_step < 20.0 else 1.0
+        upstream = reanchor_geometry_plan(geometry_plan, mod.devices, 20.0, _xschem_allowed, scale=_plan_scale, min_sep_x=80.0, min_sep_y=100.0) if geometry_plan is not None else {}
         eff_pdk = pdk or infer_pdk(mod)
         for ref, dev in mod.devices.items():
             col, row = pos[ref]

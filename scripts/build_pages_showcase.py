@@ -198,6 +198,7 @@ def _render_preview_svg(
     render_mode: str,
     semantic_plan: dict[str, Any] | None = None,
     semantics_overlay: dict[str, Any] | None = None,
+    sketch_dir: Path | None = None,
 ) -> tuple[str | None, str, float | None, dict[str, Any], dict[str, Any] | None]:
     sem_mod, sem_audit = attach_semantics_overlay(design.root, semantics_overlay)
     empty_cmp: dict[str, Any] = {
@@ -213,12 +214,14 @@ def _render_preview_svg(
     try:
         auto_mod = strip_module_semantics(design.root)
         auto_rel = f"assets/previews/{task_id}_auto.svg"
+        has_sketch_lock = bool(sketch_dir is not None and (sketch_dir / f"{auto_mod.name}.geom.json").is_file())
         auto_compiled, auto_rec = compile_flow_mode(
             auto_mod,
             svg_path=out_dir / auto_rel,
             svg_rel=auto_rel,
             render_mode=render_mode,
             use_cktir_semantics=False,
+            sketch_dir=sketch_dir if has_sketch_lock else None,
         )
         if auto_compiled is None or auto_rec is None:
             return None, "none", None, empty_cmp, sem_audit
@@ -245,7 +248,7 @@ def _render_preview_svg(
             else:
                 sem_rec["auto_synthesized_score"] = sem_rec["flow_score"]
 
-        auto_candidate = (auto_compiled, "auto", auto_rec["flow_score"])
+        auto_candidate = (auto_compiled, "sketch_10z2" if has_sketch_lock else "auto", auto_rec["flow_score"])
         plan_candidate: tuple[Any, str, float | None] | None = None
         plan_rec: dict[str, Any] | None = None
         if semantic_plan is not None:
@@ -266,7 +269,7 @@ def _render_preview_svg(
                 plan_rec["schema"] = plan_mode
                 plan_candidate = (plan_compiled, plan_mode, plan_rec["flow_score"])
 
-        compiled, mode, score = _select_best_layout(plan_candidate, auto_candidate)
+        compiled, mode, score = auto_candidate if has_sketch_lock else _select_best_layout(plan_candidate, auto_candidate)
         svg_path = out_dir / "assets" / "previews" / f"{task_id}.svg"
         svg_path.parent.mkdir(parents=True, exist_ok=True)
         svg_path.write_text(compiled.svg, encoding="utf-8")
@@ -351,6 +354,7 @@ def _materialize_task(
     render_mode: str,
     *,
     overlays_dir: Path | None = None,
+    sketch_dir: Path | None = None,
 ) -> tuple[dict[str, Any], list[tuple[str, bytes]]]:
     proj_dir = work_dir / task_id / "xschem"
     proj_dir.mkdir(parents=True, exist_ok=True)
@@ -384,6 +388,7 @@ def _materialize_task(
         render_mode,
         semantic_plan=semantic_plan,
         semantics_overlay=semantics_overlay,
+        sketch_dir=sketch_dir,
     )
     record = {
         "task_id": task_id,
@@ -571,6 +576,11 @@ def build_showcase(
     _ensure_registered()
     flow_ver, flow_sha = _detect_cktir_flow_info(cktir_flow_repo)
     resolved_overlays_dir = resolve_overlays_dir(cktir_repo=cktir_repo, overlays_dir=overlays_dir)
+    serdes_sketch_dir = (
+        cktir_flow_repo / "benchmarks" / "sketch_serdes_sky130"
+        if cktir_flow_repo is not None and (cktir_flow_repo / "benchmarks" / "sketch_serdes_sky130").is_dir()
+        else None
+    )
 
     with tempfile.TemporaryDirectory(prefix="cktir_eda_pages_") as tmp:
         work_dir = Path(tmp)
@@ -586,6 +596,7 @@ def build_showcase(
                 out_dir,
                 render_mode,
                 overlays_dir=resolved_overlays_dir,
+                sketch_dir=serdes_sketch_dir,
             )
             serdes_records.append(rec)
             all_zip_entries.extend(entries)

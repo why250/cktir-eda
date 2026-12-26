@@ -194,6 +194,7 @@ def compile_flow_mode(
     use_cktir_semantics: bool = False,
     col_pitch: int | None = None,
     row_pitch: int | None = None,
+    sketch_dir: Path | str | None = None,
 ) -> tuple[Any | None, dict[str, Any] | None]:
     """Compile a single cktir-flow mode with graceful fallback for older cktir-flow wheels."""
     if render_mode == "none":
@@ -211,6 +212,8 @@ def compile_flow_mode(
         cfg_kwargs["semantic_plan_col_pitch"] = col_pitch
     if row_pitch is not None and "semantic_plan_row_pitch" in cfg_params:
         cfg_kwargs["semantic_plan_row_pitch"] = row_pitch
+    if sketch_dir is not None and "sketch_dir" in cfg_params:
+        cfg_kwargs["sketch_dir"] = sketch_dir
     compiler = FlowSchematicCompiler(FlowConfig(**cfg_kwargs))
 
     compile_params = inspect.signature(FlowSchematicCompiler.compile).parameters
