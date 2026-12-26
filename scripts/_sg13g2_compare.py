@@ -69,6 +69,7 @@ def _compile_sg13g2_flow(
     render_mode: str,
     *,
     overlays_dir: Path | None = None,
+    sketch_dir: Path | None = None,
 ) -> dict[str, Any]:
     overlay, overlay_path = load_semantics_overlay(task_id, overlays_dir=overlays_dir)
     sem_mod, sem_audit = attach_semantics_overlay(design.root, overlay)
@@ -91,12 +92,14 @@ def _compile_sg13g2_flow(
 
     auto_mod = strip_module_semantics(design.root)
     auto_rel = f"assets/sg13g2_flow/{task_id}.svg"
+    has_sketch_lock = bool(sketch_dir is not None and (sketch_dir / f"{auto_mod.name}.geom.json").is_file())
     _, auto_rec = compile_flow_mode(
         auto_mod,
         svg_path=out_dir / auto_rel,
         svg_rel=auto_rel,
         render_mode=render_mode,
         use_cktir_semantics=False,
+        sketch_dir=sketch_dir if has_sketch_lock else None,
     )
     if auto_rec is None:
         return {
@@ -122,6 +125,7 @@ def _compile_sg13g2_flow(
         svg_rel=sem_rel,
         render_mode=render_mode,
         use_cktir_semantics=True,
+        sketch_dir=sketch_dir if has_sketch_lock else None,
     )
     if sem_rec is not None:
         sem_rec["source"] = "overlay" if overlay is not None else "auto_synthesized"
@@ -184,6 +188,7 @@ def build_sg13g2_comparisons(
     out_dir: Path,
     render_mode: str,
     overlays_dir: Path | None = None,
+    sketch_dir: Path | None = None,
 ) -> list[dict[str, Any]]:
     """Build Auto Flow SVG + Semantics Flow SVG + Reference Xschem SVG pairs for SG13G2 PLL."""
     if sg13g2_repo is None or not sg13g2_repo.is_dir():
@@ -250,6 +255,7 @@ def build_sg13g2_comparisons(
             out_dir,
             render_mode,
             overlays_dir=resolved_overlays_dir,
+            sketch_dir=sketch_dir,
         )
         records.append(
             {

@@ -233,6 +233,7 @@ def _render_preview_svg(
             svg_rel=sem_rel,
             render_mode=render_mode,
             use_cktir_semantics=True,
+            sketch_dir=sketch_dir if has_sketch_lock else None,
         )
         if sem_rec is not None:
             sem_rec["source"] = "overlay" if semantics_overlay is not None else "auto_synthesized"
@@ -581,6 +582,11 @@ def build_showcase(
         if cktir_flow_repo is not None and (cktir_flow_repo / "benchmarks" / "sketch_serdes_sky130").is_dir()
         else None
     )
+    sg13g2_sketch_dir = (
+        cktir_flow_repo / "benchmarks" / "sketch_sg13g2"
+        if cktir_flow_repo is not None and (cktir_flow_repo / "benchmarks" / "sketch_sg13g2").is_dir()
+        else None
+    )
 
     with tempfile.TemporaryDirectory(prefix="cktir_eda_pages_") as tmp:
         work_dir = Path(tmp)
@@ -618,6 +624,7 @@ def build_showcase(
             out_dir=out_dir,
             render_mode=render_mode,
             overlays_dir=resolved_overlays_dir,
+            sketch_dir=sg13g2_sketch_dir,
         )
 
     sem_summary = build_semantics_comparison_summary(
