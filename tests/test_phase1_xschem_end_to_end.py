@@ -136,3 +136,25 @@ def test_verify_serdes_script_cli_and_loc_guardrail() -> None:
 
     bx_raw = len((repo_root / "src" / "cktir_eda" / "backend_xschem.py").read_text(encoding="utf-8").splitlines())
     assert bx_raw <= 560, f"backend_xschem.py exceeded Wave 2 cap: {bx_raw} > 560"
+
+
+def test_g5_headless_drilldown_integrity_and_svg_tcl(tmp_path: Path) -> None:
+    import importlib.util
+
+    repo_root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location("verify_serdes_native_xschem", repo_root / "scripts" / "verify_serdes_native_xschem.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    design = _hierarchical_design()
+    XschemBackend().materialize(design, tmp_path)
+    assert mod.check_xschem_drilldown_integrity(tmp_path, "two_stage_top") == []
+
+    # Removing target <sub.sch> must be caught immediately by static G5 check
+    (tmp_path / "amp_stage.sch").unlink()
+    errs = mod.check_xschem_drilldown_integrity(tmp_path, "two_stage_top")
+    assert any("amp_stage.sch" in e for e in errs)
+
+    tcl = mod.build_g5_svg_tcl("two_stage_top.g5.svg")
+    assert "xschem zoom_full center" in tcl and "xschem print svg {two_stage_top.g5.svg}" in tcl

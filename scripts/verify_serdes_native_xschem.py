@@ -128,6 +128,81 @@ def _run_ngspice_op_check(
     return res.returncode == 0
 
 
+def check_xschem_drilldown_integrity(proj_dir: Path, top_name: str) -> list[str]:
+    """Static G5 check: every referenced local <sub.sym> exists and has a matching <sub.sch> for e-key drill-down."""
+    import re
+
+    comp_re = re.compile(r"^C\s+\{([^}]+)\}")
+    errors: list[str] = []
+    visited: set[str] = set()
+    queue = [top_name]
+    while queue:
+        mod = queue.pop(0)
+        if mod in visited:
+            continue
+        visited.add(mod)
+        sch_path = proj_dir / f"{mod}.sch"
+        if not sch_path.exists():
+            errors.append(f"Missing schematic for e-key drill-down: {sch_path.name}")
+            continue
+        for line in sch_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+            m = comp_re.match(line.strip())
+            if not m:
+                continue
+            sym = m.group(1).strip()
+            if sym.startswith(("devices/", "sky130_fd_pr/", "gf180mcu_fd_pr/", "sg13g2_pr/", "cktir_")):
+                continue
+            sym_path = proj_dir / sym
+            if not sym_path.exists():
+                errors.append(f"Unbound local symbol in {sch_path.name}: {sym}")
+                continue
+            sub_mod = sym_path.stem
+            if not (proj_dir / f"{sub_mod}.sch").exists():
+                errors.append(f"Symbol {sym} in {sch_path.name} missing target schematic {sub_mod}.sch")
+            else:
+                queue.append(sub_mod)
+    return errors
+
+
+def build_g5_svg_tcl(svg_name: str, *, width: int = 1600, height: int = 1000) -> str:
+    """Build headless Xschem Tcl command to zoom_full and print a static SVG preview (no GUI GIF recording)."""
+    return f"xschem zoom_full center; xschem print svg {{{svg_name}}} {width} {height}; exit"
+
+
+def _run_g5_headless_svg(
+    proj_dir: Path,
+    top_name: str,
+    *,
+    runtime: str,
+    image: str,
+    ssh_target: str | None,
+    pdk_root: str,
+) -> tuple[bool, list[str]]:
+    svg_out = proj_dir / f"{top_name}.g5.svg"
+    tcl = build_g5_svg_tcl(svg_out.name)
+    inner = f"xschem --rcfile xschemrc -q -x --tcl {shlex.quote(tcl)} {shlex.quote(top_name + '.sch')}"
+    if runtime == "native":
+        env = os.environ.copy()
+        env.setdefault("PDK_ROOT", pdk_root)
+        res = subprocess.run(["bash", "-lc", inner], cwd=proj_dir, env=env, capture_output=True, text=True, check=False)
+    else:
+        cmd = build_container_cmd(proj_dir, inner, runtime=runtime, image=image, ssh_target=ssh_target, pdk_root=pdk_root)
+        res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    issues: list[str] = []
+    combined = (res.stdout or "") + "\n" + (res.stderr or "")
+    if res.returncode != 0:
+        issues.append(f"xschem svg rc={res.returncode}")
+    if "symbol not found" in combined.lower():
+        issues.append("xschem reported unbound symbol(s)")
+    if not svg_out.exists() or svg_out.stat().st_size <= 4096:
+        issues.append(f"blank or missing SVG: {svg_out.name}")
+    else:
+        svg_text = svg_out.read_text(encoding="utf-8", errors="ignore")
+        if svg_text.count("<path") + svg_text.count("<line") < 20:
+            issues.append(f"sparse SVG geometry (<20 primitives): {svg_out.name}")
+    return (len(issues) == 0), issues
+
+
 def _detect_runtime(preferred: str | None) -> str:
     if preferred:
         return preferred
@@ -150,6 +225,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--ssh-target", default=os.environ.get("CKTIR_OPEN_EDA_SSH"), help="Optional SSH host (defaults to $CKTIR_OPEN_EDA_SSH).")
     ap.add_argument("--pdk-root", default=os.environ.get("PDK_ROOT", "/foss/pdks"), help="PDK_ROOT path inside runtime.")
     ap.add_argument("--out-dir", type=Path, default=None, help="Optional persistent output directory.")
+    ap.add_argument("--skip-g5-svg", action="store_true", help="Skip headless G5 static SVG & unbound-symbol check.")
     ap.add_argument("--list-blocks", action="store_true", help="Print default SerDes block targets and exit.")
     return ap.parse_args(argv)
 
@@ -192,10 +268,27 @@ def main(argv: list[str] | None = None) -> int:
         sim_ok: bool | None = None
         if block_name.lower() in sim_set:
             sim_ok = _run_ngspice_op_check(ext_net, runtime=runtime, image=args.image, ssh_target=args.ssh_target, pdk_root=args.pdk_root)
-        ok = svs.equivalent and (sim_ok is not False)
+        drill_errs = check_xschem_drilldown_integrity(proj_dir, design.root.name)
+        g5_svg_ok: bool | None = None
+        g5_issues: list[str] = list(drill_errs)
+        if not args.skip_g5_svg:
+            g5_svg_ok, svg_errs = _run_g5_headless_svg(
+                proj_dir, design.root.name, runtime=runtime, image=args.image, ssh_target=args.ssh_target, pdk_root=args.pdk_root,
+            )
+            g5_issues.extend(svg_errs)
+        ok = svs.equivalent and (sim_ok is not False) and (not g5_issues)
         if not ok:
             failures += 1
-        report.append({"block": block_name, "svs_equivalent": svs.equivalent, "ngspice_ok": sim_ok, "ok": ok})
+        report.append({
+            "block": block_name,
+            "svs_equivalent": svs.equivalent,
+            "ngspice_ok": sim_ok,
+            "g5_drilldown_ok": len(drill_errs) == 0,
+            "g5_svg_ok": g5_svg_ok,
+            "g5_issues": g5_issues,
+            "manual_gui_cmd": f"xschem --rcfile {proj_dir / 'xschemrc'} {proj_dir / (design.root.name + '.sch')}",
+            "ok": ok,
+        })
 
     summary = {"runtime": runtime, "total": len(report), "passed": len(report) - failures, "results": report}
     print(json.dumps(summary, indent=2))

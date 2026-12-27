@@ -10,7 +10,7 @@
 
 ## 1. Active Near-Term Stage (`Phase 1` — Netlist-Only Complex IP -> Readable Schematic -> Truly Openable & CLI-Extractable Xschem Project)
 
-**Plan Gate (Wave 0–2):** [`docs/plans/phase1-xschem-usability-and-icproj-bridge-plan.md`](plans/phase1-xschem-usability-and-icproj-bridge-plan.md) — `Wave 0` (`#42`) and `Wave 1A/1B/1C` (`#43`–`#45`) merged; `Wave 2` joins `G1`–`G3`, `G6`, and `scripts/verify_serdes_native_xschem.py` (live `iic-osic-tools` `12/12` + `G5` GUI GIF ready for host sign-off).
+**Plan Gate (Wave 0–2):** [`docs/plans/phase1-xschem-usability-and-icproj-bridge-plan.md`](plans/phase1-xschem-usability-and-icproj-bridge-plan.md) — `Wave 0` (`#42`) and `Wave 1A/1B/1C` (`#43`–`#45`) merged; `Wave 2` (`#46`) joins `G1`–`G3`, `G6`, and `scripts/verify_serdes_native_xschem.py` (headless `G4`+`G5` script ready; user manual GUI spot-check replaces Agent GIF recording).
 
 **Objective:** Turn netlist-only multi-module IP (benchmark target: `why250/serdes_sky130`) into readable schematics and genuinely openable, `e`-key drillable, `xschem -n -s -q` CLI-extractable SKY130 Xschem projects.
 
@@ -36,7 +36,7 @@ Both automated batch layout and optional interactive polish converge onto the si
 | **G2** *(Code Done)* | `src/cktir_eda/backend_xschem.py:XschemBackend.render_xschem_sch`, `src/cktir_eda/_eda_routing.py:route_nets_orthogonal` | Upstream `geometry_plan.wires` are currently discarded; local re-routing ignores symbol bounding boxes and drops to stubs when `max_tracks=60` saturates | Translate/scale `geometry_plan.wires` (`10Z^2 -> 20` Xschem grid), avoid symbol ink-bounds, and apply Tier-3 `> ~4`-pitch stub truncation |
 | **G3** *(Code Done)* | `src/cktir_eda/backend_xschem.py:XschemBackend.render_xschem_sch` (`_emit_pin_sym`) | `_emit_pin_sym` stamps `ipin`/`opin`/`lab_pin` directly at `(px, py)` with hardcoded `0 0` (`R0`), overlapping device/subcircuit bodies | Place top-level `ipin`/`opin`/`iopin` on clean left/right schematic boundary rails and emit outward-oriented `lab_pin.sym` short leader stubs with zero symbol overlap |
 | **G4** *(Code + CLI Script Ready; Host Sign-Off Pending)* | `src/cktir_eda/xschem_pdk.py`, `src/cktir_eda/xschem_extract.py` | `verify_eda_roundtrip_svs` checks the emitted companion `.spice` file (`verification_method="companion_netlist"`) rather than real `xschem` binary extraction | Add a real `xschem -n -s -q` CLI netlist extraction gate against `$PDK_ROOT` (`sky130A/libs.tech/xschem`), passing `1-WL SVS` and `ngspice` DC/AC parity on representative `why250/serdes_sky130` blocks (`ctle_5g`, `slicer_5g`, `lc_vco_5g`) |
-| **G5** *(Pending Host GUI Recording)* | Live GUI Sign-Off | `cktir/README.md` still has an unfilled 15s Xschem GUI drill-down demo slot | Open generated SKY130 SerDes projects in real Xschem GUI, press `e` across hierarchy levels with zero missing-symbol red boxes, and record the 15s drill-down GIF |
+| **G5** *(Headless Script Ready + Manual User Spot-Check)* | Headless Drill-Down Check + Manual GUI Spot-Check | Verify zero missing-symbol red boxes and working `e`-key hierarchy targets without token-heavy Agent GUI recording | Automated headless `xschem` unbound-symbol/hierarchy + static SVG check (`scripts/verify_serdes_native_xschem.py`) plus quick manual user `e`/`Ctrl-e` spot-check in local Xschem GUI (any 15s README GIF is an optional human-recorded showcase asset, not a gate) |
 
 ### Track 1B — Clean-Room `analog-canvas` `.icproj.json -> ModuleGeometryPlan v2` Coordinate Reader
 
