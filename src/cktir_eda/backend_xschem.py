@@ -11,9 +11,11 @@ from cktir.model import Design, Device, Instance, Module
 from cktir.motifs import classify_rails, detect_motifs
 from cktir.svs import check_svs
 
-from ._eda_routing import ModuleGeometryPlan, reanchor_geometry_plan, route_nets_orthogonal
+from ._eda_routing import ModuleGeometryPlan, reanchor_geometry_plan
 from ._frontend_io import get_device_extension
+from .icproj_geometry import load_icproj_geometry_plans
 from .xschem_extract import _extract_xschem_sch_design, _norm_design_for_xschem_svs, verify_xschem_extraction
+from .xschem_layout import XschemObstacleBox, _plan_outward_stub, plan_xschem_ports_and_wires
 from .xschem_pdk import fmt_xschem_attr, infer_pdk, resolve_xschem_device_symbol
 from .xschem_project import render_code_blocks, write_xschemrc
 from .xschem_sym import fold_module_port_buses, render_xschem_sym
@@ -291,8 +293,7 @@ class XschemBackend:
         motifs = detect_motifs(mod)
         power, ground = classify_rails(mod)
         all_rails = power | ground
-        port_dirs = {pname: p.direction for pname, p in mod.ports.items()}
-        port_names = set(port_dirs)
+        port_names = set(mod.ports)
         mirror_right_refs = {m.devices[1] for m in motifs if m.kind == "diff_pair" and len(m.devices) == 2}
         mirror_left_refs = {m.devices[0] for m in motifs if m.kind == "current_mirror" and len(m.devices) >= 2}
 
@@ -300,33 +301,25 @@ class XschemBackend:
         k_line = f'K {{cktir_params="{k_props}"}}' if k_props else "K {}"
         lines = ["v {xschem version=3.4.5 file_version=1.2}", "G {}", k_line, "V {}", "S {}", "E {}"]
         net_pins_f: dict[str, list[tuple[float, float]]] = {}
+        pin_coords_by_net: dict[str, list[tuple[str, int, int, str]]] = {}
         all_pin_coords: dict[tuple[float, float], set[str]] = {}
         placed_origins: list[tuple[float, float]] = []
+        placed_boxes: list[XschemObstacleBox] = []
         placed_pins: dict[str, tuple[float, float]] = {}
-        placed_port_pts: set[tuple[int, int]] = set()
-        emitted_ports: set[str] = set()
         x_dev_offset = 240 if mod.instances else 0
 
-        def _emit_pin_sym(px: int, py: int, name: str, net: str) -> None:
-            if (px, py) in placed_port_pts:
-                return
-            placed_port_pts.add((px, py))
-            if net in port_names and net not in emitted_ports:
-                emitted_ports.add(net)
-                psym = _PORT_SYMS.get(port_dirs.get(net, ""), "devices/iopin.sym")
-            else:
-                psym = "devices/lab_pin.sym"
-            lines.append(f"C {{{psym}}} {px} {py} 0 0 {{name={name} lab={net}}}")
-
+        _plan_step = float(getattr(geometry_plan, "grid_step", 20.0) or 20.0) if geometry_plan is not None else 20.0
+        _plan_scale = (20.0 / _plan_step) if 0.0 < _plan_step < 20.0 else 1.0
         gp_placements = getattr(geometry_plan, "placements", None) or {}
         inst_cursor_y = 120
         for inst in mod.instances.values():
             sub_offs = (sub_pin_offsets or {}).get(inst.module_name, {})
             half_h = int(max((abs(dy) for _, dy in sub_offs.values()), default=60))
-            gp_inst = gp_placements.get(inst.name) or gp_placements.get(f"inst:{inst.name}") if use_folded else None
+            half_w = float(max((abs(dx) for dx, _ in sub_offs.values()), default=60.0))
+            gp_inst = gp_placements.get(inst.name) or gp_placements.get(f"inst:{inst.name}")
             if gp_inst is not None:
-                inst_x = int(round(_snap_grid(float(gp_inst.x), 20.0)))
-                inst_y = int(round(_snap_grid(float(gp_inst.y), 20.0)))
+                inst_x = int(round(_snap_grid(float(gp_inst.x) * _plan_scale, 20.0)))
+                inst_y = int(round(_snap_grid(float(gp_inst.y) * _plan_scale, 20.0)))
                 while any(abs(inst_x - px) < 160.0 and abs(inst_y - py) < 120.0 for px, py in placed_origins):
                     inst_y += max(half_h * 2 + 60, 160)
             else:
@@ -337,14 +330,15 @@ class XschemBackend:
                 inst_attrs.append(fmt_xschem_attr(pk, pv))
             lines.append(f"C {{{inst.module_name}.sym}} {inst_x} {inst_y} 0 0 {{{' '.join(inst_attrs)}}}")
             placed_origins.append((float(inst_x), float(inst_y)))
+            bw, bh = max(20.0, half_w - 20.0), max(20.0, float(half_h) - 20.0)
+            placed_boxes.append(XschemObstacleBox(inst_x - bw, inst_y - bh, inst_x + bw, inst_y + bh, inst.name))
             for p_idx, (pname, net) in enumerate(inst.pin_bindings.items()):
                 if pname in sub_offs:
                     px, py = int(round(inst_x + sub_offs[pname][0])), int(round(inst_y + sub_offs[pname][1]))
                 else:
                     px, py = inst_x + 80, inst_y + p_idx * 40
-                if net in all_rails or net in port_names:
-                    _emit_pin_sym(px, py, f"p_{inst.name}_{pname}", net)
                 all_pin_coords.setdefault((float(px), float(py)), set()).add(net)
+                pin_coords_by_net.setdefault(net, []).append((inst.name, px, py, pname))
                 if net not in all_rails:
                     net_pins_f.setdefault(net, []).append((float(px), float(py)))
             inst_cursor_y = inst_y + max(half_h, len(inst.pin_bindings) * 20) + 120
@@ -354,8 +348,6 @@ class XschemBackend:
                 return ("MY",)
             return ("R0", "R90", "R180", "R270") if getattr(d, "kind", "") in ("res", "cap", "ind", "diode") else ("R0", "MY")
 
-        _plan_step = float(getattr(geometry_plan, "grid_step", 20.0) or 20.0) if geometry_plan is not None else 20.0
-        _plan_scale = (20.0 / _plan_step) if 0.0 < _plan_step < 20.0 else 1.0
         upstream = reanchor_geometry_plan(geometry_plan, mod.devices, 20.0, _xschem_allowed, scale=_plan_scale, min_sep_x=80.0, min_sep_y=100.0) if geometry_plan is not None else {}
         eff_pdk = pdk or infer_pdk(mod)
         for ref, dev in mod.devices.items():
@@ -384,6 +376,10 @@ class XschemBackend:
                         ox, oy = _snap_grid(target_x, 20.0), _snap_grid(target_y, 20.0)
                         break
             placed_origins.append((ox, oy))
+            t_offs = [apply_d4(dx, dy, orient) for dx, dy in offsets.values()] if offsets else []
+            rx = max(10.0, max((abs(tx) for tx, _ in t_offs), default=20.0) - 5.0)
+            ry = max(10.0, max((abs(ty) for _, ty in t_offs), default=20.0) - 10.0)
+            placed_boxes.append(XschemObstacleBox(ox - rx, oy - ry, ox + rx, oy + ry, ref))
             rot, mir = _XSCHEM_D4_ROT_MIR.get(orient, (0, 0))
             lines.append(f"C {{{sym}}} {int(round(ox))} {int(round(oy))} {rot} {mir} {{{' '.join(attrs)}}}")
 
@@ -393,21 +389,44 @@ class XschemBackend:
                 dx, dy = apply_d4(offsets[pin_name][0], offsets[pin_name][1], orient)
                 px, py = int(round(ox + dx)), int(round(oy + dy))
                 all_pin_coords.setdefault((float(px), float(py)), set()).add(net)
-                if net in all_rails or net in port_names:
-                    _emit_pin_sym(px, py, f"l_{ref}_{pin_name}", net)
+                pin_coords_by_net.setdefault(net, []).append((ref, px, py, pin_name))
                 if net not in all_rails:
                     net_pins_f.setdefault(net, []).append((float(px), float(py)))
 
-        plan = route_nets_orthogonal(
-            net_pins_f, grid_step=20.0, all_pin_coords=all_pin_coords, avoid_collisions=True, max_tracks=60,
+        routed_wires, pin_placements = plan_xschem_ports_and_wires(
+            mod, placed_boxes=placed_boxes, pin_coords=pin_coords_by_net, geometry_plan=geometry_plan,
         )
-        for w in plan.wires:
-            lines.append(f"N {int(round(w.x1))} {int(round(w.y1))} {int(round(w.x2))} {int(round(w.y2))} {{lab={w.net}}}")
-        for idx_s, (sx, sy, net) in enumerate(plan.stub_pins):
-            if net not in port_names:
-                _emit_pin_sym(int(round(sx)), int(round(sy)), f"l_route_{net}_{idx_s}", net)
-        for idx_u, pname in enumerate(sorted(port_names - emitted_ports)):
-            _emit_pin_sym(-160, 120 + idx_u * 40, f"p_unconn_{pname}", pname)
+        wire_nets = {w[4] for w in routed_wires}
+        stub_nets_emitted = {p.lab for p in pin_placements if p.sym_path == "devices/lab_pin.sym"}
+        box_by_owner = {b.owner: b for b in placed_boxes}
+        tap_idx = len(pin_placements)
+        for pnet in sorted(port_names & wire_nets - stub_nets_emitted):
+            if pin_coords_by_net.get(pnet):
+                owner, px, py, _ = pin_coords_by_net[pnet][0]
+                tap_idx += 1
+                pin_placements.append(_plan_outward_stub(owner, px, py, pnet, tap_idx, boxes=placed_boxes, box_by_owner=box_by_owner, step=20))
+        for x1, y1, x2, y2, net in routed_wires:
+            lines.append(f"N {x1} {y1} {x2} {y2} {{lab={net}}}")
+        occ_pts: dict[tuple[int, int], set[str]] = {(int(k[0]), int(k[1])): set(v) for k, v in all_pin_coords.items()}
+        for x1, y1, x2, y2, net in routed_wires:
+            occ_pts.setdefault((x1, y1), set()).add(net)
+            occ_pts.setdefault((x2, y2), set()).add(net)
+        for pp in pin_placements:
+            px_out, py_out, rot_out, mir_out, lw = pp.x, pp.y, pp.rot, pp.mir, pp.leader_wire
+            if lw is not None and any(n != pp.lab for n in occ_pts.get((px_out, py_out), ())):
+                sx, sy = lw[0], lw[1]
+                for ddx, ddy in ((-20, 0), (20, 0), (0, -20), (0, 20), (-40, 0), (40, 0)):
+                    cx, cy = sx + ddx, sy + ddy
+                    if not any(n != pp.lab for n in occ_pts.get((cx, cy), ())) and not any(
+                        min(b.x_min, b.x_max) <= cx <= max(b.x_min, b.x_max) and min(b.y_min, b.y_max) <= cy <= max(b.y_min, b.y_max)
+                        for b in placed_boxes
+                    ):
+                        px_out, py_out, mir_out, lw = cx, cy, (1 if ddx > 0 else 0), (sx, sy, cx, cy)
+                        break
+            occ_pts.setdefault((px_out, py_out), set()).add(pp.lab)
+            if lw is not None:
+                lines.append(f"N {lw[0]} {lw[1]} {lw[2]} {lw[3]} {{lab={pp.lab}}}")
+            lines.append(f"C {{{pp.sym_path}}} {px_out} {py_out} {rot_out} {mir_out} {{name={pp.name} lab={pp.lab}}}")
         if mod.params and code_blocks is None:
             p_str = " ".join(f"{pk}={pv}" for pk, pv in sorted(mod.params.items()))
             lines.append(f'C {{devices/code.sym}} -240 -220 0 0 {{name=CKTIR_MOD_PARAMS value=".param {p_str}"}}')
@@ -417,10 +436,12 @@ class XschemBackend:
 
     def materialize(
         self, design: Design, out_dir: Path, *, geometry_plan: Mapping[str, ModuleGeometryPlan] | None = None,
-        pdk: str | None = None, fold_arrays: bool | None = None,
+        geometry_source: Path | None = None, pdk: str | None = None, fold_arrays: bool | None = None,
     ) -> list[Path]:
         if not design.ok:
             raise ValueError("Cannot materialize Xschem files for invalid design.")
+        if geometry_source is not None and geometry_plan is None:
+            geometry_plan = load_icproj_geometry_plans(geometry_source, design=design)
         out_dir.mkdir(parents=True, exist_ok=True)
         eff_pdk = pdk or infer_pdk(design)
         written: list[Path] = []

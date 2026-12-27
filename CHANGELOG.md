@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased] - 2026-12-27
+
+### Added & Changed (Phase 1 Waves 1–2: Xschem Usability `G1`–`G4` & Clean-Room `.icproj.json` Reader `G6`)
+- **Unconditional Hierarchical Placement & Layout Join (`G1`–`G3`, `src/cktir_eda/backend_xschem.py`, `src/cktir_eda/xschem_layout.py`)**:
+  - Removed the `if use_folded` gate on `geometry_plan.placements` for non-folded hierarchical subcircuit instances (`G1`) and scaled `10Z^2 -> 20` Xschem grid coordinates cleanly.
+  - Added `xschem_layout.plan_xschem_ports_and_wires` for `10Z^2 -> 20` wire translation, strict symbol ink-bounds obstacle avoidance, Tier-3 / `>320`-unit outward `lab_pin.sym` stub truncation, and aligned left/right `ipin`/`opin`/`iopin` boundary rails with cross-net stub collision protection.
+- **Native SKY130 Xschem CLI Compatibility (`G4`, `src/cktir_eda/xschem_pdk.py`, `src/cktir_eda/xschem_project.py`, `src/cktir_eda/xschem_extract.py`, `scripts/verify_serdes_native_xschem.py`)**:
+  - Added `format_sky130_micron_value`, `sky130_micron_to_si`, and `normalize_xschem_spiceprefix_ref` (`XM1 -> name=M1`, dimensionless micron `W`/`L` for `sky130_fd_pr/*` while preserving `{PARAM}` and `1-WL SVS` readback parity).
+  - Updated `write_xschemrc` to reset/prioritize project-local and target `$env(PDK_ROOT)` paths over preloaded container libraries, updated `render_code_blocks` to `$::env(PDK_ROOT)`, and added parameterized `scripts/verify_serdes_native_xschem.py` for live `iic-osic-tools` `12/12` `serdes_sky130` extraction + `3/3` `ngspice-47` verification.
+- **Clean-Room `.icproj.json` & `eda-source-v3` Coordinate Reader (`G6`, `src/cktir_eda/icproj_geometry.py`)**:
+  - Added stdlib-only `load_icproj_geometry_plans` (exported from `cktir_eda` and integrated via `XschemBackend.materialize(..., geometry_source=...)`) producing `ModuleGeometryPlan v2` (`grid_step=10.0`, canonical `D4` orientations, finite orthogonal wire segments).
+
 ## [0.4.0] - 2026-12-15
 - **Full `K`/`S`/`B` Primitive & Modeled Passive Roundtrip in KiCad & LTspice (`src/cktir_eda/backends_eda.py`, `src/cktir_eda/frontend_kicad.py`, `src/cktir_eda/frontend_ltspice.py`)**:
   - Added lossless `mutual` (`K`, emitted as KiCad `(text ...)` / `.net` `Simulation_SPICE:K` and LTspice `TEXT ... !K...`), `vswitch` (`S`, `Simulation_SPICE:VSWITCH` / LTspice `sw`), and `bsrc` (`B`, `Simulation_SPICE:BV` / LTspice `bv`) support across KiCad and LTspice backends and frontends.

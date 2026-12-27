@@ -87,6 +87,8 @@ All 16 `(source EDA -> CktIR -> target EDA -> re-import)` pairs pass `L1` (`1-WL
 - `cktir_eda.interop_vlsir` — `VLSIR` protobuf/dict bidirectional conversion (`design_to_vlsir_package`, `export_vlsir_proto`, `import_vlsir_proto`; requires `cktir-eda[vlsir]`)
 - `cktir_eda.layout_constraints` — physical layout & LVS constraint export (`export_align_constraints`, `export_klayout_constraints`, `export_netgen_lvs_bundle`)
 - `cktir_eda.backend_eda_source_v3` — canonical `eda_source_v3` geometry snapshot emitter (`export_eda_source_v3`)
+- `cktir_eda.xschem_layout` — clean-room Xschem wire scaling (`10Z^2 -> 20`), symbol ink-bounds obstacle avoidance, Tier-3 / `>320`-unit stub truncation, and left/right boundary port rails (`plan_xschem_ports_and_wires`)
+- `cktir_eda.icproj_geometry` — clean-room Apache-2.0 `.icproj.json` & `analog-canvas-eda-source-v3` -> `ModuleGeometryPlan v2` coordinate reader (`load_icproj_geometry_plans`; also accepted via `XschemBackend.materialize(..., geometry_source=...)`)
 
 ## Roadmap
 
