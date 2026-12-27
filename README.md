@@ -14,6 +14,13 @@ Ring-3 external EDA and interchange plugin suite for [CktIR](https://github.com/
 | **[`why250/cktir-flow`](https://github.com/why250/cktir-flow)** | $\mathcal{T} \to \mathcal{G}_{\text{gauge}}$ · Schematic Compiler | Pure-Python $\Lambda = 10\mathbb{Z}^2$ single-kernel schematic compiler (`auto_sketch`, `*.sketch.json` / `*.geom.json`), stateful MCP & `--llm` synthesis, Union-Find SVS referee, `ModuleGeometryPlan v2` handoff, and offline Web Viewer | `pip install "cktir[schematic]"` |
 | **[`why250/cktir-eda`](https://github.com/why250/cktir-eda)** *(this repo)* | Ring-3 · Native EDA & Interchange Bridges | Bidirectional `Xschem`, `KiCad`, and `LTspice` frontends/backends, `VLSIR` & physical `layout_constraints`, plus `flow-rnl` / `flow-canvas` / `eda_source_v3` geometry exporters | `pip install "cktir[eda]"` |
 
+## Strategic Positioning & Primary Investment
+
+Per the [CktIR Ecosystem Strategic Positioning Charter](https://github.com/why250/cktir/blob/main/docs/architecture.md#strategic-positioning-differentiation-and-anti-wheel-reinvention), `cktir-eda` is a **primary investment pillar (~45% ecosystem effort)** alongside `why250/cktir`:
+
+- **Double down on:** real-world reverse de-gauging (`xschem` / SPICE -> coordinate-free `cktir-degauge-hints-v1` + `Module.semantics.blocks`), automated cross-PDK migration (`SKY130` <-> `IHP SG13G2` <-> `GF180`), and lightweight external bridges to downstream tools (including exporting to `analog-canvas` via published interfaces/MIT plugins rather than forking AGPL-3.0 upstream).
+- **Explicit non-goals:** do not rebuild an interactive GUI schematic editor (delegate to `xschem` and `analog-canvas`) or a physical layout engine (export constraints to ALIGN / KLayout / Netgen).
+
 ## Installation
 
 ```bash
