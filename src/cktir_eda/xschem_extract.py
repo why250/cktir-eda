@@ -10,7 +10,7 @@ from pathlib import Path
 from cktir.model import Design, Device, Instance, Module, Port
 from cktir.svs import SvsResult, check_svs
 
-from .xschem_pdk import _EXTRA_SPICE_PARAMS, _GENERIC_SYM_MAP, infer_kind_and_pins_from_sym
+from .xschem_pdk import _EXTRA_SPICE_PARAMS, _GENERIC_SYM_MAP, infer_kind_and_pins_from_sym, sky130_micron_to_si
 from .xschem_sym import parse_xschem_sym_pins
 
 
@@ -33,6 +33,10 @@ def _norm_design_for_xschem_svs(design: Design, *, native_lvs: bool = False) -> 
                     val = f"{k}={v.strip(chr(34))}"
                     continue
                 np[kl] = v
+            if np.get("md", "").lower().startswith("sky130_fd_pr__"):
+                for gk in ("w", "l"):
+                    if gk in np:
+                        np[gk] = sky130_micron_to_si(np[gk])
             if dev.kind == "res" and np.get("md", "").startswith("sky130_fd_pr__res_high_po_"):
                 np.pop("w", None)
             if native_lvs and dev.kind in ("nmos", "pmos"):
@@ -320,10 +324,10 @@ def _extract_xschem_module(
                 if sym.startswith("sky130_fd_pr/") and not md_v.startswith("sky130_fd_pr__"):
                     md_v = f"sky130_fd_pr__{md_v}"
                 params["md"] = md_v
-            if "w" in attrs or "W" in attrs:
-                params["w"] = attrs.get("w", attrs.get("W", ""))
-            if "l" in attrs or "L" in attrs:
-                params["l"] = attrs.get("l", attrs.get("L", ""))
+            for gk, g_hi in (("w", "W"), ("l", "L")):
+                if gk in attrs or g_hi in attrs:
+                    gv = attrs.get(gk, attrs.get(g_hi, ""))
+                    params[gk] = sky130_micron_to_si(gv) if sym.startswith("sky130_fd_pr/") else gv
             if "nf" in attrs and attrs["nf"] != "1":
                 params["nf"] = attrs["nf"]
             m_val = attrs.get("m", attrs.get("mult", "1"))
@@ -358,7 +362,8 @@ def _extract_xschem_module(
                     val = module_params[raw_v[1:-1]] if (module_params and raw_v.startswith("{") and raw_v.endswith("}") and raw_v[1:-1] in module_params) else raw_v
             for k_lo, k_hi in (("w", "W"), ("l", "L"), ("mf", "MF"), ("vm", "VM")):
                 if k_lo in attrs or k_hi in attrs:
-                    params[k_lo] = attrs.get(k_lo, attrs.get(k_hi, ""))
+                    pv = attrs.get(k_lo, attrs.get(k_hi, ""))
+                    params[k_lo] = sky130_micron_to_si(pv) if (sym.startswith("sky130_fd_pr/") and k_lo in ("w", "l")) else pv
             m_val = attrs.get("m", attrs.get("mult", "1"))
             if m_val != "1":
                 params["m"] = m_val
