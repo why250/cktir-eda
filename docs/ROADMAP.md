@@ -10,6 +10,8 @@
 
 ## 1. Active Near-Term Stage (`Phase 1` — Netlist-Only Complex IP -> Readable Schematic -> Truly Openable & CLI-Extractable Xschem Project)
 
+**Plan Gate (Wave 0):** [`docs/plans/phase1-xschem-usability-and-icproj-bridge-plan.md`](plans/phase1-xschem-usability-and-icproj-bridge-plan.md) (`Wave 0` -> parallel `Wave 1A`/`1B`/`1C` -> `Wave 2` join; live verification via `docker.io/hpretl/iic-osic-tools:latest`).
+
 **Objective:** Turn netlist-only multi-module IP (benchmark target: `why250/serdes_sky130`) into readable schematics and genuinely openable, `e`-key drillable, `xschem -n -s -q` CLI-extractable SKY130 Xschem projects.
 
 ### Dual-Channel `ModuleGeometryPlan v2` Architecture
