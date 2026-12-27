@@ -7,7 +7,7 @@ on:
     branches: [main]
     types: [opened, synchronize, reopened, labeled]
   schedule:
-    - cron: "0 4 * * 1"
+    - cron: "0 23 * * *"  # Daily 07:00 GMT+8 cross-repo T1 gate (before 08:30 GMT+8 morning check)
   workflow_dispatch:
 
 concurrency:
@@ -38,7 +38,7 @@ jobs:
             exit 0
           fi
           changed="$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")"
-          if echo "$changed" | grep -qvE '(^docs/|\.md$|^LICENSE$|^\.gitignore$)'; then
+          if echo "$changed" | grep -qvE '(^docs/|^LICENSE$|^\.gitignore$)' || echo "$changed" | grep -qE '^README\.md$'; then
             echo "code_changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "code_changed=false" >> "$GITHUB_OUTPUT"
