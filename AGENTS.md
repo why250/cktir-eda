@@ -20,6 +20,8 @@ Follow the canonical ecosystem workflow in [why250/cktir/docs/development-workfl
 
 * **License**: Apache-2.0 clean repository. Do not vendor proprietary EDA files or PDK models.
 
+* **Strategic focus**: Follow [why250/cktir/docs/architecture.md#strategic-positioning-differentiation-and-anti-wheel-reinvention](https://github.com/why250/cktir/blob/main/docs/architecture.md#strategic-positioning-differentiation-and-anti-wheel-reinvention). Prioritize real-world de-gauging coverage, cross-PDK migration pass rates, and clean external tool bridges without rebuilding GUI editors or forking AGPL-3.0 upstreams.
+
 * **Code evidence**: Ground every gap, plan item, and review claim in exact `file:symbol` references.
 
 ## Contract-bearing non-code files
