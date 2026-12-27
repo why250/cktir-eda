@@ -157,3 +157,32 @@ def test_sky130_micron_roundtrip_svs_both_direct_and_verify(tmp_path: Path) -> N
     assert check_svs(design, extracted, allow_port_rename=True).equivalent
     assert verify_xschem_extraction(design, top_sch, tmp_path / "work").equivalent
     assert top_sch in files
+
+
+def test_two_char_sky130_spiceprefix_refs_and_pnp_bsrc_roundtrip(tmp_path: Path) -> None:
+    """Regression: 2-char SKY130 refs (Xc/Xr/Xq), SKY130 PNP BJT, and bsrc V=... params roundtrip cleanly."""
+    assert normalize_xschem_spiceprefix_ref("Xc", sym_path="sky130_fd_pr/cap_mim_m3_1.sym") == "c"
+    assert normalize_xschem_spiceprefix_ref("Xr", sym_path="sky130_fd_pr/res_high_po.sym") == "r"
+    assert normalize_xschem_spiceprefix_ref("Xq", sym_path="sky130_fd_pr/pnp_05v5_W3p40L3p40.sym") == "q"
+    assert normalize_xschem_spiceprefix_ref("X1", sym_path="sky130_fd_pr/cap_mim_m3_1.sym") == "X1"
+
+    mod = Module(
+        name="serdes_monitor_bsrc",
+        ports={p: Port(p, "inout") for p in ("out", "vss", "ctrl")},
+        devices={
+            "Xr": Device("Xr", "res", "", {"P": "out", "N": "e"}, params={"md": "sky130_fd_pr__res_high_po", "w": "1u", "l": "10u"}),
+            "Xq": Device("Xq", "pnp", "", {"C": "vss", "B": "vss", "E": "e"}, params={"md": "sky130_fd_pr__pnp_05v5_W3p40L3p40", "m": "2"}),
+            "Xc": Device("Xc", "cap", "", {"P": "out", "N": "vss"}, params={"md": "sky130_fd_pr__cap_mim_m3_1", "w": "5u", "l": "5u"}),
+            "B1": Device("B1", "bsrc", "", {"P": "ctrl", "N": "vss"}, params={"V": '"(abs(code-0)<0.5)*v(out)"'}),
+        },
+    )
+    design = Design(root=mod, modules={"serdes_monitor_bsrc": mod})
+    XschemBackend().materialize(design, tmp_path, pdk="sky130")
+    sch_path = tmp_path / "serdes_monitor_bsrc.sch"
+    sch = sch_path.read_text(encoding="utf-8")
+    assert "name=r " in sch and "name=Xr " not in sch
+    assert "name=q " in sch and "name=Xq " not in sch
+    assert "name=c " in sch and "name=Xc " not in sch
+    assert "sky130_fd_pr/pnp_05v5_W3p40L3p40.sym" in sch
+    assert "value=V=(abs(code-0)<0.5)*v(out)" in sch
+    assert verify_xschem_extraction(design, sch_path, tmp_path / "work").equivalent

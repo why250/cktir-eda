@@ -335,7 +335,10 @@ def _extract_xschem_module(
                 params["m"] = m_val
         elif kind in ("npn", "pnp", "diode", "vswitch"):
             if "model" in attrs and attrs["model"] != kind:
-                params["md"] = attrs["model"]
+                md_v = attrs["model"]
+                if sym.startswith("sky130_fd_pr/") and not md_v.startswith("sky130_fd_pr__"):
+                    md_v = f"sky130_fd_pr__{md_v}"
+                params["md"] = md_v
             if "area" in attrs:
                 params["area"] = attrs["area"]
             if kind in ("npn", "pnp") and "m" in attrs and attrs["m"] != "1":
