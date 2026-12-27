@@ -64,6 +64,11 @@ jobs:
           repository: why250/cktir
           ref: main
           path: cktir
+      - uses: actions/checkout@v4
+        with:
+          repository: why250/cktir-flow
+          ref: main
+          path: cktir-flow
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -73,6 +78,7 @@ jobs:
       - name: Install dependencies
         run: |
           uv pip install --system -e ./cktir
+          uv pip install --system --no-deps -e ./cktir-flow
           uv pip install --system --no-deps -e ./cktir-eda
           uv pip install --system "pytest>=8.0" "ruff>=0.6.0"
       - name: Lint with ruff
@@ -101,6 +107,11 @@ jobs:
           repository: why250/cktir
           ref: main
           path: cktir
+      - uses: actions/checkout@v4
+        with:
+          repository: why250/cktir-flow
+          ref: main
+          path: cktir-flow
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
@@ -110,6 +121,7 @@ jobs:
       - name: Install dependencies
         run: |
           uv pip install --system -e ./cktir
+          uv pip install --system --no-deps -e ./cktir-flow
           uv pip install --system --no-deps -e ./cktir-eda
           uv pip install --system "pytest>=8.0"
       - name: Run unit tests

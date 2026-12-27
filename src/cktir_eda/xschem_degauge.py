@@ -1,4 +1,4 @@
-"""Visual de-gauging of Xschem .sch files into coordinate-free T (plan) + M (intent_notes)."""
+"""Visual de-gauging of Xschem .sch files into coordinate-free T (cktir-degauge-hints-v1) + M (semantics)."""
 from __future__ import annotations
 
 import re
@@ -38,6 +38,7 @@ class DegaugedSchematic:
     intent_notes: list[str]
     mid_rails: list[str]
     plan: dict[str, Any]
+    semantics_blocks: list[dict[str, Any]]
 
 
 @dataclass(frozen=True)
@@ -172,7 +173,7 @@ def _quantize_stages(centroids: list[float], x_tol: float) -> list[int]:
 
 
 def degauge_xschem_sch(sch_path: Path, module: Module) -> DegaugedSchematic:
-    """Project an Xschem .sch file into coordinate-free intent_notes, mid_rails, and plan-v3."""
+    """Project an Xschem .sch file into coordinate-free intent_notes, mid_rails, semantics blocks, and hints."""
     text = Path(sch_path).read_text(encoding="utf-8", errors="ignore")
     notes: list[str] = []
     seen_notes: set[str] = set()
@@ -241,7 +242,7 @@ def degauge_xschem_sch(sch_path: Path, module: Module) -> DegaugedSchematic:
             align_x.append(fmt_col)
 
     plan: dict[str, Any] = {
-        "schema": "semantic-layout-plan-v3",
+        "schema": "cktir-degauge-hints-v1",
         "placements": placements,
         "symmetry_pairs": [[_fmt_ref(a), _fmt_ref(b)] for a, b in symmetry_pairs],
         "groups": groups,
@@ -252,7 +253,24 @@ def degauge_xschem_sch(sch_path: Path, module: Module) -> DegaugedSchematic:
         plan["rails"] = {"mid": mid_rails}
     if len(placements) < len(module.devices) + len(module.instances):
         plan["partial"] = True
-    return DegaugedSchematic(intent_notes=notes, mid_rails=mid_rails, plan=plan)
+
+    semantics_blocks: list[dict[str, Any]] = []
+    for col_idx, col in enumerate(columns):
+        dev_refs = [r for r in col if r in module.devices]
+        if dev_refs:
+            semantics_blocks.append(
+                {
+                    "name": f"col_{col_idx}",
+                    "role": "degauged_column",
+                    "devices": dev_refs,
+                }
+            )
+    return DegaugedSchematic(
+        intent_notes=notes,
+        mid_rails=mid_rails,
+        plan=plan,
+        semantics_blocks=semantics_blocks,
+    )
 
 
 __all__ = ["DegaugedSchematic", "degauge_xschem_sch"]

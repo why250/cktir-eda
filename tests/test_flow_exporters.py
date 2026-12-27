@@ -6,7 +6,6 @@ from dataclasses import dataclass, field
 from importlib.metadata import entry_points
 from pathlib import Path
 
-import pytest
 from cktir.backend import discover_backends
 from cktir.parser import parse_design_dict
 
@@ -177,7 +176,6 @@ def test_export_eda_source_v3_without_cktir_flow() -> None:
 
 
 def test_flow_backends_end_to_end_with_cktir_flow(tmp_path: Path) -> None:
-    pytest.importorskip("cktir_flow")
     design = _make_cs_amp_design()
 
     rnl_files = FlowRnlBackend().materialize(design, tmp_path / "rnl")
@@ -198,7 +196,7 @@ def test_flow_backends_end_to_end_with_cktir_flow(tmp_path: Path) -> None:
 
     from cktir_flow.compiler import FlowSchematicCompiler
 
-    snap, _ = FlowSchematicCompiler().compile_with_snapshot(design.root)
+    snap, _ = FlowSchematicCompiler().compile_with_geometry(design.root)
     snap_canvas = export_snapshot_canvas_json(design.root, snap)
     assert snap_canvas["module"] == "cs_amp"
 

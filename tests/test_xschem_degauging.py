@@ -1,4 +1,4 @@
-"""Tests for Wave 1C: Xschem visual de-gauging (T1) into coordinate-free plan-v3 + intent_notes."""
+"""Tests for Touchstone 1: Xschem visual de-gauging into coordinate-free hints + semantics & cktir-flow roundtrip."""
 from __future__ import annotations
 
 import json
@@ -139,7 +139,7 @@ def test_xschem_degauging_roundtrip_svs_and_coordinate_free_plan(tmp_path: Path,
     plan_path = out_plan / f"{design.root.name.lower()}.plan.json"
     assert plan_path.is_file()
     plan = json.loads(plan_path.read_text(encoding="utf-8"))
-    assert plan["schema"] == "semantic-layout-plan-v3"
+    assert plan["schema"] == "cktir-degauge-hints-v1"
     assert "module" not in plan and "columns" not in plan and "stage_order" not in plan
     assert len(plan["placements"]) >= 1
     assert len(plan["groups"]) >= 1
@@ -247,25 +247,26 @@ def test_degauge_includes_passives_instances_and_passive_symmetry(tmp_path: Path
     ids=["folded_cascode_ota", "bandgap_ref", "strongarm_comp"],
 )
 def test_degauged_plan_roundtrips_through_cktir_flow_end_to_end(tmp_path: Path, factory) -> None:
-    semantic_plan = pytest.importorskip("cktir_flow.layer_b.semantic_plan")
-    compiler_mod = pytest.importorskip("cktir_flow.compiler")
     from cktir.schematic import audit_svg_connectivity
+    from cktir_flow.compiler import FlowSchematicCompiler
 
     design = parse_design_dict(factory())
     mat_dir = tmp_path / "mat"
     XschemBackend().materialize(design, mat_dir)
     sch_path = mat_dir / f"{design.root.name}.sch"
-    res = degauge_xschem_sch(sch_path, design.root)
 
-    parsed = semantic_plan.parse_semantic_plan(
-        res.plan,
-        valid_refs=design.root.devices.keys(),
-        valid_instance_refs=design.root.instances.keys(),
-        module=design.root,
-    )
-    assert parsed.schema == "semantic-layout-plan-v3"
+    out_dir = tmp_path / "reimport"
+    written = XschemFrontend().import_project(sch_path, out_dir, emit_plan=True, lift_notes=True)
+    reimp = load_design(written[0])
+    assert reimp.ok and reimp.root is not None
+    assert check_svs(design, reimp).equivalent is True
 
-    compiled = compiler_mod.FlowSchematicCompiler().compile(design.root, semantic_plan=res.plan)
-    audit = audit_svg_connectivity(compiled, design.root)
+    plan = json.loads((out_dir / f"{design.root.name.lower()}.plan.json").read_text(encoding="utf-8"))
+    assert plan["schema"] == "cktir-degauge-hints-v1"
+    _assert_no_raw_coords(plan)
+    assert reimp.root.semantics and reimp.root.semantics.get("blocks")
+
+    compiled = FlowSchematicCompiler().compile(reimp.root, use_cktir_semantics=True)
+    audit = audit_svg_connectivity(compiled, reimp.root)
     assert audit.passed is True, f"Roundtrip cktir-flow audit failed: {audit}"
     assert compiled.metrics.device_overlaps == 0
