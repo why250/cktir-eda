@@ -162,9 +162,10 @@ def test_boundary_rail_alignment_for_top_level_ports() -> None:
     ipins = [p for p in pins if p.sym_path == "devices/ipin.sym"]
     opins = [p for p in pins if p.sym_path == "devices/opin.sym"]
     iopins = [p for p in pins if p.sym_path == "devices/iopin.sym"]
-    assert len(ipins) == 3 and len({p.x for p in ipins}) == 1 and all(p.mir == 0 for p in ipins)
+    assert len(ipins) == 2 and len({p.x for p in ipins}) == 1 and all(p.mir == 0 for p in ipins)
     assert len(opins) == 1 and opins[0].x > 160 and opins[0].mir == 1
-    assert len(iopins) == 1 and iopins[0].x > 160
+    # Power/ground rails match xschem_sym.py's dir=inout to satisfy real Xschem DRC (rc=0)
+    assert len(iopins) == 2 and all(p.x > 160 for p in iopins)
     assert len({(p.x, p.y) for p in ipins + opins + iopins}) == len(ipins + opins + iopins)
     for p in ipins + opins + iopins:
         assert not any(_point_in_box(p.x, p.y, b) for b in boxes)

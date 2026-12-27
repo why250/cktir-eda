@@ -12,9 +12,9 @@ _PDK_XSCHEM_PATHS: dict[str, str] = {
 }
 
 _PDK_DEFAULT_LIB: dict[str, str] = {
-    "sky130": '.lib "$::env(PDK_ROOT)/sky130A/libs.tech/ngspice/sky130.lib.spice" tt',
-    "gf180mcu": '.include "$::env(PDK_ROOT)/gf180mcuD/libs.tech/ngspice/design.ngspice"',
-    "ihp_sg13g2": '.lib "$::env(PDK_ROOT)/ihp-sg13g2/libs.tech/ngspice/models/cornerMOSlv.lib" mos_tt',
+    "sky130": ".lib $::env(PDK_ROOT)/sky130A/libs.tech/ngspice/sky130.lib.spice tt",
+    "gf180mcu": ".include $::env(PDK_ROOT)/gf180mcuD/libs.tech/ngspice/design.ngspice",
+    "ihp_sg13g2": ".lib $::env(PDK_ROOT)/ihp-sg13g2/libs.tech/ngspice/models/cornerMOSlv.lib mos_tt",
 }
 
 
@@ -72,7 +72,8 @@ def render_code_blocks(
     blocks: list[str] = []
     if spice_lines:
         body = "\\n".join(spice_lines).replace('"', '\\"')
-        blocks.append(f'C {{devices/code_shown.sym}} {x} {y} 0 0 {{name=CKTIR_LIBS only_toplevel=true place=end value="{body}"}}')
+        tcl_fmt = f' format="tcleval({body})"' if "$::env(" in body else ""
+        blocks.append(f'C {{devices/code_shown.sym}} {x} {y} 0 0 {{name=CKTIR_LIBS only_toplevel=true place=end{tcl_fmt} value="{body}"}}')
     if getattr(root, "params", None):
         p_line = ".param " + " ".join(f"{k}={v}" for k, v in sorted(root.params.items()))
         blocks.append(f'C {{devices/code_shown.sym}} {x} {y - 80} 0 0 {{name=CKTIR_PARAMS value="{p_line}"}}')

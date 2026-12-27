@@ -158,3 +158,30 @@ def test_g5_headless_drilldown_integrity_and_svg_tcl(tmp_path: Path) -> None:
 
     tcl = mod.build_g5_svg_tcl("two_stage_top.g5.svg")
     assert "xschem zoom_full center" in tcl and "xschem print svg {two_stage_top.g5.svg}" in tcl
+
+
+def test_half_grid_pin_snap_and_tcleval_code_block_regressions(tmp_path: Path) -> None:
+    """Regressions from live XSCHEM V3.4.8RC + sky130A verification on 12/12 serdes_sky130 blocks."""
+    from cktir_eda.xschem_layout import XschemObstacleBox, plan_xschem_ports_and_wires
+    from cktir_eda.xschem_project import render_code_blocks
+    from cktir_eda.xschem_sym import xschem_sym_pin_dirs
+
+    design = _hierarchical_design()
+    # 1. Power/ground rails match .sym dir=inout (fixes real Xschem rc=10 mismatch)
+    dirs = xschem_sym_pin_dirs(design.root)
+    assert dirs["vdd"] == "inout" and dirs["vss"] == "inout"
+    assert dirs["vin"] == "in" and dirs["vout"] == "out"
+
+    # 2. Odd 10-unit Xschem pin offsets (e.g. y=230, y=450) stay connected instead of snapping to 20-grid
+    boxes = [XschemObstacleBox(200.0, 180.0, 240.0, 230.0, "L1"), XschemObstacleBox(200.0, 450.0, 240.0, 500.0, "V1")]
+    pin_coords = {"n_mid": [("L1", 220, 230, "P"), ("V1", 220, 450, "P")]}
+    gp = {
+        "n_mid": ((110.0, 115.0, 110.0, 225.0),),
+    }
+    plan = ModuleGeometryPlan(module_name="two_stage_top", grid_step=10.0, placements={}, wires=gp, geometry_plan_version=2)
+    wires, _ = plan_xschem_ports_and_wires(design.root, placed_boxes=boxes, pin_coords=pin_coords, geometry_plan=plan)
+    assert wires == [(220, 230, 220, 450, "n_mid")]
+
+    # 3. code_shown.sym emits tcleval(...) so ngspice-47 receives expanded PDK_ROOT paths
+    blocks = render_code_blocks(design, pdk="sky130")
+    assert len(blocks) == 1 and 'format="tcleval(.lib $::env(PDK_ROOT)/sky130A/libs.tech/ngspice/sky130.lib.spice tt)"' in blocks[0]

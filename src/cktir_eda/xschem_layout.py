@@ -8,6 +8,8 @@ from statistics import median
 from cktir.model import Module
 from cktir.schematic.api import ModuleGeometryPlan, classify_visual_nets
 
+from .xschem_sym import xschem_sym_pin_dirs
+
 __all__ = ["XschemObstacleBox", "XschemPinPlacement", "plan_xschem_ports_and_wires"]
 
 _EPS = 1e-6
@@ -182,20 +184,28 @@ def _route_orthogonal_clear(
 def _scale_plan_wires(
     raw_segs: Sequence[Sequence[float]], net: str, scale: float, grid_step: float, boxes: Sequence[XschemObstacleBox],
     pts_by_x: _PinIndex, pts_by_y: _PinIndex, all_segs: Sequence[tuple[int, int, int, int, str]],
+    required_pts: Sequence[tuple[int, int]] = (),
 ) -> list[tuple[int, int, int, int]] | None:
+    # Xschem devices/nmos4, res, cap, ind, vsource have pin offsets on 10-unit half-grid (e.g. +/-30),
+    # so snapping scaled plan wires to grid_step=20 disconnects pins by 10 units.
+    wire_snap = min(grid_step, 10.0) if grid_step >= 20.0 else grid_step
     scaled: list[tuple[int, int, int, int]] = []
     for seg in raw_segs:
         if len(seg) != 4:
             return None
-        x1, y1 = _snap_int(float(seg[0]) * scale, grid_step), _snap_int(float(seg[1]) * scale, grid_step)
-        x2, y2 = _snap_int(float(seg[2]) * scale, grid_step), _snap_int(float(seg[3]) * scale, grid_step)
+        x1, y1 = _snap_int(float(seg[0]) * scale, wire_snap), _snap_int(float(seg[1]) * scale, wire_snap)
+        x2, y2 = _snap_int(float(seg[2]) * scale, wire_snap), _snap_int(float(seg[3]) * scale, wire_snap)
         if x1 == x2 and y1 == y2:
             continue
         if (x1 != x2 and y1 != y2) or _seg_blocked(x1, y1, x2, y2, net, boxes, pts_by_x, pts_by_y, all_segs):
             return None
         scaled.append((x1, y1, x2, y2))
     deduped = _dedup_segs(scaled)
-    return deduped if deduped else None
+    if not deduped:
+        return None
+    if required_pts and any(not any(_pt_on_seg(px, py, a, b, c, d) for a, b, c, d in deduped) for px, py in required_pts):
+        return None
+    return deduped
 
 
 def plan_xschem_ports_and_wires(
@@ -236,7 +246,9 @@ def plan_xschem_ports_and_wires(
         routed: list[tuple[int, int, int, int]] | None = None
         if net not in stub_nets and span <= max_wire_span and len(uniq_pts) >= 2:
             if isinstance(plan_wires, Mapping) and plan_wires.get(net):
-                routed = _scale_plan_wires(plan_wires[net], net, scale, grid_step, placed_boxes, pts_by_x, pts_by_y, all_segs)
+                routed = _scale_plan_wires(
+                    plan_wires[net], net, scale, grid_step, placed_boxes, pts_by_x, pts_by_y, all_segs, required_pts=uniq_pts,
+                )
             if routed is None:
                 routed = _route_orthogonal_clear(uniq_pts, net, placed_boxes, step, pts_by_x, pts_by_y, all_segs)
         if routed:
@@ -270,10 +282,12 @@ def plan_xschem_ports_and_wires(
         right_x += step
 
     rails: dict[int, list[tuple[float, str, str]]] = {0: [], 1: []}
+    sym_dirs = xschem_sym_pin_dirs(mod)
     for pname, port in mod.ports.items():
+        pdir = sym_dirs.get(pname, port.direction)
         entries = pin_coords.get(pname, [])
         avg_y = sum(py for _, _, py, _ in entries) / len(entries) if entries else float("inf")
-        rails[0 if port.direction == "in" else 1].append((avg_y, pname, _PORT_SYMS.get(port.direction, "devices/iopin.sym")))
+        rails[0 if pdir == "in" else 1].append((avg_y, pname, _PORT_SYMS.get(pdir, "devices/iopin.sym")))
 
     for mir, rail_x in ((0, left_x), (1, right_x)):
         used_y: set[int] = set()
