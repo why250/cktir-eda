@@ -16,10 +16,11 @@ Ring-3 external EDA and interchange plugin suite for [CktIR](https://github.com/
 
 ## Strategic Positioning & Primary Investment
 
-Per the [CktIR Ecosystem Strategic Positioning Charter](https://github.com/why250/cktir/blob/main/docs/architecture.md#strategic-positioning-differentiation-and-anti-wheel-reinvention), `cktir-eda` is a **primary investment pillar (~45% ecosystem effort)** alongside `why250/cktir`:
+Per the [CktIR Ecosystem Strategic Positioning Charter](https://github.com/why250/cktir/blob/main/docs/architecture.md#strategic-positioning-differentiation-and-anti-wheel-reinvention), `cktir-eda` is a **primary investment pillar (~45% ecosystem effort)** alongside `why250/cktir`. See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the active **Phase 1** execution plan (`Track 1A` real Xschem usability + `Track 1B` clean-room `.icproj.json` coordinate reader) and deferred `Phase 2+` scope:
 
-- **Double down on:** real-world reverse de-gauging (`xschem` / SPICE -> coordinate-free `cktir-degauge-hints-v1` + `Module.semantics.blocks`), automated cross-PDK migration (`SKY130` <-> `IHP SG13G2` <-> `GF180`), and lightweight external bridges to downstream tools (including exporting to `analog-canvas` via published interfaces/MIT plugins rather than forking AGPL-3.0 upstream).
-- **Explicit non-goals:** do not rebuild an interactive GUI schematic editor (delegate to `xschem` and `analog-canvas`) or a physical layout engine (export constraints to ALIGN / KLayout / Netgen).
+- **Double down on (Phase 1 active):** closing the 5 `XschemBackend` usability & real `xschem -n -s -q` CLI extraction gaps, clean-room `.icproj.json -> ModuleGeometryPlan v2` coordinate import from external `analog-canvas` sessions, and real-world reverse de-gauging (`xschem` / SPICE -> `cktir-degauge-hints-v1` + `Module.semantics.blocks`).
+- **Deferred (`Phase 2+`):** automated cross-PDK electrical-preserving `gm/Id` migration (`SKY130` <-> `IHP SG13G2` <-> `GF180`) and Spectre/CDL bridges wait until Phase 1 closes.
+- **Explicit non-goals:** do not rebuild an interactive GUI schematic editor (delegate to `xschem` and `analog-canvas`), fork AGPL-3.0 upstream code, or build a physical layout engine (export constraints to ALIGN / KLayout / Netgen).
 
 ## Installation
 
@@ -79,7 +80,7 @@ All 16 `(source EDA -> CktIR -> target EDA -> re-import)` pairs pass `L1` (`1-WL
 - `xschem` (`XschemBackend`) — D4-aligned hierarchical `.sch`/`.sym`/`xschemrc` + `.spice` emission and 1-WL SVS extraction
 - `kicad` (`KiCadBackend`) — S-expression `.kicad_sch` + `.net` emission honoring `extensions["kicad"]`
 - `ltspice` (`LTspiceBackend`) — native `.asc` + `.cir` emission honoring `extensions["ltspice"]`
-- `flow-rnl` (`FlowRnlBackend`) — SPICE+RNL `0.4` (`@PLACE` / `@WIRE`) exporter consuming upstream `ModuleGeometryPlan` (for `analog-canvas` and RNL tools)
+- `flow-rnl` (`FlowRnlBackend`) — SPICE+RNL `0.4` (`@PLACE` / `@WIRE`) exporter consuming upstream `ModuleGeometryPlan` (for RNL 0.4 tools)
 - `flow-canvas` (`FlowCanvasJsonBackend`) — clean-room Portable Canvas JSON exporter carrying placements, `D4` orientations, pin-to-net bindings, and orthogonal wire polylines
 
 ### Additional Ring-3 Python Modules (`cktir_eda`)
@@ -89,10 +90,12 @@ All 16 `(source EDA -> CktIR -> target EDA -> re-import)` pairs pass `L1` (`1-WL
 
 ## Roadmap
 
+See **[`docs/ROADMAP.md`](docs/ROADMAP.md)** for the single-page active plan (**Phase 1:** `Track 1A` `XschemBackend` usability & native `xschem -n -s -q` extraction gates `G1`–`G5`, `Track 1B` clean-room `.icproj.json -> ModuleGeometryPlan v2` coordinate reader; **Phase 2+ deferred:** cross-PDK `gm/Id` re-sizing and Spectre/CDL bridges).
+
 - **Post-`v0.5.0` (`main`)**:
   - **$10\mathbb{Z}^2$ Sketch Lockfile & Xschem Grid Integration (`#35`–`#37`)**: 2× scaling of `cktir-flow` $10\mathbb{Z}^2$ geometry onto native Xschem grid, wiring `12/12` SKY130 SerDes 5G and `8/8` SG13G2 FPLL Sketch lockfiles into the live Pages showcase.
   - **Touchstone 1 Visual De-gauging Hard Gate**: Upgraded `xschem_degauge.py` from retired `semantic-layout-plan-v3` to coordinate-free `cktir-degauge-hints-v1` + `Module.semantics.blocks`, and enabled `cktir-flow@main` roundtrip verification in CI with zero skips.
-  - **Cross-Repo Milestones**: See [`why250/cktir` Touchstone 1–4 Status](https://github.com/why250/cktir#roadmap-status) and [`why250/cktir-flow` ROADMAP (`M1–M17`)](https://github.com/why250/cktir-flow/blob/main/docs/ROADMAP.md).
+  - **Cross-Repo Milestones**: See [`why250/cktir` Touchstone 1–4 Status](https://github.com/why250/cktir#roadmap-status) and [`why250/cktir-flow` ROADMAP (`M1–M18`)](https://github.com/why250/cktir-flow/blob/main/docs/ROADMAP.md).
 - **Completed (`v0.5.0`)**: Ring-3 consolidation (`interop_vlsir` & `layout_constraints` migrated from `cktir`; `flow-rnl`, `flow-canvas`, and `eda_source_v3` migrated from `cktir-flow`), SSOT `cktir.semantics` consumption in the Auto vs. Semantics SKY130 SerDes + SG13G2 FPLL showcase (`#19–#24`)
 - **Completed (`v0.4.0`)**: Full `K`/`S`/`B` primitive and modeled passive roundtrips across KiCad & LTspice with `4×4` SerDes verification
 - **Completed (`v0.3.0`)**: [Bidirectional EDA Frontends, `extensions` Passthrough & 4×4 Compatibility Matrix Plan](docs/archive/bidirectional-frontends-and-4x4-matrix-plan.md) (`F1–F4`)

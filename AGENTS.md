@@ -1,5 +1,13 @@
 # AGENTS.md — `why250/cktir-eda`
 
+## Start here (active roadmap & anti-drift gate)
+
+Read [`docs/ROADMAP.md`](docs/ROADMAP.md) first before planning or editing:
+
+* **Active near-term stage (`Phase 1`):** Netlist-only complex IP (`why250/serdes_sky130`) -> readable schematic -> truly openable, `xschem -n -s -q` CLI-extractable Xschem project via **Track 1A** (`XschemBackend` Gates `G1`–`G5`) and **Track 1B** (clean-room `.icproj.json -> ModuleGeometryPlan v2` coordinate reader).
+* **Deferred (`Phase 2+`):** Automated cross-PDK `gm/Id` re-sizing and Spectre/CDL de-gauging wait until Phase 1 Gates `G1`–`G5` close.
+* **Frozen upstream:** Never push new aesthetic/typesetting work into `why250/cktir-flow` (Post-M18 Maintenance Mode).
+
 ## Shared development workflow
 
 Follow the canonical ecosystem workflow in [why250/cktir/docs/development-workflow.md](https://github.com/why250/cktir/blob/main/docs/development-workflow.md) (pin the exact `why250/cktir@<SHA>` in every Milestone plan and PR). Do not duplicate policy rules here.

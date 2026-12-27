@@ -11,13 +11,14 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-ACTIVE_DOCS: tuple[str, ...] = ("README.md",)
+ACTIVE_DOCS: tuple[str, ...] = ("README.md", "docs/ROADMAP.md")
 
 RETIRED_DOC_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("semantic-layout-plan-v3", re.compile(r"semantic-layout-plan-v3", re.IGNORECASE)),
     ("compile_with_snapshot", re.compile(r"\bcompile_with_snapshot\b")),
     ("highspy", re.compile(r"\bhighspy\b", re.IGNORECASE)),
     ("P1-P7", re.compile(r"\bP1[–-]P7\b")),
+    ("rnl core 0.6", re.compile(r"rnl\s+core\s+0\.6", re.IGNORECASE)),
 )
 
 HISTORICAL_QUALIFIER_RE = re.compile(
@@ -72,3 +73,13 @@ def test_tests_do_not_silently_skip_cktir_flow() -> None:
             if IMPORTORSKIP_FLOW_RE.search(line):
                 violations.append(f"{rel}:{lineno} uses pytest.importorskip('cktir_flow') which masks Touchstone 1 breakage")
     assert not violations, "Silent cktir_flow skip detected:\n" + "\n".join(violations)
+
+
+def test_roadmap_and_agents_entry_gate_present() -> None:
+    roadmap_path = REPO_ROOT / "docs/ROADMAP.md"
+    assert roadmap_path.is_file(), "Missing single-page docs/ROADMAP.md"
+    roadmap = roadmap_path.read_text(encoding="utf-8")
+    for marker in ("Phase 1", "Track 1A", "Track 1B", "Deferred"):
+        assert marker in roadmap, f"docs/ROADMAP.md missing required section marker {marker!r}"
+    agents = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    assert "docs/ROADMAP.md" in agents, "AGENTS.md must point sessions to docs/ROADMAP.md"
