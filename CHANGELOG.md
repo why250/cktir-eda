@@ -9,6 +9,11 @@
 - **Native SKY130 Xschem CLI Compatibility (`G4`, `src/cktir_eda/xschem_pdk.py`, `src/cktir_eda/xschem_project.py`, `src/cktir_eda/xschem_extract.py`, `scripts/verify_serdes_native_xschem.py`)**:
   - Added `format_sky130_micron_value`, `sky130_micron_to_si`, and `normalize_xschem_spiceprefix_ref` (`XM1 -> name=M1`, dimensionless micron `W`/`L` for `sky130_fd_pr/*` while preserving `{PARAM}` and `1-WL SVS` readback parity).
   - Updated `write_xschemrc` to reset/prioritize project-local and target `$env(PDK_ROOT)` paths over preloaded container libraries, updated `render_code_blocks` to `$::env(PDK_ROOT)`, and added parameterized `scripts/verify_serdes_native_xschem.py` for live `iic-osic-tools` `12/12` `serdes_sky130` extraction + `3/3` `ngspice-47` verification.
+- **`serdes_sky130` 71-File Sandbox Audit Hardening (`src/cktir_eda/xschem_pdk.py`, `src/cktir_eda/xschem_layout.py`, `src/cktir_eda/xschem_extract.py`)**:
+  - Normalized 2-character SKY130 `spiceprefix=X` refs (`Xc`/`Xr`/`Xq` -> `c`/`r`/`q` while keeping `X1` intact) so Xschem netlists never emit `XX*` prefixes.
+  - Added PDK `npn`/`pnp` BJT (`C`/`B`/`E`) and `diode` (`A`/`K`) symbol/pin-offset handling in `xschem_pdk.py` plus `sky130_fd_pr__` model prefix reconstruction in `xschem_extract.py`.
+  - Preserved behavioral `bsrc` expressions stored in `dev.params["V"|"I"]` (stripping literal outer quotes) instead of falling back to `value=V=0`.
+  - Added `x`/`y`-indexed foreign-net pin and wire-segment collision avoidance in `xschem_layout.py` plus a box-relaxed foreign-net-safe fallback in `_plan_outward_stub`, achieving `71/71` `materialize` + drill-down + zero `XX`-prefix pass (`68/71` full flattened SVS + `3/71` exact module-by-module parity) across `why250/serdes_sky130`.
 - **Clean-Room `.icproj.json` & `eda-source-v3` Coordinate Reader (`G6`, `src/cktir_eda/icproj_geometry.py`)**:
   - Added stdlib-only `load_icproj_geometry_plans` (exported from `cktir_eda` and integrated via `XschemBackend.materialize(..., geometry_source=...)`) producing `ModuleGeometryPlan v2` (`grid_step=10.0`, canonical `D4` orientations, finite orthogonal wire segments).
 
