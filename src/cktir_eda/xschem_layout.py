@@ -12,6 +12,7 @@ __all__ = ["XschemObstacleBox", "XschemPinPlacement", "plan_xschem_ports_and_wir
 
 _EPS = 1e-6
 _PORT_SYMS = {"in": "devices/ipin.sym", "out": "devices/opin.sym", "inout": "devices/iopin.sym"}
+_PinIndex = Mapping[int, Sequence[tuple[int, set[str]]]]
 
 
 @dataclass(frozen=True)
@@ -53,21 +54,49 @@ def _seg_crosses_box(x1: float, y1: float, x2: float, y2: float, box: XschemObst
     return True
 
 
-def _seg_hits_any(x1: float, y1: float, x2: float, y2: float, boxes: Sequence[XschemObstacleBox]) -> bool:
-    return any(_seg_crosses_box(x1, y1, x2, y2, b) for b in boxes)
+def _pt_on_seg(px: int, py: int, x1: int, y1: int, x2: int, y2: int) -> bool:
+    return (y1 == y2 and py == y1 and min(x1, x2) <= px <= max(x1, x2)) or (x1 == x2 and px == x1 and min(y1, y2) <= py <= max(y1, y2))
+
+
+def _segs_short(ax1: int, ay1: int, ax2: int, ay2: int, bx1: int, by1: int, bx2: int, by2: int) -> bool:
+    ah, bh = (ay1 == ay2), (by1 == by2)
+    if ah and bh:
+        return ay1 == by1 and max(min(ax1, ax2), min(bx1, bx2)) <= min(max(ax1, ax2), max(bx1, bx2))
+    if not ah and not bh:
+        return ax1 == bx1 and max(min(ay1, ay2), min(by1, by2)) <= min(max(ay1, ay2), max(by1, by2))
+    return _pt_on_seg(ax1, ay1, bx1, by1, bx2, by2) or _pt_on_seg(ax2, ay2, bx1, by1, bx2, by2) or _pt_on_seg(bx1, by1, ax1, ay1, ax2, ay2) or _pt_on_seg(bx2, by2, ax1, ay1, ax2, ay2)
+
+
+def _seg_hits_foreign(
+    x1: int, y1: int, x2: int, y2: int, net: str,
+    pts_by_x: _PinIndex, pts_by_y: _PinIndex, all_segs: Sequence[tuple[int, int, int, int, str]],
+) -> bool:
+    if y1 == y2:
+        lo, hi = (x1, x2) if x1 <= x2 else (x2, x1)
+        if any(lo <= px <= hi and any(m != net for m in ns) for px, ns in pts_by_y.get(y1, ())):
+            return True
+    elif x1 == x2:
+        lo, hi = (y1, y2) if y1 <= y2 else (y2, y1)
+        if any(lo <= py <= hi and any(m != net for m in ns) for py, ns in pts_by_x.get(x1, ())):
+            return True
+    else:
+        return True
+    return any(m != net and _segs_short(x1, y1, x2, y2, bx1, by1, bx2, by2) for bx1, by1, bx2, by2, m in all_segs)
+
+
+def _seg_blocked(
+    x1: int, y1: int, x2: int, y2: int, net: str, boxes: Sequence[XschemObstacleBox],
+    pts_by_x: _PinIndex, pts_by_y: _PinIndex, all_segs: Sequence[tuple[int, int, int, int, str]],
+) -> bool:
+    return any(_seg_crosses_box(x1, y1, x2, y2, b) for b in boxes) or _seg_hits_foreign(x1, y1, x2, y2, net, pts_by_x, pts_by_y, all_segs)
 
 
 def _point_clear(x: float, y: float, boxes: Sequence[XschemObstacleBox]) -> bool:
-    for b in boxes:
-        bx0, by0, bx1, by1 = _norm_box(b)
-        if (bx0 - _EPS <= x <= bx1 + _EPS) and (by0 - _EPS <= y <= by1 + _EPS):
-            return False
-    return True
+    return not any(bx0 - _EPS <= x <= bx1 + _EPS and by0 - _EPS <= y <= by1 + _EPS for bx0, by0, bx1, by1 in (_norm_box(b) for b in boxes))
 
 
 def _dedup_segs(segs: Sequence[tuple[int, int, int, int]]) -> list[tuple[int, int, int, int]]:
-    out: list[tuple[int, int, int, int]] = []
-    seen: set[tuple[int, int, int, int]] = set()
+    out, seen = [], set()
     for x1, y1, x2, y2 in segs:
         if x1 == x2 and y1 == y2:
             continue
@@ -81,16 +110,17 @@ def _dedup_segs(segs: Sequence[tuple[int, int, int, int]]) -> list[tuple[int, in
 def _plan_outward_stub(
     owner: str, px: int, py: int, net: str, idx: int,
     *, boxes: Sequence[XschemObstacleBox], box_by_owner: Mapping[str, XschemObstacleBox], step: int,
+    pts_by_x: _PinIndex | None = None, pts_by_y: _PinIndex | None = None, all_segs: Sequence[tuple[int, int, int, int, str]] = (),
 ) -> XschemPinPlacement:
-    """Place an outward-oriented lab_pin.sym with a 1-step leader wire clear of all symbol boxes."""
-    ref_box = box_by_owner.get(owner)
-    if ref_box is None and boxes:
-        ref_box = min(boxes, key=lambda b: abs(px - 0.5 * (b.x_min + b.x_max)) + abs(py - 0.5 * (b.y_min + b.y_max)))
+    """Place an outward lab_pin.sym clear of boxes and foreign nets (never shorting foreign nets)."""
+    px_idx, py_idx = pts_by_x or {}, pts_by_y or {}
+    ref_box = box_by_owner.get(owner) or (
+        min(boxes, key=lambda b: abs(px - 0.5 * (b.x_min + b.x_max)) + abs(py - 0.5 * (b.y_min + b.y_max))) if boxes else None
+    )
     if ref_box is not None:
         bx0, by0, bx1, by1 = _norm_box(ref_box)
         cx = 0.5 * (bx0 + bx1)
-        h_pref = (-1, 0) if px <= cx else (1, 0)
-        h_alt = (1, 0) if px <= cx else (-1, 0)
+        h_pref, h_alt = ((-1, 0), (1, 0)) if px <= cx else ((1, 0), (-1, 0))
         if px <= bx0 + _EPS:
             preferred = [(-1, 0), (0, -1), (0, 1), (1, 0)]
         elif px >= bx1 - _EPS:
@@ -104,28 +134,29 @@ def _plan_outward_stub(
 
     dx, dy = preferred[0]
     lx, ly = px + dx * step, py + dy * step
-    found = False
-    for mult in (1, 2, 3):
-        for cand_dx, cand_dy in preferred:
-            cx_l, cy_l = px + cand_dx * step * mult, py + cand_dy * step * mult
-            if _point_clear(cx_l, cy_l, boxes) and not _seg_hits_any(px, py, cx_l, cy_l, boxes):
+    for check_boxes in (True, False):
+        for mult in (1, 2, 3):
+            for cand_dx, cand_dy in preferred:
+                cx_l, cy_l = px + cand_dx * step * mult, py + cand_dy * step * mult
+                if _seg_hits_foreign(px, py, cx_l, cy_l, net, px_idx, py_idx, all_segs):
+                    continue
+                if check_boxes and (not _point_clear(cx_l, cy_l, boxes) or any(_seg_crosses_box(px, py, cx_l, cy_l, b) for b in boxes)):
+                    continue
                 dx, dy, lx, ly = cand_dx, cand_dy, cx_l, cy_l
-                found = True
-                break
-        if found:
-            break
+                mir = 1 if (dx > 0 or (dx == 0 and px > cx)) else 0
+                return XschemPinPlacement("devices/lab_pin.sym", lx, ly, 0, mir, f"l_{idx}", net, (px, py, lx, ly))
     mir = 1 if (dx > 0 or (dx == 0 and px > cx)) else 0
     return XschemPinPlacement("devices/lab_pin.sym", lx, ly, 0, mir, f"l_{idx}", net, (px, py, lx, ly))
 
 
 def _route_orthogonal_clear(
-    pts: Sequence[tuple[int, int]], boxes: Sequence[XschemObstacleBox], step: int,
+    pts: Sequence[tuple[int, int]], net: str, boxes: Sequence[XschemObstacleBox], step: int,
+    pts_by_x: _PinIndex, pts_by_y: _PinIndex, all_segs: Sequence[tuple[int, int, int, int, str]],
 ) -> list[tuple[int, int, int, int]] | None:
     if len(pts) == 2:
         (x1, y1), (x2, y2) = pts
         cands: list[list[tuple[int, int, int, int]]] = (
-            [[(x1, y1, x2, y2)]]
-            if (x1 == x2 or y1 == y2)
+            [[(x1, y1, x2, y2)]] if (x1 == x2 or y1 == y2)
             else [[(x1, y1, x2, y1), (x2, y1, x2, y2)], [(x1, y1, x1, y2), (x1, y2, x2, y2)]]
         )
         for k in range(1, 21):
@@ -135,23 +166,22 @@ def _route_orthogonal_clear(
                 cands.append([(x1, y1, xm, y1), (xm, y1, xm, y2), (xm, y2, x2, y2)])
         for segs in cands:
             clean = _dedup_segs(segs)
-            if clean and not any(_seg_hits_any(a, b, c, d, boxes) for a, b, c, d in clean):
+            if clean and not any(_seg_blocked(a, b, c, d, net, boxes, pts_by_x, pts_by_y, all_segs) for a, b, c, d in clean):
                 return clean
         return None
-
     xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-    base_y = _snap_int(float(median(ys)), float(step))
-    x_lo, x_hi = min(xs), max(xs)
+    base_y, x_lo, x_hi = _snap_int(float(median(ys)), float(step)), min(xs), max(xs)
     for dy in [0, *(sgn * k * step for k in range(1, 21) for sgn in (-1, 1))]:
         ty = base_y + dy
         clean = _dedup_segs([(x_lo, ty, x_hi, ty), *((px, py, px, ty) for px, py in pts if py != ty)])
-        if clean and not any(_seg_hits_any(a, b, c, d, boxes) for a, b, c, d in clean):
+        if clean and not any(_seg_blocked(a, b, c, d, net, boxes, pts_by_x, pts_by_y, all_segs) for a, b, c, d in clean):
             return clean
     return None
 
 
 def _scale_plan_wires(
-    raw_segs: Sequence[Sequence[float]], scale: float, grid_step: float, boxes: Sequence[XschemObstacleBox],
+    raw_segs: Sequence[Sequence[float]], net: str, scale: float, grid_step: float, boxes: Sequence[XschemObstacleBox],
+    pts_by_x: _PinIndex, pts_by_y: _PinIndex, all_segs: Sequence[tuple[int, int, int, int, str]],
 ) -> list[tuple[int, int, int, int]] | None:
     scaled: list[tuple[int, int, int, int]] = []
     for seg in raw_segs:
@@ -161,7 +191,7 @@ def _scale_plan_wires(
         x2, y2 = _snap_int(float(seg[2]) * scale, grid_step), _snap_int(float(seg[3]) * scale, grid_step)
         if x1 == x2 and y1 == y2:
             continue
-        if (x1 != x2 and y1 != y2) or _seg_hits_any(x1, y1, x2, y2, boxes):
+        if (x1 != x2 and y1 != y2) or _seg_blocked(x1, y1, x2, y2, net, boxes, pts_by_x, pts_by_y, all_segs):
             return None
         scaled.append((x1, y1, x2, y2))
     deduped = _dedup_segs(scaled)
@@ -169,24 +199,29 @@ def _scale_plan_wires(
 
 
 def plan_xschem_ports_and_wires(
-    mod: Module,
-    *,
-    placed_boxes: Sequence[XschemObstacleBox],
+    mod: Module, *, placed_boxes: Sequence[XschemObstacleBox],
     pin_coords: Mapping[str, list[tuple[str, int, int, str]]],
-    geometry_plan: ModuleGeometryPlan | None,
-    grid_step: float = 20.0,
-    max_wire_span: float = 320.0,
+    geometry_plan: ModuleGeometryPlan | None, grid_step: float = 20.0, max_wire_span: float = 320.0,
 ) -> tuple[list[tuple[int, int, int, int, str]], list[XschemPinPlacement]]:
     """Plan obstacle-free Xschem wires, outward lab_pin stubs, and left/right boundary port rails."""
-    step = max(1, int(round(grid_step)))
-    box_by_owner = {b.owner: b for b in placed_boxes}
+    step, box_by_owner = max(1, int(round(grid_step))), {b.owner: b for b in placed_boxes}
     stub_nets = set(classify_visual_nets(mod).tier3_stub_nets)
-
     plan_wires = getattr(geometry_plan, "wires", None) if geometry_plan is not None else None
     plan_step = float(getattr(geometry_plan, "grid_step", grid_step) or grid_step) if geometry_plan is not None else grid_step
     scale = (grid_step / plan_step) if 0.0 < plan_step < grid_step else 1.0
 
+    pt_nets: dict[tuple[int, int], set[str]] = {}
+    for n, entries in pin_coords.items():
+        for _, px, py, _ in entries:
+            pt_nets.setdefault((int(px), int(py)), set()).add(n)
+    pts_by_x: dict[int, list[tuple[int, set[str]]]] = {}
+    pts_by_y: dict[int, list[tuple[int, set[str]]]] = {}
+    for (px, py), ns in pt_nets.items():
+        pts_by_x.setdefault(px, []).append((py, ns))
+        pts_by_y.setdefault(py, []).append((px, ns))
+
     wires_out: list[tuple[int, int, int, int, str]] = []
+    all_segs: list[tuple[int, int, int, int, str]] = []
     pins_out: list[XschemPinPlacement] = []
     stub_idx = 0
 
@@ -195,31 +230,40 @@ def plan_xschem_ports_and_wires(
         if not entries:
             continue
         uniq_pts = list(dict.fromkeys((int(px), int(py)) for _, px, py, _ in entries))
-        span = (
-            (max(p[0] for p in uniq_pts) - min(p[0] for p in uniq_pts))
-            + (max(p[1] for p in uniq_pts) - min(p[1] for p in uniq_pts))
-            if len(uniq_pts) >= 2 else 0.0
-        )
+        span = (max(p[0] for p in uniq_pts) - min(p[0] for p in uniq_pts)) + (
+            max(p[1] for p in uniq_pts) - min(p[1] for p in uniq_pts)
+        ) if len(uniq_pts) >= 2 else 0.0
         routed: list[tuple[int, int, int, int]] | None = None
         if net not in stub_nets and span <= max_wire_span and len(uniq_pts) >= 2:
             if isinstance(plan_wires, Mapping) and plan_wires.get(net):
-                routed = _scale_plan_wires(plan_wires[net], scale, grid_step, placed_boxes)
+                routed = _scale_plan_wires(plan_wires[net], net, scale, grid_step, placed_boxes, pts_by_x, pts_by_y, all_segs)
             if routed is None:
-                routed = _route_orthogonal_clear(uniq_pts, placed_boxes, step)
-
+                routed = _route_orthogonal_clear(uniq_pts, net, placed_boxes, step, pts_by_x, pts_by_y, all_segs)
         if routed:
-            wires_out.extend((x1, y1, x2, y2, net) for x1, y1, x2, y2 in routed)
+            for x1, y1, x2, y2 in routed:
+                seg = (x1, y1, x2, y2, net)
+                wires_out.append(seg)
+                all_segs.append(seg)
         else:
             for owner, px, py, _ in entries:
                 stub_idx += 1
-                pins_out.append(_plan_outward_stub(owner, int(px), int(py), net, stub_idx, boxes=placed_boxes, box_by_owner=box_by_owner, step=step))
+                pp = _plan_outward_stub(
+                    owner, int(px), int(py), net, stub_idx, boxes=placed_boxes, box_by_owner=box_by_owner,
+                    step=step, pts_by_x=pts_by_x, pts_by_y=pts_by_y, all_segs=all_segs,
+                )
+                pins_out.append(pp)
+                if pp.leader_wire is not None:
+                    all_segs.append((*pp.leader_wire, net))
+                    ns = pt_nets.setdefault((pp.x, pp.y), set())
+                    if not ns:
+                        pts_by_x.setdefault(pp.x, []).append((pp.y, ns))
+                        pts_by_y.setdefault(pp.y, []).append((pp.x, ns))
+                    ns.add(net)
 
     env_x_min = min((min(b.x_min, b.x_max) for b in placed_boxes), default=0.0)
     env_x_max = max((max(b.x_min, b.x_max) for b in placed_boxes), default=0.0)
     env_y_min = min((min(b.y_min, b.y_max) for b in placed_boxes), default=0.0)
-
-    left_x = _snap_int(env_x_min - 3 * grid_step, grid_step)
-    right_x = _snap_int(env_x_max + 3 * grid_step, grid_step)
+    left_x, right_x = _snap_int(env_x_min - 3 * grid_step, grid_step), _snap_int(env_x_max + 3 * grid_step, grid_step)
     while not _point_clear(left_x, env_y_min, placed_boxes):
         left_x -= step
     while not _point_clear(right_x, env_y_min, placed_boxes):
@@ -241,5 +285,4 @@ def plan_xschem_ports_and_wires(
             used_y.add(ty)
             next_y = max(next_y, ty + 2 * step)
             pins_out.append(XschemPinPlacement(sym, rail_x, ty, 0, mir, f"p_{pname}", pname, None))
-
     return wires_out, pins_out

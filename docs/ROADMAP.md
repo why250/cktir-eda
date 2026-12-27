@@ -10,7 +10,7 @@
 
 ## 1. Active Near-Term Stage (`Phase 1` — Netlist-Only Complex IP -> Readable Schematic -> Truly Openable & CLI-Extractable Xschem Project)
 
-**Plan Gate (Wave 0–2):** [`docs/plans/phase1-xschem-usability-and-icproj-bridge-plan.md`](plans/phase1-xschem-usability-and-icproj-bridge-plan.md) — `Wave 0` (`#42`) and `Wave 1A/1B/1C` (`#43`–`#45`) merged; `Wave 2` (`#46`) joins `G1`–`G3`, `G6`, and `scripts/verify_serdes_native_xschem.py` (headless `G4`+`G5` script ready; user manual GUI spot-check replaces Agent GIF recording).
+**Plan Gate (Wave 0–2):** [`docs/plans/phase1-xschem-usability-and-icproj-bridge-plan.md`](plans/phase1-xschem-usability-and-icproj-bridge-plan.md) — `Wave 0` (`#42`), `Wave 1A/1B/1C` (`#43`–`#45`), `Wave 2` (`#46`), and headless `G5` policy update (`#47`) merged; `serdes_sky130` 71-file bundled sandbox audit hardening (`#48`: 2-char SKY130 `spiceprefix=X` refs, PDK BJT/diode parity, `bsrc` `V`/`I` param preservation, and foreign-net pin/wire collision avoidance) brings sandbox parity to `71/71` materialize + drill-down + zero `XX` violations (`68/71` full flattened SVS; remaining `3/71` verified 100% module-by-module parity, tracked in [`why250/cktir#165`](https://github.com/why250/cktir/issues/165)).
 
 **Objective:** Turn netlist-only multi-module IP (benchmark target: `why250/serdes_sky130`) into readable schematics and genuinely openable, `e`-key drillable, `xschem -n -s -q` CLI-extractable SKY130 Xschem projects.
 

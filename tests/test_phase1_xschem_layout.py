@@ -184,3 +184,34 @@ def test_edge_cases_empty_plan_and_duck_typed_plans() -> None:
     ):
         w, _ = plan_xschem_ports_and_wires(mod, placed_boxes=boxes, pin_coords=pin_coords, geometry_plan=gp)  # type: ignore[arg-type]
         assert w == [(40, -20, 120, -20, "vout")]
+
+
+def test_routed_wire_avoids_foreign_net_pin_and_stub_fallback_avoids_foreign_net() -> None:
+    """Regression: routed wires must not corner/pass over foreign pins, and crowded stubs never short foreign nets."""
+    mod = _sample_mod()
+    # Mirrors pfd_sc_prog: net 'up' connects (5940,630)->(6120,570) while 'vss' owns (6120,630) & (6120,600)
+    boxes = [
+        XschemObstacleBox(5905.0, 580.0, 5935.0, 620.0, "M1"),
+        XschemObstacleBox(6085.0, 580.0, 6115.0, 620.0, "M2"),
+    ]
+    pin_coords = {
+        "up": [("M1", 5940, 630, "D"), ("M2", 6120, 570, "D")],
+        "vss": [("M2", 6120, 630, "S"), ("M2", 6120, 600, "B")],
+    }
+    wires, _ = plan_xschem_ports_and_wires(mod, placed_boxes=boxes, pin_coords=pin_coords, geometry_plan=None)
+    for x1, y1, x2, y2, net in wires:
+        if net == "up":
+            for fx, fy in ((6120, 630), (6120, 600)):
+                assert not (y1 == y2 == fy and min(x1, x2) <= fx <= max(x1, x2))
+                assert not (x1 == x2 == fx and min(y1, y2) <= fy <= max(y1, y2))
+
+    # Crowded stubs inside a large instance box: t0 at (130,440) and t7 at (170,440) must NOT both land on (150,440)
+    big_boxes = [XschemObstacleBox(0.0, 300.0, 300.0, 700.0, "Xbig")]
+    pin_coords2 = {
+        "t0": [("Xbig", 130, 440, "t0")],
+        "t7": [("Xbig", 170, 440, "t7")],
+    }
+    _, pins2 = plan_xschem_ports_and_wires(mod, placed_boxes=big_boxes, pin_coords=pin_coords2, geometry_plan=None)
+    t0_stub = next(p for p in pins2 if p.sym_path == "devices/lab_pin.sym" and p.lab == "t0")
+    t7_stub = next(p for p in pins2 if p.sym_path == "devices/lab_pin.sym" and p.lab == "t7")
+    assert (t0_stub.x, t0_stub.y) != (t7_stub.x, t7_stub.y)

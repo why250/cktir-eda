@@ -246,7 +246,7 @@ def normalize_xschem_spiceprefix_ref(ref: str, *, sym_path: str) -> str:
     """Strip leading 'X' on SKY130 symbols carrying spiceprefix=X so Xschem emits XM1, not XXM1."""
     if not sym_path.lower().startswith("sky130_fd_pr/"):
         return ref
-    if len(ref) >= 3 and ref[0].upper() == "X" and ref[1].upper() in _SPICEPREFIX_X_KINDS:
+    if len(ref) >= 2 and ref[0].upper() == "X" and ref[1].upper() in _SPICEPREFIX_X_KINDS:
         return ref[1:]
     return ref
 
@@ -260,8 +260,14 @@ def resolve_xschem_device_symbol(
     attrs: list[str] = [f"name={dev.ref}"]
 
     if dev.kind == "bsrc":
-        expr = rp(dev.value or dev.params.get("expr", "V=0"))
-        attrs.append(f'value="{expr}"' if " " in expr else f"value={expr}")
+        raw_expr = dev.value or dev.params.get("expr")
+        if not raw_expr:
+            for bk in ("V", "I", "v", "i"):
+                if bk in dev.params:
+                    raw_expr = f"{bk.upper()}={dev.params[bk].strip(chr(34))}"
+                    break
+        expr = rp(raw_expr or "V=0")
+        attrs.append(_fmt_attr("value", expr))
         return _apply_xschem_ext(XschemSymbolSpec("cktir_bsrc.sym", dict(_BSRC_OFFSETS), attrs, _BSRC_SYM_TEXT), dev, ext_override)
 
     if dev.kind == "vswitch":
@@ -292,6 +298,22 @@ def resolve_xschem_device_symbol(
             attrs.append(_fmt_attr("L", format_sky130_micron_value(l_val) if is_sky130 else l_val))
             attrs.append(_fmt_attr("nf", rp(dev.params.get("nf", "1"))))
             attrs.append(_fmt_attr("mult", rp(dev.params.get("m", dev.params.get("mult", "1")))))
+            _append_extra_spice_params(attrs, dev, rp)
+            return _apply_xschem_ext(XschemSymbolSpec(pdk_sym, offsets, attrs), dev, ext_override)
+        if dev.kind in ("npn", "pnp"):
+            offsets = dict(_GENERIC_PIN_OFFSETS[_GENERIC_SYM_MAP[dev.kind]])
+            attrs.append(_fmt_attr("model", sym_model))
+            for k in ("area", "m", "mult"):
+                if k in dev.params:
+                    attrs.append(_fmt_attr(k, rp(dev.params[k])))
+            _append_extra_spice_params(attrs, dev, rp)
+            return _apply_xschem_ext(XschemSymbolSpec(pdk_sym, offsets, attrs), dev, ext_override)
+        if dev.kind == "diode":
+            offsets = dict(_GENERIC_PIN_OFFSETS["devices/diode.sym"]) if "A" in dev.pins else dict(_PDK_TWO_PIN_OFFSETS)
+            attrs.append(_fmt_attr("model", sym_model))
+            for k in ("area", "pj", "m", "mult"):
+                if k in dev.params:
+                    attrs.append(_fmt_attr(k, rp(dev.params[k])))
             _append_extra_spice_params(attrs, dev, rp)
             return _apply_xschem_ext(XschemSymbolSpec(pdk_sym, offsets, attrs), dev, ext_override)
 
@@ -400,6 +422,12 @@ def infer_kind_and_pins_from_sym(sym: str, attrs: Mapping[str, str]) -> tuple[st
             return "pmos", dict(_PDK_PMOS_OFFSETS)
         if "nfet" in low or "nmos" in low:
             return "nmos", dict(_PDK_MOS_OFFSETS)
+        if "pnp" in low:
+            return "pnp", dict(_GENERIC_PIN_OFFSETS["devices/pnp.sym"])
+        if "npn" in low:
+            return "npn", dict(_GENERIC_PIN_OFFSETS["devices/npn.sym"])
+        if "diode" in low:
+            return "diode", dict(_GENERIC_PIN_OFFSETS["devices/diode.sym"])
         if "cap" in low or "mim" in low:
             return "cap", dict(_PDK_TWO_PIN_OFFSETS)
         if "ind" in low:
