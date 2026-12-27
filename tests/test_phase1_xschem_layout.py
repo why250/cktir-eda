@@ -1,0 +1,186 @@
+"""Unit tests for Wave 1A Xschem wire scaling, ink-bounds avoidance, stubs, and boundary rails."""
+from __future__ import annotations
+
+import inspect
+from types import SimpleNamespace
+
+import pytest
+from cktir.model import Device, Module, Port
+from cktir.schematic.api import ModuleGeometryPlan as CktirGeometryPlan
+from cktir.schematic.api import PlacedSymbolPlan
+
+from cktir_eda._eda_routing import ModuleGeometryPlan as EdaGeometryPlan
+from cktir_eda.xschem_layout import XschemObstacleBox, XschemPinPlacement, plan_xschem_ports_and_wires
+
+
+def _seg_crosses_interior(x1: int, y1: int, x2: int, y2: int, box: XschemObstacleBox) -> bool:
+    bx0, bx1 = min(box.x_min, box.x_max), max(box.x_min, box.x_max)
+    by0, by1 = min(box.y_min, box.y_max), max(box.y_min, box.y_max)
+    if y1 == y2:
+        return (by0 < y1 < by1) and (max(min(x1, x2), bx0) < min(max(x1, x2), bx1))
+    if x1 == x2:
+        return (bx0 < x1 < bx1) and (max(min(y1, y2), by0) < min(max(y1, y2), by1))
+    return True
+
+
+def _point_in_box(x: int, y: int, box: XschemObstacleBox) -> bool:
+    bx0, bx1 = min(box.x_min, box.x_max), max(box.x_min, box.x_max)
+    by0, by1 = min(box.y_min, box.y_max), max(box.y_min, box.y_max)
+    return bx0 <= x <= bx1 and by0 <= y <= by1
+
+
+def _sample_mod() -> Module:
+    return Module(
+        name="amp",
+        ports={
+            "vin": Port("vin", "in"),
+            "vout": Port("vout", "out"),
+            "vbias": Port("vbias", "inout"),
+            "vdd": Port("vdd", "in", category="power"),
+            "vss": Port("vss", "in", category="ground"),
+        },
+        devices={
+            "M1": Device("M1", "nmos", "svt", {"D": "vout", "G": "vin", "S": "vss", "B": "vss"}),
+            "R1": Device("R1", "res", "", {"P": "vdd", "N": "vout"}, value="1k"),
+        },
+    )
+
+
+def test_public_api_contract_and_dataclasses() -> None:
+    sig = inspect.signature(plan_xschem_ports_and_wires)
+    assert list(sig.parameters) == ["mod", "placed_boxes", "pin_coords", "geometry_plan", "grid_step", "max_wire_span"]
+    assert sig.parameters["grid_step"].default == 20.0
+    assert sig.parameters["max_wire_span"].default == 320.0
+
+    box = XschemObstacleBox(0.0, 0.0, 40.0, 60.0, "M1")
+    pin = XschemPinPlacement("devices/ipin.sym", -60, 0, 0, 0, "p_vin", "vin", None)
+    with pytest.raises(AttributeError):
+        box.owner = "M2"  # type: ignore[misc]
+    with pytest.raises(AttributeError):
+        pin.x = 10  # type: ignore[misc]
+
+
+def test_10z2_wire_scaling_and_obstacle_preservation() -> None:
+    mod = _sample_mod()
+    boxes = [
+        XschemObstacleBox(0.0, -40.0, 40.0, 40.0, "M1"),
+        XschemObstacleBox(120.0, -40.0, 160.0, 40.0, "R1"),
+    ]
+    pin_coords = {"vout": [("M1", 40, -20, "D"), ("R1", 120, -20, "N")]}
+    gp = CktirGeometryPlan(
+        module_name="amp",
+        grid_step=10.0,
+        placements={"M1": PlacedSymbolPlan("M1", 10.0, 0.0), "R1": PlacedSymbolPlan("R1", 70.0, 0.0)},
+        wires={"vout": ((20.0, -10.0, 60.0, -10.0),)},
+        geometry_plan_version=2,
+    )
+    wires, _ = plan_xschem_ports_and_wires(mod, placed_boxes=boxes, pin_coords=pin_coords, geometry_plan=gp)
+    assert wires == [(40, -20, 120, -20, "vout")]
+
+
+def test_strict_interior_crossing_rejected_and_rerouted() -> None:
+    mod = _sample_mod()
+    boxes = [
+        XschemObstacleBox(0.0, -40.0, 40.0, 40.0, "M1"),
+        XschemObstacleBox(80.0, -60.0, 140.0, 60.0, "BLOCK"),
+        XschemObstacleBox(200.0, -40.0, 240.0, 40.0, "R1"),
+    ]
+    pin_coords = {"vout": [("M1", 40, 0, "D"), ("R1", 200, 0, "N")]}
+    gp = CktirGeometryPlan(
+        module_name="amp",
+        grid_step=10.0,
+        placements={},
+        wires={"vout": ((20.0, 0.0, 100.0, 0.0),)},  # scales to y=0 straight through BLOCK
+        geometry_plan_version=2,
+    )
+    wires, _ = plan_xschem_ports_and_wires(mod, placed_boxes=boxes, pin_coords=pin_coords, geometry_plan=gp)
+    assert wires, "Expected obstacle-free fallback wire around BLOCK"
+    for x1, y1, x2, y2, _ in wires:
+        for b in boxes:
+            assert not _seg_crosses_interior(x1, y1, x2, y2, b)
+
+
+def test_tightly_packed_boxes_fallback_to_outward_stubs() -> None:
+    mod = _sample_mod()
+    # Huge obstacle wall blocking all +-20*step detours between pins
+    boxes = [
+        XschemObstacleBox(0.0, -40.0, 40.0, 40.0, "M1"),
+        XschemObstacleBox(60.0, -1000.0, 140.0, 1000.0, "WALL"),
+        XschemObstacleBox(160.0, -40.0, 200.0, 40.0, "R1"),
+    ]
+    pin_coords = {"vout": [("M1", 40, 0, "D"), ("R1", 160, 0, "N")]}
+    wires, pins = plan_xschem_ports_and_wires(mod, placed_boxes=boxes, pin_coords=pin_coords, geometry_plan=None)
+    assert wires == []
+    lab_pins = [p for p in pins if p.sym_path == "devices/lab_pin.sym" and p.lab == "vout"]
+    assert len(lab_pins) == 2
+    for lp in lab_pins:
+        assert lp.leader_wire is not None
+        assert not any(_point_in_box(lp.x, lp.y, b) for b in boxes)
+
+
+def test_tier3_and_long_span_nets_truncated_to_stubs() -> None:
+    mod = _sample_mod()
+    boxes = [
+        XschemObstacleBox(0.0, -40.0, 40.0, 40.0, "M1"),
+        XschemObstacleBox(400.0, -40.0, 440.0, 40.0, "R1"),
+    ]
+    pin_coords = {
+        "vdd": [("M1", 20, -40, "D"), ("R1", 420, -40, "P")],
+        "vout": [("M1", 40, 0, "D"), ("R1", 400, 0, "N")],  # span = 360 > 320
+    }
+    wires, pins = plan_xschem_ports_and_wires(mod, placed_boxes=boxes, pin_coords=pin_coords, geometry_plan=None)
+    assert wires == []
+    stubs_by_net = {net: [p for p in pins if p.sym_path == "devices/lab_pin.sym" and p.lab == net] for net in ("vdd", "vout")}
+    assert len(stubs_by_net["vdd"]) == 2
+    assert len(stubs_by_net["vout"]) == 2
+
+
+def test_lab_pin_outward_orientation_and_20_unit_leader() -> None:
+    mod = _sample_mod()
+    boxes = [XschemObstacleBox(100.0, -40.0, 140.0, 40.0, "M1")]
+    pin_coords = {
+        "vin": [("M1", 100, 0, "G")],
+        "vout": [("M1", 140, 0, "D")],
+    }
+    _, pins = plan_xschem_ports_and_wires(mod, placed_boxes=boxes, pin_coords=pin_coords, geometry_plan=None)
+    vin_stub = next(p for p in pins if p.sym_path == "devices/lab_pin.sym" and p.lab == "vin")
+    vout_stub = next(p for p in pins if p.sym_path == "devices/lab_pin.sym" and p.lab == "vout")
+    assert (vin_stub.x, vin_stub.y, vin_stub.rot, vin_stub.mir) == (80, 0, 0, 0)
+    assert vin_stub.leader_wire == (100, 0, 80, 0)
+    assert (vout_stub.x, vout_stub.y, vout_stub.rot, vout_stub.mir) == (160, 0, 0, 1)
+    assert vout_stub.leader_wire == (140, 0, 160, 0)
+
+
+def test_boundary_rail_alignment_for_top_level_ports() -> None:
+    mod = _sample_mod()
+    boxes = [
+        XschemObstacleBox(0.0, -40.0, 40.0, 40.0, "M1"),
+        XschemObstacleBox(120.0, -40.0, 160.0, 40.0, "R1"),
+    ]
+    pin_coords = {"vin": [("M1", 0, 0, "G")], "vout": [("R1", 160, -20, "N")]}
+    _, pins = plan_xschem_ports_and_wires(mod, placed_boxes=boxes, pin_coords=pin_coords, geometry_plan=None)
+    ipins = [p for p in pins if p.sym_path == "devices/ipin.sym"]
+    opins = [p for p in pins if p.sym_path == "devices/opin.sym"]
+    iopins = [p for p in pins if p.sym_path == "devices/iopin.sym"]
+    assert len(ipins) == 3 and len({p.x for p in ipins}) == 1 and all(p.mir == 0 for p in ipins)
+    assert len(opins) == 1 and opins[0].x > 160 and opins[0].mir == 1
+    assert len(iopins) == 1 and iopins[0].x > 160
+    assert len({(p.x, p.y) for p in ipins + opins + iopins}) == len(ipins + opins + iopins)
+    for p in ipins + opins + iopins:
+        assert not any(_point_in_box(p.x, p.y, b) for b in boxes)
+
+
+def test_edge_cases_empty_plan_and_duck_typed_plans() -> None:
+    mod = _sample_mod()
+    wires, pins = plan_xschem_ports_and_wires(mod, placed_boxes=[], pin_coords={}, geometry_plan=None)
+    assert wires == []
+    assert len([p for p in pins if p.sym_path in ("devices/ipin.sym", "devices/opin.sym", "devices/iopin.sym")]) == 5
+
+    boxes = [XschemObstacleBox(0.0, -40.0, 40.0, 40.0, "M1"), XschemObstacleBox(120.0, -40.0, 160.0, 40.0, "R1")]
+    pin_coords = {"vout": [("M1", 40, -20, "D"), ("R1", 120, -20, "N")]}
+    for gp in (
+        EdaGeometryPlan(module_name="amp", grid_step=10.0, wires={"vout": [(20.0, -10.0, 60.0, -10.0)]}),
+        SimpleNamespace(grid_step=10.0, wires={"vout": [(20.0, -10.0, 60.0, -10.0)]}),
+    ):
+        w, _ = plan_xschem_ports_and_wires(mod, placed_boxes=boxes, pin_coords=pin_coords, geometry_plan=gp)  # type: ignore[arg-type]
+        assert w == [(40, -20, 120, -20, "vout")]
