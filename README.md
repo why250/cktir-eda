@@ -11,7 +11,7 @@ Ring-3 external EDA and interchange plugin suite for [CktIR](https://github.com/
 | Repository | Subspace / Role | Core Responsibility | Install |
 |---|---|---|---|
 | **[`why250/cktir`](https://github.com/why250/cktir)** | $\mathcal{E} \oplus \mathcal{M}$ · Language Kernel & Contracts | Coordinate-free Circuit IR (`cktir/v0.2`), zero-hash `semantics` & `G_sig` verification, `1-WL SVS`, `ngspice`/`Xyce` `@spec` signoff kernel, MCP server (`11` core / `21` full), and `API_VERSION = 2` plugin protocols (zero runtime deps; built-in `spice`, `sky130`, `rnl`) | `pip install cktir` |
-| **[`why250/cktir-flow`](https://github.com/why250/cktir-flow)** | $\mathcal{T} \to \mathcal{G}_{\text{gauge}}$ · Schematic Compiler | Deterministic analog/mixed-signal schematic placement (`P1–P7` + MILP), negotiated orthogonal routing, zero-trust Layer D auditing, `ModuleGeometryPlan` handoff, and interactive Web Viewer | `pip install "cktir[schematic]"` |
+| **[`why250/cktir-flow`](https://github.com/why250/cktir-flow)** | $\mathcal{T} \to \mathcal{G}_{\text{gauge}}$ · Schematic Compiler | Pure-Python $\Lambda = 10\mathbb{Z}^2$ single-kernel schematic compiler (`auto_sketch`, `*.sketch.json` / `*.geom.json`), stateful MCP & `--llm` synthesis, Union-Find SVS referee, `ModuleGeometryPlan v2` handoff, and offline Web Viewer | `pip install "cktir[schematic]"` |
 | **[`why250/cktir-eda`](https://github.com/why250/cktir-eda)** *(this repo)* | Ring-3 · Native EDA & Interchange Bridges | Bidirectional `Xschem`, `KiCad`, and `LTspice` frontends/backends, `VLSIR` & physical `layout_constraints`, plus `flow-rnl` / `flow-canvas` / `eda_source_v3` geometry exporters | `pip install "cktir[eda]"` |
 
 ## Installation
@@ -82,6 +82,10 @@ All 16 `(source EDA -> CktIR -> target EDA -> re-import)` pairs pass `L1` (`1-WL
 
 ## Roadmap
 
+- **Post-`v0.5.0` (`main`)**:
+  - **$10\mathbb{Z}^2$ Sketch Lockfile & Xschem Grid Integration (`#35`–`#37`)**: 2× scaling of `cktir-flow` $10\mathbb{Z}^2$ geometry onto native Xschem grid, wiring `12/12` SKY130 SerDes 5G and `8/8` SG13G2 FPLL Sketch lockfiles into the live Pages showcase.
+  - **Touchstone 1 Visual De-gauging Hard Gate**: Upgraded `xschem_degauge.py` from retired `semantic-layout-plan-v3` to coordinate-free `cktir-degauge-hints-v1` + `Module.semantics.blocks`, and enabled `cktir-flow@main` roundtrip verification in CI with zero skips.
+  - **Cross-Repo Milestones**: See [`why250/cktir` Touchstone 1–4 Status](https://github.com/why250/cktir#roadmap-status) and [`why250/cktir-flow` ROADMAP (`M1–M17`)](https://github.com/why250/cktir-flow/blob/main/docs/ROADMAP.md).
 - **Completed (`v0.5.0`)**: Ring-3 consolidation (`interop_vlsir` & `layout_constraints` migrated from `cktir`; `flow-rnl`, `flow-canvas`, and `eda_source_v3` migrated from `cktir-flow`), SSOT `cktir.semantics` consumption in the Auto vs. Semantics SKY130 SerDes + SG13G2 FPLL showcase (`#19–#24`)
 - **Completed (`v0.4.0`)**: Full `K`/`S`/`B` primitive and modeled passive roundtrips across KiCad & LTspice with `4×4` SerDes verification
 - **Completed (`v0.3.0`)**: [Bidirectional EDA Frontends, `extensions` Passthrough & 4×4 Compatibility Matrix Plan](docs/archive/bidirectional-frontends-and-4x4-matrix-plan.md) (`F1–F4`)

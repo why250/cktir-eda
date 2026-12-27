@@ -62,11 +62,22 @@ class XschemFrontend:
         written = write_design_to_ckt_json(design, out)
         if (emit_plan or lift_notes) and written:
             degauged = degauge_xschem_sch(sch_path, design.root)
+            top_path = written[0]
+            doc = json.loads(top_path.read_text(encoding="utf-8"))
+            sem = dict(doc.get("semantics") or {"schema": "cktir-semantics/v0.2"})
+            sem_dirty = False
             if lift_notes and degauged.intent_notes:
-                top_path = written[0]
-                doc = json.loads(top_path.read_text(encoding="utf-8"))
-                sem = dict(doc.get("semantics") or {"schema": "cktir-semantics/v0.2"})
                 sem["intent_notes"] = list(degauged.intent_notes)
+                sem_dirty = True
+            if emit_plan and degauged.semantics_blocks and "blocks" not in sem:
+                sem["blocks"] = list(degauged.semantics_blocks)
+                sem_dirty = True
+            if emit_plan and degauged.mid_rails:
+                rails = dict(sem.get("rails") or {})
+                rails.setdefault("mid", list(degauged.mid_rails))
+                sem["rails"] = rails
+                sem_dirty = True
+            if sem_dirty:
                 doc["semantics"] = sem
                 top_path.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
             if emit_plan:
