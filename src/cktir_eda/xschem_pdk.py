@@ -1,6 +1,7 @@
 """PDK symbol catalog (sky130/gf180mcu/ihp_sg13g2) and SerDes K/S/B primitive stubs for Xschem."""
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -195,6 +196,61 @@ def _apply_xschem_ext(spec: XschemSymbolSpec, dev: Device, ext: Mapping[str, obj
     return XschemSymbolSpec(sym, offsets, attrs, spec.inline_sym_text if sym == spec.sym_path else None)
 
 
+_SI_NUM_RE = re.compile(r"^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*([a-zA-Z\u00b5]*)$")
+_SKY130_UM_SCALE: dict[str, float] = {
+    "m": 1e3, "u": 1.0, "um": 1.0, "\u00b5": 1.0, "\u00b5m": 1.0,
+    "n": 1e-3, "nm": 1e-3, "p": 1e-6, "pm": 1e-6, "f": 1e-9, "fm": 1e-9,
+}
+_SPICEPREFIX_X_KINDS = frozenset({"M", "R", "C", "L", "D", "Q"})
+
+
+def format_sky130_micron_value(val: str) -> str:
+    """Convert SI-suffixed or scientific-meter geometry strings to dimensionless SKY130 microns."""
+    s = val.strip()
+    if not s or (s.startswith("{") and s.endswith("}")):
+        return s
+    m = _SI_NUM_RE.match(s)
+    if not m:
+        return s
+    num_s, suf = m.group(1), m.group(2).lower()
+    num = float(num_s)
+    if num < 0:
+        return s
+    if num == 0.0:
+        return "0"
+    if not suf:
+        um = num * 1e6 if ("e" in num_s.lower() and abs(num) < 1e-3) else num
+    elif suf in _SKY130_UM_SCALE:
+        um = num * _SKY130_UM_SCALE[suf]
+    else:
+        return s
+    out = f"{um:.9f}".rstrip("0").rstrip(".")
+    return out if out and out != "-0" else "0"
+
+
+def sky130_micron_to_si(val: str) -> str:
+    """Convert dimensionless SKY130 micron geometry strings back to SI 'u' suffix for SVS parity."""
+    s = val.strip()
+    if not s or (s.startswith("{") and s.endswith("}")):
+        return s
+    m = _SI_NUM_RE.match(s)
+    if not m or m.group(2):
+        return s
+    num = float(m.group(1))
+    if num <= 0 or ("e" in m.group(1).lower() and abs(num) < 1e-3):
+        return s
+    return f"{s}u"
+
+
+def normalize_xschem_spiceprefix_ref(ref: str, *, sym_path: str) -> str:
+    """Strip leading 'X' on SKY130 symbols carrying spiceprefix=X so Xschem emits XM1, not XXM1."""
+    if not sym_path.lower().startswith("sky130_fd_pr/"):
+        return ref
+    if len(ref) >= 3 and ref[0].upper() == "X" and ref[1].upper() in _SPICEPREFIX_X_KINDS:
+        return ref[1:]
+    return ref
+
+
 def resolve_xschem_device_symbol(
     dev: Device, *, pdk: str | None = None, module_params: Mapping[str, str] | None = None,
     ext_override: Mapping[str, object] | None = None,
@@ -224,12 +280,16 @@ def resolve_xschem_device_symbol(
     pdk_sym = _pdk_sym_path(md, pdk) if md else None
 
     if pdk_sym is not None:
-        sym_model = md[len("sky130_fd_pr__"):] if (pdk_sym.startswith("sky130_fd_pr/") and md.lower().startswith("sky130_fd_pr__")) else md
+        is_sky130 = pdk_sym.startswith("sky130_fd_pr/")
+        attrs[0] = f"name={normalize_xschem_spiceprefix_ref(dev.ref, sym_path=pdk_sym)}"
+        sym_model = md[len("sky130_fd_pr__"):] if (is_sky130 and md.lower().startswith("sky130_fd_pr__")) else md
         if dev.kind in ("nmos", "pmos"):
             offsets = dict(_PDK_PMOS_OFFSETS if dev.kind == "pmos" else _PDK_MOS_OFFSETS)
             attrs.append(_fmt_attr("model", sym_model))
-            attrs.append(_fmt_attr("W", rp(dev.params.get("w", dev.params.get("W", "1u")))))
-            attrs.append(_fmt_attr("L", rp(dev.params.get("l", dev.params.get("L", "180n")))))
+            w_val = rp(dev.params.get("w", dev.params.get("W", "1u")))
+            l_val = rp(dev.params.get("l", dev.params.get("L", "180n")))
+            attrs.append(_fmt_attr("W", format_sky130_micron_value(w_val) if is_sky130 else w_val))
+            attrs.append(_fmt_attr("L", format_sky130_micron_value(l_val) if is_sky130 else l_val))
             attrs.append(_fmt_attr("nf", rp(dev.params.get("nf", "1"))))
             attrs.append(_fmt_attr("mult", rp(dev.params.get("m", dev.params.get("mult", "1")))))
             _append_extra_spice_params(attrs, dev, rp)
@@ -250,7 +310,8 @@ def resolve_xschem_device_symbol(
         is_sky_var = sym_low.startswith("sky130_fd_pr/cap_var_")
         for k_src, k_dst in (("w", "W"), ("l", "L"), ("mf", "MF" if is_sky_mim else "mf"), ("vm", "VM" if is_sky_var else "vm"), ("m", "m"), ("mult", "mult")):
             if k_src in dev.params:
-                attrs.append(_fmt_attr(k_dst, rp(dev.params[k_src])))
+                pv = rp(dev.params[k_src])
+                attrs.append(_fmt_attr(k_dst, format_sky130_micron_value(pv) if (is_sky130 and k_src in ("w", "l")) else pv))
         if is_sky_mim and "MF" not in {a.split("=", 1)[0] for a in attrs} and "m" in dev.params:
             attrs.append(_fmt_attr("MF", rp(dev.params["m"])))
         if is_sky_var and "VM" not in {a.split("=", 1)[0] for a in attrs} and "m" in dev.params:
