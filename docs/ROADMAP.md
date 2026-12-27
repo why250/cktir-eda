@@ -1,0 +1,55 @@
+# `cktir-eda` Active Roadmap & Phase 1 Anti-Drift Charter
+
+> **Single-page status truth** for humans and agents working in `why250/cktir-eda`. Canonical tri-repo policy lives in [`why250/cktir/docs/architecture.md#strategic-positioning-differentiation-and-anti-wheel-reinvention`](https://github.com/why250/cktir/blob/main/docs/architecture.md#strategic-positioning-differentiation-and-anti-wheel-reinvention).
+
+- **Last updated:** `2026-12-27`
+- **Baseline:** `cktir-eda` `v0.5.0+` (`main@ab8b9a1`), `cktir>=5.2.0` (verified with `cktir 6.0.0` `main@6919443`), `cktir-flow` `v0.30.0` + M18 (`main@9580817`, **frozen Post-M18 Maintenance Mode**)
+- **Ecosystem allocation:** Primary investment pillar (`~45%` ecosystem effort) alongside `why250/cktir` (`~45%`); `why250/cktir-flow` (`<= 10%` Maintenance Mode)
+
+---
+
+## 1. Active Near-Term Stage (`Phase 1` — Netlist-Only Complex IP -> Readable Schematic -> Truly Openable & CLI-Extractable Xschem Project)
+
+**Objective:** Turn netlist-only multi-module IP (benchmark target: `why250/serdes_sky130`) into readable schematics and genuinely openable, `e`-key drillable, `xschem -n -s -q` CLI-extractable SKY130 Xschem projects.
+
+### Dual-Channel `ModuleGeometryPlan v2` Architecture
+
+Both automated batch layout and optional interactive polish converge onto the single `ModuleGeometryPlan v2` contract (`cktir.schematic.api`) before `XschemBackend` emits `.sch` / `.sym` / `xschemrc`:
+
+1. **Upstream IR De-gauging & Folding (`why250/cktir`)**: Import and decompose flat/large SPICE netlists toward `<= 20` logical symbols per sheet, fold bused device/instance arrays and parallel fingers, and attach `Module.semantics` tier hints.
+2. **Channel A — Default Headless Batch (`why250/cktir-flow`, frozen Post-M18)**: Compile `ModuleGeometryPlan v2` (`grid_step=10.0`) deterministically in `<20 ms` (`auto_sketch` or pinned `*.geom.json` lockfiles) for CI and multi-sheet batch generation.
+3. **Channel B — Optional External Interactive/Agent Polish (`analog-canvas` -> `cktir-eda`)**: Open cleaned structural SPICE in an independent local `cascode-ai/analog-canvas` (`AGPL-3.0-only`) instance for human or Agent layout polish, save the user's `.icproj.json` circuit data file, and import placements, `D4` orientations, and wire polylines via Track 1B into the same `ModuleGeometryPlan v2` contract. Zero AGPL-3.0 code or symbol artwork is vendored.
+
+### Three Clean-Room Readability Rules (Enforced Across Channels A & B)
+
+1. **`<= 20` logical symbols per sheet** (achieved via upstream `cktir` hierarchy decomposition and array/finger folding before rendering).
+2. **`> ~4`-pitch Tier-3 net truncation**: Power/ground rails, bulk ties, clocks, and long-span bias/control nets become outward-facing local `lab_pin.sym` stubs instead of sheet-spanning solid wires.
+3. **Xschem symbol ink-bounds obstacle avoidance**: Wires route around symbol bounding boxes rather than cutting through device bodies.
+
+### Track 1A — Close the 5 `XschemBackend` Last-Mile Usability & Native CLI Extraction Gaps
+
+| Gate | Exact `file:symbol` Scope | Gap to Close | Acceptance Criteria |
+|---|---|---|---|
+| **G1** | `src/cktir_eda/backend_xschem.py:XschemBackend.render_xschem_sch` | `gp_inst` is currently queried only `if use_folded else None`, piling non-folded hierarchical sub-instances into a vertical column at `inst_x = 120` | Unconditionally consume `geometry_plan.placements` for `mod.instances` (preserving left-to-right signal flow), with overlap-free grid fallback only when absent |
+| **G2** | `src/cktir_eda/backend_xschem.py:XschemBackend.render_xschem_sch`, `src/cktir_eda/_eda_routing.py:route_nets_orthogonal` | Upstream `geometry_plan.wires` are currently discarded; local re-routing ignores symbol bounding boxes and drops to stubs when `max_tracks=60` saturates | Translate/scale `geometry_plan.wires` (`10Z^2 -> 20` Xschem grid), avoid symbol ink-bounds, and apply Tier-3 `> ~4`-pitch stub truncation |
+| **G3** | `src/cktir_eda/backend_xschem.py:XschemBackend.render_xschem_sch` (`_emit_pin_sym`) | `_emit_pin_sym` stamps `ipin`/`opin`/`lab_pin` directly at `(px, py)` with hardcoded `0 0` (`R0`), overlapping device/subcircuit bodies | Place top-level `ipin`/`opin`/`iopin` on clean left/right schematic boundary rails and emit outward-oriented `lab_pin.sym` short leader stubs with zero symbol overlap |
+| **G4** | `src/cktir_eda/xschem_pdk.py`, `src/cktir_eda/xschem_extract.py` | `verify_eda_roundtrip_svs` checks the emitted companion `.spice` file (`verification_method="companion_netlist"`) rather than real `xschem` binary extraction | Add a real `xschem -n -s -q` CLI netlist extraction gate against `$PDK_ROOT` (`sky130A/libs.tech/xschem`), passing `1-WL SVS` and `ngspice` DC/AC parity on representative `why250/serdes_sky130` blocks (`ctle_5g`, `slicer_5g`, `lc_vco_5g`) |
+| **G5** | Live GUI Sign-Off | `cktir/README.md` still has an unfilled 15s Xschem GUI drill-down demo slot | Open generated SKY130 SerDes projects in real Xschem GUI, press `e` across hierarchy levels with zero missing-symbol red boxes, and record the 15s drill-down GIF |
+
+### Track 1B — Clean-Room `analog-canvas` `.icproj.json -> ModuleGeometryPlan v2` Coordinate Reader
+
+- Add a lightweight Apache-2.0 clean-room adapter reading user-authored `.icproj.json` instance placements, `D4` orientations, and wire polylines into `ModuleGeometryPlan v2` for one-command `XschemBackend` materialization.
+- **Boundary rule:** Never track or reverse-engineer `analog-canvas` runtime internals or vendor AGPL-3.0 assets; keep `flow-rnl` (`RNL 0.4`) and `flow-canvas` as general-purpose open geometry exporters (legacy `rnl core 0.6` compatibility is retired).
+
+---
+
+## 2. Deferred Long-Term Stage (`Phase 2+`) & Permanent Non-Goals
+
+- **Deferred (`Phase 2+`, blocked until Phase 1 Gates G1–G5 pass):**
+  - Automated electrical-preserving cross-PDK `gm/Id` re-sizing (`SKY130` <-> `IHP SG13G2` <-> `GF180MCU`).
+  - Spectre (`.scs`) / CDL / commercial EDA de-gauging frontends and backends.
+- **Permanent Non-Goals:**
+  - Rebuilding an interactive GUI schematic editor (delegate to `xschem` and external `analog-canvas`).
+  - Forking AGPL-3.0 `analog-canvas` or bundling Node.js runtimes.
+  - Opening `cktir-flow` `M19+` aesthetic/typesetting milestones (enforced by CI freeze guard in `why250/cktir-flow/tests/test_packaging_hygiene.py`).
+  - Rebuilding a physical layout engine (export constraints to ALIGN / KLayout / Netgen).
