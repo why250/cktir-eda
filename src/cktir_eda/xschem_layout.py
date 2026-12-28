@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from statistics import median
 
 from cktir.model import Module
@@ -10,7 +10,7 @@ from cktir.schematic.api import ModuleGeometryPlan, classify_visual_nets
 
 from .xschem_sym import xschem_sym_pin_dirs
 
-__all__ = ["XschemObstacleBox", "XschemPinPlacement", "plan_xschem_ports_and_wires"]
+__all__ = ["XschemObstacleBox", "XschemPinPlacement", "compact_geometry_plan_columns", "plan_xschem_ports_and_wires"]
 
 _EPS = 1e-6
 _PORT_SYMS = {"in": "devices/ipin.sym", "out": "devices/opin.sym", "inout": "devices/iopin.sym"}
@@ -178,6 +178,12 @@ def _route_orthogonal_clear(
         clean = _dedup_segs([(x_lo, ty, x_hi, ty), *((px, py, px, ty) for px, py in pts if py != ty)])
         if clean and not any(_seg_blocked(a, b, c, d, net, boxes, pts_by_x, pts_by_y, all_segs) for a, b, c, d in clean):
             return clean
+    base_x, y_lo, y_hi = _snap_int(float(median(xs)), float(step)), min(ys), max(ys)
+    for dx in [0, *(sgn * k * step for k in range(1, 21) for sgn in (-1, 1))]:
+        tx = base_x + dx
+        clean = _dedup_segs([(tx, y_lo, tx, y_hi), *((px, py, tx, py) for px, py in pts if px != tx)])
+        if clean and not any(_seg_blocked(a, b, c, d, net, boxes, pts_by_x, pts_by_y, all_segs) for a, b, c, d in clean):
+            return clean
     return None
 
 
@@ -215,10 +221,13 @@ def plan_xschem_ports_and_wires(
 ) -> tuple[list[tuple[int, int, int, int, str]], list[XschemPinPlacement]]:
     """Plan obstacle-free Xschem wires, outward lab_pin stubs, and left/right boundary port rails."""
     step, box_by_owner = max(1, int(round(grid_step))), {b.owner: b for b in placed_boxes}
-    stub_nets = set(classify_visual_nets(mod).tier3_stub_nets)
+    net_cls = classify_visual_nets(mod)
+    stub_nets = set(net_cls.tier3_stub_nets)
+    tier1_nets = set(net_cls.tier1_signal_nets)
     plan_wires = getattr(geometry_plan, "wires", None) if geometry_plan is not None else None
     plan_step = float(getattr(geometry_plan, "grid_step", grid_step) or grid_step) if geometry_plan is not None else grid_step
     scale = (grid_step / plan_step) if 0.0 < plan_step < grid_step else 1.0
+    eff_max_span = max_wire_span * scale
 
     pt_nets: dict[tuple[int, int], set[str]] = {}
     for n, entries in pin_coords.items():
@@ -244,7 +253,7 @@ def plan_xschem_ports_and_wires(
             max(p[1] for p in uniq_pts) - min(p[1] for p in uniq_pts)
         ) if len(uniq_pts) >= 2 else 0.0
         routed: list[tuple[int, int, int, int]] | None = None
-        if net not in stub_nets and span <= max_wire_span and len(uniq_pts) >= 2:
+        if net not in stub_nets and len(uniq_pts) >= 2 and (net in tier1_nets or span <= eff_max_span):
             if isinstance(plan_wires, Mapping) and plan_wires.get(net):
                 routed = _scale_plan_wires(
                     plan_wires[net], net, scale, grid_step, placed_boxes, pts_by_x, pts_by_y, all_segs, required_pts=uniq_pts,
@@ -275,7 +284,16 @@ def plan_xschem_ports_and_wires(
     env_x_min = min((min(b.x_min, b.x_max) for b in placed_boxes), default=0.0)
     env_x_max = max((max(b.x_min, b.x_max) for b in placed_boxes), default=0.0)
     env_y_min = min((min(b.y_min, b.y_max) for b in placed_boxes), default=0.0)
-    left_x, right_x = _snap_int(env_x_min - 3 * grid_step, grid_step), _snap_int(env_x_max + 3 * grid_step, grid_step)
+    left_clear_x, right_clear_x = env_x_min, env_x_max
+    for pp in pins_out:
+        if pp.sym_path == "devices/lab_pin.sym":
+            text_w = max(40.0, len(pp.lab) * 8.0 + 16.0)
+            if pp.mir == 0:
+                left_clear_x = min(left_clear_x, float(pp.x) - text_w)
+            else:
+                right_clear_x = max(right_clear_x, float(pp.x) + text_w)
+    left_x = _snap_int(min(env_x_min - 3 * grid_step, left_clear_x - 2 * grid_step), grid_step)
+    right_x = _snap_int(max(env_x_max + 3 * grid_step, right_clear_x + 2 * grid_step), grid_step)
     while not _point_clear(left_x, env_y_min, placed_boxes):
         left_x -= step
     while not _point_clear(right_x, env_y_min, placed_boxes):
@@ -300,3 +318,33 @@ def plan_xschem_ports_and_wires(
             next_y = max(next_y, ty + 2 * step)
             pins_out.append(XschemPinPlacement(sym, rail_x, ty, 0, mir, f"p_{pname}", pname, None))
     return wires_out, pins_out
+
+
+def compact_geometry_plan_columns(
+    geometry_plan: ModuleGeometryPlan | None,
+    *,
+    plan_scale: float,
+    grid_step: float = 20.0,
+    min_cols: int = 3,
+    gap_threshold: float = 400.0,
+    max_col_pitch: float = 280.0,
+) -> ModuleGeometryPlan | None:
+    """Compact over-expanded upstream X columns (e.g. 480-unit scaled pitch -> <=280)."""
+    placements = getattr(geometry_plan, "placements", None) if geometry_plan is not None else None
+    if not placements:
+        return geometry_plan
+    raw_xs = sorted({float(_snap_int(float(p.x) * plan_scale, grid_step)) for p in placements.values()})
+    if len(raw_xs) < min_cols or not any((b - a) >= gap_threshold for a, b in zip(raw_xs, raw_xs[1:], strict=False)):
+        return geometry_plan
+    acc = raw_xs[0]
+    x_remap: dict[float, float] = {raw_xs[0]: acc}
+    for prev_x, cur_x in zip(raw_xs, raw_xs[1:], strict=False):
+        acc += min(cur_x - prev_x, max_col_pitch)
+        x_remap[cur_x] = float(_snap_int(acc, grid_step))
+    if not any(x_remap[k] != k for k in x_remap):
+        return geometry_plan
+    new_pl = {
+        k: replace(p, x=x_remap.get(float(_snap_int(float(p.x) * plan_scale, grid_step)), float(p.x) * plan_scale) / plan_scale)
+        for k, p in placements.items()
+    }
+    return replace(geometry_plan, placements=new_pl, wires={})

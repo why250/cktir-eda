@@ -126,13 +126,32 @@ def test_tier3_and_long_span_nets_truncated_to_stubs() -> None:
     ]
     pin_coords = {
         "vdd": [("M1", 20, -40, "D"), ("R1", 420, -40, "P")],
-        "vout": [("M1", 40, 0, "D"), ("R1", 400, 0, "N")],  # span = 360 > 320
+        "vout": [("M1", 40, 0, "D"), ("R1", 400, 0, "N")],  # Tier-1 signal net stays continuously routed
+        "aux_ctrl": [("M1", 0, 20, "G"), ("R1", 440, 20, "P")],  # non-Tier-1 span = 440 > 320 -> stubs
     }
     wires, pins = plan_xschem_ports_and_wires(mod, placed_boxes=boxes, pin_coords=pin_coords, geometry_plan=None)
-    assert wires == []
-    stubs_by_net = {net: [p for p in pins if p.sym_path == "devices/lab_pin.sym" and p.lab == net] for net in ("vdd", "vout")}
+    assert any(w[4] == "vout" for w in wires), "Tier-1 signal net 'vout' must remain continuously routed"
+    assert not any(w[4] == "vdd" for w in wires)
+    assert not any(w[4] == "aux_ctrl" for w in wires)
+    stubs_by_net = {net: [p for p in pins if p.sym_path == "devices/lab_pin.sym" and p.lab == net] for net in ("vdd", "aux_ctrl")}
     assert len(stubs_by_net["vdd"]) == 2
-    assert len(stubs_by_net["vout"]) == 2
+    assert len(stubs_by_net["aux_ctrl"]) == 2
+
+
+def test_boundary_rails_clear_outward_lab_pin_text() -> None:
+    mod = _sample_mod()
+    boxes = [XschemObstacleBox(100.0, -40.0, 140.0, 40.0, "M1")]
+    pin_coords = {
+        "very_long_input_net": [("M1", 100, 0, "G")],
+        "very_long_output_net": [("M1", 140, 0, "D")],
+    }
+    _, pins = plan_xschem_ports_and_wires(mod, placed_boxes=boxes, pin_coords=pin_coords, geometry_plan=None)
+    left_stub = next(p for p in pins if p.sym_path == "devices/lab_pin.sym" and p.lab == "very_long_input_net")
+    right_stub = next(p for p in pins if p.sym_path == "devices/lab_pin.sym" and p.lab == "very_long_output_net")
+    ipins = [p for p in pins if p.sym_path == "devices/ipin.sym"]
+    opins = [p for p in pins if p.sym_path == "devices/opin.sym"]
+    assert all(p.x <= left_stub.x - 160 for p in ipins), f"ipin rail too close to left lab_pin: {ipins} vs {left_stub}"
+    assert all(p.x >= right_stub.x + 160 for p in opins), f"opin rail too close to right lab_pin: {opins} vs {right_stub}"
 
 
 def test_lab_pin_outward_orientation_and_20_unit_leader() -> None:

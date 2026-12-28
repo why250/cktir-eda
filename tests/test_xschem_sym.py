@@ -102,3 +102,22 @@ def test_topology_assisted_inout_direction_inference() -> None:
     layout = classify_xschem_pins(mod)
     assert layout.left_inputs == ("sig_1",)
     assert layout.right_outputs == ("node_x",)
+
+
+def test_symname_does_not_collide_with_top_power_pin_label() -> None:
+    import re
+
+    mod = Module(
+        name="serdes_rx_ctle_shunt_5g_pdk",
+        ports={
+            "vdd": Port(name="vdd", direction="inout"),
+            "vss": Port(name="vss", direction="inout"),
+            "inp": Port(name="inp", direction="inout"),
+            "outp": Port(name="outp", direction="inout"),
+        },
+    )
+    sym_text, _ = render_xschem_sym(mod, grid_step=20.0)
+    symname_m = re.search(r"T \{@symname\} (-?\d+) (-?\d+)", sym_text)
+    vdd_m = re.search(r"T \{vdd\} (-?\d+) (-?\d+)", sym_text)
+    assert symname_m is not None and vdd_m is not None
+    assert int(symname_m.group(2)) - int(vdd_m.group(2)) >= 18
