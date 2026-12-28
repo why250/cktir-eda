@@ -17,8 +17,8 @@ from .icproj_geometry import load_icproj_geometry_plans
 from .xschem_extract import _extract_xschem_sch_design, _norm_design_for_xschem_svs, verify_xschem_extraction
 from .xschem_layout import (
     XschemObstacleBox,
-    _plan_outward_stub,
     compact_geometry_plan_columns,
+    finalize_xschem_port_taps_and_stubs,
     plan_xschem_ports_and_wires,
 )
 from .xschem_pdk import fmt_xschem_attr, infer_pdk, resolve_xschem_device_symbol
@@ -407,37 +407,16 @@ class XschemBackend:
         routed_wires, pin_placements = plan_xschem_ports_and_wires(
             mod, placed_boxes=placed_boxes, pin_coords=pin_coords_by_net, geometry_plan=geometry_plan,
         )
-        wire_nets = {w[4] for w in routed_wires}
-        stub_nets_emitted = {p.lab for p in pin_placements if p.sym_path == "devices/lab_pin.sym"}
-        box_by_owner = {b.owner: b for b in placed_boxes}
-        tap_idx = len(pin_placements)
-        for pnet in sorted(port_names & wire_nets - stub_nets_emitted):
-            if pin_coords_by_net.get(pnet):
-                owner, px, py, _ = pin_coords_by_net[pnet][0]
-                tap_idx += 1
-                pin_placements.append(_plan_outward_stub(owner, px, py, pnet, tap_idx, boxes=placed_boxes, box_by_owner=box_by_owner, step=20))
+        pin_placements = finalize_xschem_port_taps_and_stubs(
+            port_names=port_names, pin_coords_by_net=pin_coords_by_net, all_pin_coords=all_pin_coords,
+            routed_wires=routed_wires, pin_placements=pin_placements, placed_boxes=placed_boxes, step=20,
+        )
         for x1, y1, x2, y2, net in routed_wires:
             lines.append(f"N {x1} {y1} {x2} {y2} {{lab={net}}}")
-        occ_pts: dict[tuple[int, int], set[str]] = {(int(k[0]), int(k[1])): set(v) for k, v in all_pin_coords.items()}
-        for x1, y1, x2, y2, net in routed_wires:
-            occ_pts.setdefault((x1, y1), set()).add(net)
-            occ_pts.setdefault((x2, y2), set()).add(net)
         for pp in pin_placements:
-            px_out, py_out, rot_out, mir_out, lw = pp.x, pp.y, pp.rot, pp.mir, pp.leader_wire
-            if lw is not None and any(n != pp.lab for n in occ_pts.get((px_out, py_out), ())):
-                sx, sy = lw[0], lw[1]
-                for ddx, ddy in ((-20, 0), (20, 0), (0, -20), (0, 20), (-40, 0), (40, 0)):
-                    cx, cy = sx + ddx, sy + ddy
-                    if not any(n != pp.lab for n in occ_pts.get((cx, cy), ())) and not any(
-                        min(b.x_min, b.x_max) <= cx <= max(b.x_min, b.x_max) and min(b.y_min, b.y_max) <= cy <= max(b.y_min, b.y_max)
-                        for b in placed_boxes
-                    ):
-                        px_out, py_out, mir_out, lw = cx, cy, (1 if ddx > 0 else 0), (sx, sy, cx, cy)
-                        break
-            occ_pts.setdefault((px_out, py_out), set()).add(pp.lab)
-            if lw is not None:
-                lines.append(f"N {lw[0]} {lw[1]} {lw[2]} {lw[3]} {{lab={pp.lab}}}")
-            lines.append(f"C {{{pp.sym_path}}} {px_out} {py_out} {rot_out} {mir_out} {{name={pp.name} lab={pp.lab}}}")
+            if pp.leader_wire is not None:
+                lines.append(f"N {pp.leader_wire[0]} {pp.leader_wire[1]} {pp.leader_wire[2]} {pp.leader_wire[3]} {{lab={pp.lab}}}")
+            lines.append(f"C {{{pp.sym_path}}} {pp.x} {pp.y} {pp.rot} {pp.mir} {{name={pp.name} lab={pp.lab}}}")
         if mod.params and code_blocks is None:
             p_str = " ".join(f"{pk}={pv}" for pk, pv in sorted(mod.params.items()))
             lines.append(f'C {{devices/code.sym}} -200 -160 0 0 {{name=CKTIR_MOD_PARAMS value=".param {p_str}"}}')

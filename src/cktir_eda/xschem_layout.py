@@ -10,7 +10,7 @@ from cktir.schematic.api import ModuleGeometryPlan, classify_visual_nets
 
 from .xschem_sym import xschem_sym_pin_dirs
 
-__all__ = ["XschemObstacleBox", "XschemPinPlacement", "compact_geometry_plan_columns", "plan_xschem_ports_and_wires"]
+__all__ = ["XschemObstacleBox", "XschemPinPlacement", "compact_geometry_plan_columns", "finalize_xschem_port_taps_and_stubs", "plan_xschem_ports_and_wires"]
 
 _EPS = 1e-6
 _PORT_SYMS = {"in": "devices/ipin.sym", "out": "devices/opin.sym", "inout": "devices/iopin.sym"}
@@ -285,6 +285,9 @@ def plan_xschem_ports_and_wires(
     env_x_max = max((max(b.x_min, b.x_max) for b in placed_boxes), default=0.0)
     env_y_min = min((min(b.y_min, b.y_max) for b in placed_boxes), default=0.0)
     left_clear_x, right_clear_x = env_x_min, env_x_max
+    for x1, _, x2, _, _ in wires_out:
+        left_clear_x = min(left_clear_x, float(x1), float(x2))
+        right_clear_x = max(right_clear_x, float(x1), float(x2))
     for pp in pins_out:
         if pp.sym_path == "devices/lab_pin.sym":
             text_w = max(40.0, len(pp.lab) * 8.0 + 16.0)
@@ -355,3 +358,81 @@ def compact_geometry_plan_columns(
         for k, p in placements.items()
     }
     return replace(geometry_plan, placements=new_pl, wires={})
+
+
+def finalize_xschem_port_taps_and_stubs(
+    *,
+    port_names: set[str],
+    pin_coords_by_net: Mapping[str, list[tuple[str, int, int, str]]],
+    all_pin_coords: Mapping[tuple[float, float], set[str]],
+    routed_wires: Sequence[tuple[int, int, int, int, str]],
+    pin_placements: Sequence[XschemPinPlacement],
+    placed_boxes: Sequence[XschemObstacleBox],
+    step: int = 20,
+) -> list[XschemPinPlacement]:
+    """Append collision-free port tap stubs and re-anchor any stub hitting foreign wire interiors."""
+    pts_by_x: dict[int, list[tuple[int, set[str]]]] = {}
+    pts_by_y: dict[int, list[tuple[int, set[str]]]] = {}
+    for (fx, fy), ns in all_pin_coords.items():
+        pts_by_x.setdefault(int(fx), []).append((int(fy), set(ns)))
+        pts_by_y.setdefault(int(fy), []).append((int(fx), set(ns)))
+    all_segs: list[tuple[int, int, int, int, str]] = list(routed_wires)
+    out = list(pin_placements)
+
+    def _register(pp: XschemPinPlacement) -> None:
+        if pp.leader_wire is not None:
+            all_segs.append((*pp.leader_wire, pp.lab))
+            pts_by_x.setdefault(pp.x, []).append((pp.y, {pp.lab}))
+            pts_by_y.setdefault(pp.y, []).append((pp.x, {pp.lab}))
+
+    for pp in out:
+        _register(pp)
+
+    wire_nets = {w[4] for w in routed_wires}
+    stub_nets_emitted = {p.lab for p in out if p.sym_path == "devices/lab_pin.sym"}
+    box_by_owner = {b.owner: b for b in placed_boxes}
+    tap_idx = len(out)
+    for pnet in sorted(port_names & wire_nets - stub_nets_emitted):
+        cands = pin_coords_by_net.get(pnet)
+        if not cands:
+            continue
+        chosen_pp: XschemPinPlacement | None = None
+        for owner, px, py, _ in cands:
+            cand_pp = _plan_outward_stub(
+                owner, px, py, pnet, tap_idx + 1,
+                boxes=placed_boxes, box_by_owner=box_by_owner, step=step,
+                pts_by_x=pts_by_x, pts_by_y=pts_by_y, all_segs=all_segs,
+            )
+            if chosen_pp is None:
+                chosen_pp = cand_pp
+            if cand_pp.leader_wire is None or not _seg_hits_foreign(
+                *cand_pp.leader_wire, pnet, pts_by_x, pts_by_y, all_segs,
+            ):
+                chosen_pp = cand_pp
+                break
+        if chosen_pp is not None:
+            tap_idx += 1
+            out.append(chosen_pp)
+            _register(chosen_pp)
+
+    resolved: list[XschemPinPlacement] = []
+    for pp in out:
+        lw = pp.leader_wire
+        if lw is not None and _seg_hits_foreign(lw[0], lw[1], pp.x, pp.y, pp.lab, pts_by_x, pts_by_y, all_segs):
+            sx, sy = lw[0], lw[1]
+            for check_boxes in (True, False):
+                found = False
+                for ddx, ddy in ((-20, 0), (20, 0), (0, -20), (0, 20), (-40, 0), (40, 0), (0, -40), (0, 40)):
+                    cx, cy = sx + ddx, sy + ddy
+                    if _seg_hits_foreign(sx, sy, cx, cy, pp.lab, pts_by_x, pts_by_y, all_segs):
+                        continue
+                    if check_boxes and (not _point_clear(cx, cy, placed_boxes) or any(_seg_crosses_box(sx, sy, cx, cy, b) for b in placed_boxes)):
+                        continue
+                    pp = replace(pp, x=cx, y=cy, mir=(1 if ddx > 0 else 0), leader_wire=(sx, sy, cx, cy))
+                    _register(pp)
+                    found = True
+                    break
+                if found:
+                    break
+        resolved.append(pp)
+    return resolved
