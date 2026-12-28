@@ -138,3 +138,26 @@ def test_xschem_backend_materialize_inlines_wrappers_by_default(tmp_path: Path) 
     # Roundtrip extraction SVS against original un-inlined design must stay EQUIVALENT
     ext = verify_xschem_extraction(design, out_dir / "mini_ctle.sch", tmp_path / "svs", allow_port_rename=True)
     assert ext.equivalent, ext
+
+
+def test_materialize_loads_geometry_source_before_inlining_wrappers(tmp_path: Path) -> None:
+    import json
+
+    design = _build_ctle_wrapper_design()
+    root = design.root
+    inst_entries = [
+        {"ref": ref, "placement": {"x": 160 + i * 120, "y": 200, "rotation": 0, "mirror": "none"}}
+        for i, ref in enumerate([*root.devices, *root.instances])
+    ]
+    icproj = {
+        "schemaVersion": "2.0",
+        "documents": [{"name": root.name, "instances": inst_entries, "wires": []}],
+    }
+    src_path = tmp_path / f"{root.name}.icproj.json"
+    src_path.write_text(json.dumps(icproj), encoding="utf-8")
+
+    out_dir = tmp_path / "xschem_out"
+    XschemBackend().materialize(design, out_dir, geometry_source=src_path, pdk="sky130", inline_single_device_wrappers=True)
+    sch_text = (out_dir / f"{root.name}.sch").read_text(encoding="utf-8")
+    assert "serdes_nfet_lvt.sym" not in sch_text
+    assert "serdes_pfet.sym" not in sch_text
