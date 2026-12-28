@@ -28,6 +28,7 @@ from cktir.svs import check_svs
 
 from cktir_eda.backend_xschem import XschemBackend
 from cktir_eda.xschem_extract import _norm_design_for_xschem_svs
+from cktir_eda.xschem_readability import analyze_xschem_project, check_readability_thresholds
 
 DEFAULT_IMAGE = "docker.io/hpretl/iic-osic-tools:latest"
 _COMMON_LIBS: tuple[str, ...] = (
@@ -299,6 +300,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--out-dir", type=Path, default=None, help="Optional persistent local output directory.")
     ap.add_argument("--skip-g5-svg", action="store_true", help="Skip headless G5 static SVG & unbound-symbol check.")
     ap.add_argument("--no-flow-geometry", action="store_true", help="Skip upstream cktir-flow ModuleGeometryPlan v2 compilation.")
+    ap.add_argument("--geometry-source", type=Path, default=None, help="Optional .icproj.json or eda-source-v3 file for Option C layout shootout.")
+    ap.add_argument("--no-inline-wrappers", action="store_true", help="Disable single-device wrapper subcircuit inlining (for A/B baseline).")
+    ap.add_argument("--enforce-readability", action="store_true", help="Fail gate when Phase 1.5 readability thresholds are not met.")
     ap.add_argument("--list-blocks", action="store_true", help="Print default SerDes block targets and exit.")
     return ap.parse_args(argv)
 
@@ -344,8 +348,23 @@ def main(argv: list[str] | None = None) -> int:
             target = imp_files[0]
 
         design = load_design(target)
-        gplans = None if args.no_flow_geometry else _compile_flow_geometry(design)
-        backend.materialize(design, proj_dir, geometry_plan=gplans, pdk="sky130")
+        eff_design = design
+        if not args.no_inline_wrappers:
+            try:
+                from cktir_eda.xschem_inline import inline_single_device_wrappers
+                eff_design, _ = inline_single_device_wrappers(design)
+            except ImportError:
+                pass
+        gplans = None if (args.no_flow_geometry or args.geometry_source is not None) else _compile_flow_geometry(eff_design)
+        mat_kwargs: dict[str, object] = {"geometry_plan": gplans, "geometry_source": args.geometry_source, "pdk": "sky130"}
+        if args.no_inline_wrappers:
+            try:
+                import inspect
+                if "inline_single_device_wrappers" in inspect.signature(backend.materialize).parameters:
+                    mat_kwargs["inline_single_device_wrappers"] = False
+            except Exception:
+                pass
+        backend.materialize(eff_design, proj_dir, **mat_kwargs)
 
         top_name = design.root.name
         net_name, svg_name = f"{top_name}.xschem.spice", f"{top_name}.g5.svg"
@@ -408,13 +427,17 @@ def main(argv: list[str] | None = None) -> int:
                 g5_issues.append(f"sparse SVG geometry (<20 primitives): {svg_name}")
             g5_svg_ok = not any("SVG" in e or "unbound" in e for e in g5_issues)
 
-        ok = svs_ok and (sim_ok is not False) and (not g5_issues)
+        readability = analyze_xschem_project(proj_dir, top_name, design=eff_design)
+        readability_issues = check_readability_thresholds(readability) if args.enforce_readability else []
+        ok = svs_ok and (sim_ok is not False) and (not g5_issues) and (not readability_issues)
         if not ok:
             failures += 1
         report.append({
             "block": block_name, "top_module": top_name, "xschem_rc": res.returncode,
             "svs_equivalent": svs_ok, "svs_summary": svs_summary, "ngspice_ok": sim_ok,
             "g5_drilldown_ok": len(drill_errs) == 0, "g5_svg_ok": g5_svg_ok, "g5_issues": g5_issues,
+            "readability": {k: v for k, v in readability.items() if k != "sheets"},
+            "readability_issues": readability_issues,
             "ok": ok,
         })
 
