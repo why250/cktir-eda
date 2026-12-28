@@ -269,3 +269,70 @@ def test_compact_geometry_plan_columns_preserves_non_empty_upstream_wires() -> N
     assert compacted is not None
     assert compacted.placements["M2"].x < placements["M2"].x
     assert compacted.placements["M3"].x < placements["M3"].x
+
+
+def test_port_tap_lab_pin_never_touches_foreign_wire_interior() -> None:
+    """Regression for ctle5g_tgate_s: port tap lab_pin stub must not land on a foreign vertical wire interior."""
+    import re
+
+    from cktir_eda.backend_xschem import XschemBackend
+    from cktir_eda.xschem_layout import _segs_short
+
+    tgate = Module(
+        name="tgate_reg",
+        ports={
+            "a": Port("a", "inout"),
+            "b": Port("b", "inout"),
+            "en": Port("en", "in"),
+            "en_b": Port("en_b", "in"),
+            "vdd": Port("vdd", "inout", category="power"),
+            "vss": Port("vss", "inout", category="ground"),
+        },
+        devices={
+            "Mn": Device("Mn", "nmos", "std", {"D": "a", "G": "en", "S": "b", "B": "vss"}, params={"md": "sky130_fd_pr__nfet_01v8"}),
+            "Mp": Device("Mp", "pmos", "std", {"D": "a", "G": "en_b", "S": "b", "B": "vdd"}, params={"md": "sky130_fd_pr__pfet_01v8"}),
+        },
+    )
+    sch = XschemBackend().render_xschem_sch(tgate, pdk="sky130")
+    wire_re = re.compile(r"^N\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+\{lab=([^}\s]+)\}")
+    segs: list[tuple[int, int, int, int, str]] = []
+    for line in sch.splitlines():
+        m = wire_re.match(line.strip())
+        if m:
+            segs.append((int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4)), m.group(5)))
+    assert segs, "Expected routed wires and lab_pin stubs in generated tgate schematic"
+    for i, (ax1, ay1, ax2, ay2, anet) in enumerate(segs):
+        for bx1, by1, bx2, by2, bnet in segs[i + 1 :]:
+            if anet != bnet:
+                assert not _segs_short(ax1, ay1, ax2, ay2, bx1, by1, bx2, by2), (
+                    f"Foreign wire collision: {anet} {(ax1, ay1, ax2, ay2)} vs {bnet} {(bx1, by1, bx2, by2)}"
+                )
+
+
+def test_boundary_port_rails_clear_routed_wire_trunks() -> None:
+    """Regression for pi_v4_5g: ipin/opin boundary rails must stay strictly outside routed vertical wire trunks."""
+    mod = _sample_mod()
+    boxes = [
+        XschemObstacleBox(100.0, 0.0, 140.0, 40.0, "M1"),
+        XschemObstacleBox(100.0, 200.0, 140.0, 240.0, "R1"),
+    ]
+    pin_coords = {
+        "vout": [("M1", 100, 20, "D"), ("R1", 100, 220, "N")],
+        "vin": [("M1", 100, 10, "G")],
+    }
+    gp = CktirGeometryPlan(
+        module_name="amp",
+        grid_step=20.0,
+        placements={},
+        # Vertical trunk extending far left to x=-140 (where default left_x=40 or shifted rail could sit)
+        wires={"vout": ((100.0, 20.0, -140.0, 20.0), (-140.0, 20.0, -140.0, 220.0), (-140.0, 220.0, 100.0, 220.0))},
+        geometry_plan_version=2,
+    )
+    wires, pins = plan_xschem_ports_and_wires(mod, placed_boxes=boxes, pin_coords=pin_coords, geometry_plan=gp)
+    assert wires, "Expected routed trunk wire to be preserved"
+    min_wire_x = min(min(x1, x2) for x1, _, x2, _, _ in wires)
+    max_wire_x = max(max(x1, x2) for x1, _, x2, _, _ in wires)
+    ipins = [p for p in pins if p.sym_path == "devices/ipin.sym"]
+    opins = [p for p in pins if p.sym_path in ("devices/opin.sym", "devices/iopin.sym")]
+    assert all(p.x < min_wire_x for p in ipins), f"ipin collided with wire trunk x={min_wire_x}: {ipins}"
+    assert all(p.x > max_wire_x for p in opins), f"opin/iopin collided with wire trunk x={max_wire_x}: {opins}"
