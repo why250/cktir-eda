@@ -27,6 +27,7 @@ from cktir.parser import load_design
 from cktir.svs import check_svs
 
 from cktir_eda.backend_xschem import XschemBackend
+from cktir_eda.icproj_geometry import load_icproj_geometry_plans
 from cktir_eda.xschem_extract import _norm_design_for_xschem_svs
 from cktir_eda.xschem_readability import analyze_xschem_project, check_readability_thresholds
 
@@ -300,7 +301,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--out-dir", type=Path, default=None, help="Optional persistent local output directory.")
     ap.add_argument("--skip-g5-svg", action="store_true", help="Skip headless G5 static SVG & unbound-symbol check.")
     ap.add_argument("--no-flow-geometry", action="store_true", help="Skip upstream cktir-flow ModuleGeometryPlan v2 compilation.")
-    ap.add_argument("--geometry-source", type=Path, default=None, help="Optional .icproj.json or eda-source-v3 file for Option C layout shootout.")
+    ap.add_argument("--geometry-source", type=Path, default=None, help="Approved upstream .geom.json (cktir-flow), .icproj.json (analog-canvas), eda-source-v3 file, or directory.")
     ap.add_argument("--no-inline-wrappers", action="store_true", help="Disable single-device wrapper subcircuit inlining (for A/B baseline).")
     ap.add_argument("--enforce-readability", action="store_true", help="Fail gate when Phase 1.5 readability thresholds are not met.")
     ap.add_argument("--list-blocks", action="store_true", help="Print default SerDes block targets and exit.")
@@ -349,14 +350,34 @@ def main(argv: list[str] | None = None) -> int:
 
         design = load_design(target)
         eff_design = design
+        inline_renames: dict[str, dict[str, str]] = {}
         if not args.no_inline_wrappers:
             try:
                 from cktir_eda.xschem_inline import inline_single_device_wrappers
-                eff_design, _ = inline_single_device_wrappers(design)
+                eff_design, inline_renames = inline_single_device_wrappers(design)
             except ImportError:
                 pass
-        gplans = None if (args.no_flow_geometry or args.geometry_source is not None) else _compile_flow_geometry(eff_design)
-        mat_kwargs: dict[str, object] = {"geometry_plan": gplans, "geometry_source": args.geometry_source, "pdk": "sky130"}
+        fallback_auto_sketch = False
+        if args.geometry_source is not None:
+            gplans = load_icproj_geometry_plans(args.geometry_source, design=design)
+            if inline_renames:
+                try:
+                    from cktir_eda.xschem_inline import remap_inlined_geometry_plans
+                    gplans = remap_inlined_geometry_plans(gplans, inline_renames)
+                except ImportError:
+                    pass
+        elif args.no_flow_geometry:
+            gplans = None
+        else:
+            gplans = _compile_flow_geometry(eff_design)
+            fallback_auto_sketch = gplans is not None
+            if fallback_auto_sketch:
+                print(
+                    f"WARNING: block '{block_name}' fell back to zero-LLM auto_sketch; "
+                    "pass --geometry-source <path> for Milestone 2 pure-fidelity import.",
+                    file=sys.stderr,
+                )
+        mat_kwargs: dict[str, object] = {"geometry_plan": gplans, "pdk": "sky130"}
         if args.no_inline_wrappers:
             try:
                 import inspect
@@ -428,7 +449,11 @@ def main(argv: list[str] | None = None) -> int:
             g5_svg_ok = not any("SVG" in e or "unbound" in e for e in g5_issues)
 
         readability = analyze_xschem_project(proj_dir, top_name, design=eff_design)
-        readability_issues = check_readability_thresholds(readability) if args.enforce_readability else []
+        readability_issues = (
+            check_readability_thresholds(readability, fallback_auto_sketch=fallback_auto_sketch)
+            if args.enforce_readability
+            else []
+        )
         ok = svs_ok and (sim_ok is not False) and (not g5_issues) and (not readability_issues)
         if not ok:
             failures += 1
@@ -436,6 +461,7 @@ def main(argv: list[str] | None = None) -> int:
             "block": block_name, "top_module": top_name, "xschem_rc": res.returncode,
             "svs_equivalent": svs_ok, "svs_summary": svs_summary, "ngspice_ok": sim_ok,
             "g5_drilldown_ok": len(drill_errs) == 0, "g5_svg_ok": g5_svg_ok, "g5_issues": g5_issues,
+            "fallback_auto_sketch": fallback_auto_sketch,
             "readability": {k: v for k, v in readability.items() if k != "sheets"},
             "readability_issues": readability_issues,
             "ok": ok,

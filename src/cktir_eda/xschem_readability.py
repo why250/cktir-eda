@@ -21,11 +21,15 @@ _LAB_RE = re.compile(r"\blab=([^\s}]+)")
 _BUILTIN_PREFIXES = ("devices/", "sky130_fd_pr/", "gf180mcu_fd_pr/", "sg13g2_pr/", "cktir_")
 
 
+_MOS_SYM_TOKENS = ("nfet", "pfet", "nmos", "pmos")
+
+
 def _is_wrapper_sheet(sch_path: Path) -> bool:
-    """Detect whether a local .sch file represents a 1-device, 0-subcircuit wrapper sheet."""
+    """Detect whether a local .sch file represents a 1-MOS, 0-subcircuit passthrough wrapper sheet."""
     if not sch_path.is_file():
         return False
-    pdk_or_dev = 0
+    mos_dev = 0
+    other_dev = 0
     local_sub = 0
     for line in sch_path.read_text(encoding="utf-8", errors="ignore").splitlines():
         m = _COMP_RE.match(line.strip())
@@ -42,10 +46,13 @@ def _is_wrapper_sheet(sch_path: Path) -> bool:
         }:
             continue
         if sym.startswith(_BUILTIN_PREFIXES):
-            pdk_or_dev += 1
+            if any(tok in sym.lower() for tok in _MOS_SYM_TOKENS):
+                mos_dev += 1
+            else:
+                other_dev += 1
         else:
             local_sub += 1
-    return pdk_or_dev == 1 and local_sub == 0
+    return mos_dev == 1 and other_dev == 0 and local_sub == 0
 
 
 def analyze_xschem_sheet(
@@ -205,9 +212,12 @@ def check_readability_thresholds(
     min_tier1_routed_ratio: float = 0.80,
     max_stub_ratio: float = 0.45,
     max_wrapper_boxes: int = 0,
+    fallback_auto_sketch: bool = False,
 ) -> list[str]:
-    """Return human-readable gate violations when Phase 1.5 readability thresholds fail."""
+    """Return human-readable gate violations when Phase 1.5 / Milestone 2 readability thresholds fail."""
     issues: list[str] = []
+    if fallback_auto_sketch:
+        issues.append("silent fallback to zero-LLM auto_sketch is disallowed under --enforce-readability (provide --geometry-source)")
     stub_ratio = float(metrics.get("stub_ratio", 1.0))
     if stub_ratio > max_stub_ratio:
         issues.append(f"stub_ratio={stub_ratio:.3f} exceeds max {max_stub_ratio:.2f}")

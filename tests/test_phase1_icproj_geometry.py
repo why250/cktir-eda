@@ -185,3 +185,76 @@ def test_design_ref_matching_fails_on_mismatch() -> None:
     }
     with pytest.raises(ValueError, match="Unexpected placement refs"):
         load_icproj_geometry_plans(extra_ref, design=design)
+
+
+def test_loads_cktir_flow_geom_v2_json_with_elements_and_wire_pairs(tmp_path: Path) -> None:
+    design = _cs_amp_design()
+    geom_payload = {
+        "module_name": "cs_amp",
+        "grid_step": 10,
+        "geometry_plan_version": 2,
+        "elements": [
+            {"ref": "M1", "kind": "nmos", "x": 160, "y": 290, "orient": "R0"},
+            {"ref": "R1", "kind": "res", "x": 160, "y": 190, "orient": "MY"},
+        ],
+        "wires": [
+            ["vout", [[170, 210, 170, 270]]],
+        ],
+    }
+    geom_path = tmp_path / "cs_amp.geom.json"
+    geom_path.write_text(json.dumps(geom_payload), encoding="utf-8")
+
+    plans = load_icproj_geometry_plans(geom_path, design=design)
+    assert "cs_amp" in plans
+    plan = plans["cs_amp"]
+    assert plan.grid_step == 10.0
+    assert plan.geometry_plan_version == 2
+    assert (plan.placements["M1"].x, plan.placements["M1"].y, plan.placements["M1"].orient) == (160.0, 290.0, "R0")
+    assert (plan.placements["R1"].x, plan.placements["R1"].y, plan.placements["R1"].orient) == (160.0, 190.0, "MY")
+    assert plan.wires == {"vout": ((170.0, 210.0, 170.0, 270.0),)}
+    assert validate_geometry_plan(plan, design.root) == []
+
+    # Directory loading also works
+    plans_dir = load_icproj_geometry_plans(tmp_path, design=design)
+    assert plans_dir == plans
+
+
+def test_loads_analog_canvas_v93_icproj_skipping_ui_markers_and_symbolic_routes(tmp_path: Path) -> None:
+    design = _cs_amp_design()
+    v93_payload = {
+        "schemaVersion": 93,
+        "name": "cs_amp",
+        "topDocumentId": "main",
+        "documents": [
+            {
+                "id": "main",
+                "name": "dut",
+                "instances": [
+                    {"type": "vdd-port", "id": "vdd_top", "coordinate": [160, 0]},
+                    {"type": "ground", "id": "gnd_0", "coordinate": [160, 400]},
+                    {"type": "port", "id": "p_vin", "coordinate": [60, 290]},
+                    {"type": "nmos", "name": "M1", "id": "inst-1", "coordinate": [160, 290]},
+                    {"type": "resistor", "name": "R1", "id": "inst-2", "coordinate": [160, 190], "mirror": "horizontal"},
+                ],
+                "routes": [
+                    {"id": "wire-1", "start": {"terminal": ["inst-1", "D"]}, "end": {"terminal": ["inst-2", "2"]}},
+                ],
+            },
+            {
+                "id": "unused_child",
+                "name": "unused_child",
+                "instances": [{"type": "port", "id": "p0", "coordinate": [0, 0]}],
+                "routes": [],
+            },
+        ],
+    }
+    ic_path = tmp_path / "cs_amp.icproj.json"
+    ic_path.write_text(json.dumps(v93_payload), encoding="utf-8")
+
+    plans = load_icproj_geometry_plans(ic_path, design=design)
+    assert list(plans) == ["cs_amp"]
+    plan = plans["cs_amp"]
+    assert set(plan.placements) == {"M1", "R1"}
+    assert (plan.placements["M1"].x, plan.placements["M1"].y, plan.placements["M1"].orient) == (160.0, 290.0, "R0")
+    assert (plan.placements["R1"].x, plan.placements["R1"].y, plan.placements["R1"].orient) == (160.0, 190.0, "MY")
+    assert validate_geometry_plan(plan, design.root) == []

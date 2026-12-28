@@ -80,3 +80,23 @@ def test_verifier_cli_supports_option_c_geometry_source_and_readability_flags(tm
     assert args.geometry_source == icproj
     assert args.enforce_readability is True
     assert args.no_inline_wrappers is True
+
+
+def test_check_readability_thresholds_blocks_silent_auto_sketch_fallback() -> None:
+    clean_metrics = {"stub_ratio": 0.1, "tier1_routed_ratio": 0.95, "wrapper_box_count": 0}
+    assert check_readability_thresholds(clean_metrics, fallback_auto_sketch=False) == []
+    issues = check_readability_thresholds(clean_metrics, fallback_auto_sketch=True)
+    assert len(issues) == 1
+    assert "auto_sketch" in issues[0]
+
+
+def test_verifier_cli_accepts_geom_json_geometry_source(tmp_path: Path) -> None:
+    verifier = _load_verifier_module()
+    geom = tmp_path / "serdes_rx_ctle_shunt_5g_pdk.geom.json"
+    args = verifier.parse_args([
+        "--blocks", "ctle_5g",
+        "--geometry-source", str(geom),
+        "--enforce-readability",
+    ])
+    assert args.geometry_source == geom
+    assert args.enforce_readability is True
