@@ -336,3 +336,50 @@ def test_boundary_port_rails_clear_routed_wire_trunks() -> None:
     opins = [p for p in pins if p.sym_path in ("devices/opin.sym", "devices/iopin.sym")]
     assert all(p.x < min_wire_x for p in ipins), f"ipin collided with wire trunk x={min_wire_x}: {ipins}"
     assert all(p.x > max_wire_x for p in opins), f"opin/iopin collided with wire trunk x={max_wire_x}: {opins}"
+
+
+def test_expand_xschem_plan_ink_spacing_preserves_wires_and_symmetry() -> None:
+    from cktir_eda.xschem_layout import expand_xschem_plan_ink_spacing
+
+    placements = {
+        "mp1p": PlacedSymbolPlan(ref="mp1p", x=210.0, y=110.0, orient="R0"),
+        "mc1p": PlacedSymbolPlan(ref="mc1p", x=280.0, y=110.0, orient="MY"),
+        "mn1p": PlacedSymbolPlan(ref="mn1p", x=250.0, y=340.0, orient="R0"),
+    }
+    wires = {"sig": ((220.0, 110.0, 270.0, 110.0), (270.0, 110.0, 270.0, 340.0))}
+    plan = CktirGeometryPlan(module_name="rec", grid_step=10.0, placements=placements, wires=wires)
+    expanded = expand_xschem_plan_ink_spacing(plan, plan_scale=2.0, min_x_gap=260.0)
+    assert expanded is not None
+    # Same-row gap 140 -> >= 260 in Xschem units (130 in 10.0-grid units)
+    assert (expanded.placements["mc1p"].x - expanded.placements["mp1p"].x) * 2.0 >= 260.0
+    # Intermediate lower-row device stays strictly between mp1p and mc1p
+    assert expanded.placements["mp1p"].x < expanded.placements["mn1p"].x < expanded.placements["mc1p"].x
+    # Upstream wires are preserved (never cleared)
+    assert expanded.wires and "sig" in expanded.wires
+
+
+def test_mos_bulk_stub_uses_longer_leader_clear_of_symbol_text() -> None:
+    mod = _sample_mod()
+    boxes = [XschemObstacleBox(305.0, 560.0, 335.0, 600.0, "M1")]
+    pin_coords = {"vss": [("M1", 340, 580, "B")]}
+    _, pins = plan_xschem_ports_and_wires(mod, placed_boxes=boxes, pin_coords=pin_coords, geometry_plan=None)
+    stub = next(p for p in pins if p.sym_path == "devices/lab_pin.sym" and p.lab == "vss")
+    assert stub.x >= 400, f"Expected MOS bulk stub pushed clear of text (>=400), got {stub}"
+    assert stub.mir == 1
+
+
+def test_mod_params_code_block_placed_below_envelope() -> None:
+    import re
+
+    from cktir_eda.backend_xschem import XschemBackend
+
+    mod = Module(
+        name="pblock",
+        params={"win": "2"},
+        ports={"g": Port("g", "in"), "d": Port("d", "out"), "s": Port("s", "inout")},
+        devices={"M1": Device("M1", "nmos", "std", {"D": "d", "G": "g", "S": "s", "B": "s"})},
+    )
+    sch = XschemBackend().render_xschem_sch(mod, pdk="sky130")
+    m = re.search(r"C \{devices/code\.sym\} (-?\d+) (-?\d+) \d+ \d+ \{name=CKTIR_MOD_PARAMS", sch)
+    assert m is not None
+    assert int(m.group(2)) > 0, f"CKTIR_MOD_PARAMS should be placed below schematic envelope, got y={m.group(2)}"

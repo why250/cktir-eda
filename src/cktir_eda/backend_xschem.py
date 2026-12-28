@@ -18,6 +18,7 @@ from .xschem_extract import _extract_xschem_sch_design, _norm_design_for_xschem_
 from .xschem_layout import (
     XschemObstacleBox,
     compact_geometry_plan_columns,
+    expand_xschem_plan_ink_spacing,
     finalize_xschem_port_taps_and_stubs,
     plan_xschem_ports_and_wires,
 )
@@ -316,6 +317,7 @@ class XschemBackend:
         _plan_step = float(getattr(geometry_plan, "grid_step", 20.0) or 20.0) if geometry_plan is not None else 20.0
         _plan_scale = (20.0 / _plan_step) if 0.0 < _plan_step < 20.0 else 1.0
         geometry_plan = compact_geometry_plan_columns(geometry_plan, plan_scale=_plan_scale)
+        geometry_plan = expand_xschem_plan_ink_spacing(geometry_plan, plan_scale=_plan_scale)
         gp_placements = getattr(geometry_plan, "placements", None) or {}
         inst_cursor_y = 120
         for inst in mod.instances.values():
@@ -419,7 +421,9 @@ class XschemBackend:
             lines.append(f"C {{{pp.sym_path}}} {pp.x} {pp.y} {pp.rot} {pp.mir} {{name={pp.name} lab={pp.lab}}}")
         if mod.params and code_blocks is None:
             p_str = " ".join(f"{pk}={pv}" for pk, pv in sorted(mod.params.items()))
-            lines.append(f'C {{devices/code.sym}} -200 -160 0 0 {{name=CKTIR_MOD_PARAMS value=".param {p_str}"}}')
+            px_env = int(_snap_grid(min((min(b.x_min, b.x_max) for b in placed_boxes), default=0.0), 20.0))
+            py_env = int(_snap_grid(max((max(b.y_min, b.y_max) for b in placed_boxes), default=0.0) + 120.0, 20.0))
+            lines.append(f'C {{devices/code.sym}} {px_env} {py_env} 0 0 {{name=CKTIR_MOD_PARAMS value=".param {p_str}"}}')
         if code_blocks:
             lines.extend(code_blocks)
         return "\n".join(lines) + "\n"

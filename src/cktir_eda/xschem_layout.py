@@ -10,7 +10,10 @@ from cktir.schematic.api import ModuleGeometryPlan, classify_visual_nets
 
 from .xschem_sym import xschem_sym_pin_dirs
 
-__all__ = ["XschemObstacleBox", "XschemPinPlacement", "compact_geometry_plan_columns", "finalize_xschem_port_taps_and_stubs", "plan_xschem_ports_and_wires"]
+__all__ = [
+    "XschemObstacleBox", "XschemPinPlacement", "compact_geometry_plan_columns",
+    "expand_xschem_plan_ink_spacing", "finalize_xschem_port_taps_and_stubs", "plan_xschem_ports_and_wires",
+]
 
 _EPS = 1e-6
 _PORT_SYMS = {"in": "devices/ipin.sym", "out": "devices/opin.sym", "inout": "devices/iopin.sym"}
@@ -113,6 +116,7 @@ def _plan_outward_stub(
     owner: str, px: int, py: int, net: str, idx: int,
     *, boxes: Sequence[XschemObstacleBox], box_by_owner: Mapping[str, XschemObstacleBox], step: int,
     pts_by_x: _PinIndex | None = None, pts_by_y: _PinIndex | None = None, all_segs: Sequence[tuple[int, int, int, int, str]] = (),
+    min_mult: int = 1,
 ) -> XschemPinPlacement:
     """Place an outward lab_pin.sym clear of boxes and foreign nets (never shorting foreign nets)."""
     px_idx, py_idx = pts_by_x or {}, pts_by_y or {}
@@ -136,8 +140,9 @@ def _plan_outward_stub(
 
     dx, dy = preferred[0]
     lx, ly = px + dx * step, py + dy * step
+    mults = (3, 2, 1) if min_mult >= 3 else ((2, 3, 1) if min_mult == 2 else (1, 2, 3))
     for check_boxes in (True, False):
-        for mult in (1, 2, 3):
+        for mult in mults:
             for cand_dx, cand_dy in preferred:
                 cx_l, cy_l = px + cand_dx * step * mult, py + cand_dy * step * mult
                 if _seg_hits_foreign(px, py, cx_l, cy_l, net, px_idx, py_idx, all_segs):
@@ -266,11 +271,14 @@ def plan_xschem_ports_and_wires(
                 wires_out.append(seg)
                 all_segs.append(seg)
         else:
-            for owner, px, py, _ in entries:
+            for owner, px, py, pin_name in entries:
                 stub_idx += 1
+                dev = mod.devices.get(owner)
+                is_mos_bulk = dev is not None and dev.kind in ("nmos", "pmos") and pin_name == "B"
                 pp = _plan_outward_stub(
                     owner, int(px), int(py), net, stub_idx, boxes=placed_boxes, box_by_owner=box_by_owner,
                     step=step, pts_by_x=pts_by_x, pts_by_y=pts_by_y, all_segs=all_segs,
+                    min_mult=3 if is_mos_bulk else 1,
                 )
                 pins_out.append(pp)
                 if pp.leader_wire is not None:
@@ -358,6 +366,87 @@ def compact_geometry_plan_columns(
         for k, p in placements.items()
     }
     return replace(geometry_plan, placements=new_pl, wires={})
+
+
+def expand_xschem_plan_ink_spacing(
+    geometry_plan: ModuleGeometryPlan | None,
+    *,
+    plan_scale: float,
+    grid_step: float = 20.0,
+    min_x_gap: float = 260.0,
+    row_band: float = 120.0,
+) -> ModuleGeometryPlan | None:
+    """Inflate cramped same-row X spacing for Xschem symbol+text ink boxes without changing topology or dropping wires."""
+    placements = getattr(geometry_plan, "placements", None) if geometry_plan is not None else None
+    if not placements or len(placements) < 2 or plan_scale <= 0.0:
+        return geometry_plan
+
+    scaled_pts = [(k, float(_snap_int(float(p.x) * plan_scale, grid_step)), float(_snap_int(float(p.y) * plan_scale, grid_step))) for k, p in placements.items()]
+    xs = sorted({x for _, x, _ in scaled_pts})
+    if len(xs) < 2:
+        return geometry_plan
+    x_idx = {x: i for i, x in enumerate(xs)}
+    gaps = [xs[i + 1] - xs[i] for i in range(len(xs) - 1)]
+
+    # Check every pair occupying the same horizontal band; distribute any deficit proportionally to preserve symmetry.
+    needed = list(gaps)
+    for i in range(len(scaled_pts)):
+        _, xa, ya = scaled_pts[i]
+        ia = x_idx[xa]
+        for j in range(i + 1, len(scaled_pts)):
+            _, xb, yb = scaled_pts[j]
+            if abs(ya - yb) > row_band or xa == xb:
+                continue
+            ib = x_idx[xb]
+            lo, hi = (ia, ib) if ia < ib else (ib, ia)
+            cur_span = sum(needed[lo:hi])
+            if cur_span < min_x_gap:
+                deficit = min_x_gap - cur_span
+                base_span = sum(gaps[lo:hi]) or 1.0
+                for g in range(lo, hi):
+                    needed[g] += deficit * (gaps[g] / base_span)
+
+    if all(abs(needed[i] - gaps[i]) < 1.0 for i in range(len(gaps))):
+        return geometry_plan
+
+    new_xs: list[float] = [xs[0]]
+    for i in range(len(gaps)):
+        new_xs.append(float(_snap_int(new_xs[-1] + needed[i], grid_step)))
+    x_shift = {xs[i]: new_xs[i] - xs[i] for i in range(len(xs))}
+
+    def _map_x_val(x_scaled: float) -> float:
+        if x_scaled in x_shift:
+            return x_scaled + x_shift[x_scaled]
+        if x_scaled <= xs[0]:
+            return x_scaled + x_shift[xs[0]]
+        if x_scaled >= xs[-1]:
+            return x_scaled + x_shift[xs[-1]]
+        for i in range(len(xs) - 1):
+            x0, x1 = xs[i], xs[i + 1]
+            if x0 <= x_scaled <= x1:
+                if x_scaled - x0 <= 40.0:
+                    return x_scaled + x_shift[x0]
+                if x1 - x_scaled <= 40.0:
+                    return x_scaled + x_shift[x1]
+                t = (x_scaled - x0) / (x1 - x0)
+                return float(_snap_int(new_xs[i] + t * (new_xs[i + 1] - new_xs[i]), min(grid_step, 10.0)))
+        return x_scaled
+
+    new_pl = {k: replace(p, x=(x_scaled + x_shift[x_scaled]) / plan_scale) for (k, x_scaled, _), p in zip(scaled_pts, placements.values(), strict=True)}
+    raw_wires = getattr(geometry_plan, "wires", None)
+    new_wires: dict[str, tuple[tuple[float, float, float, float], ...]] = {}
+    if isinstance(raw_wires, Mapping) and raw_wires:
+        for net, segs in raw_wires.items():
+            mapped_segs = []
+            for seg in segs:
+                if len(seg) != 4:
+                    continue
+                mx1 = _map_x_val(float(seg[0]) * plan_scale) / plan_scale
+                mx2 = _map_x_val(float(seg[2]) * plan_scale) / plan_scale
+                mapped_segs.append((mx1, float(seg[1]), mx2, float(seg[3])))
+            if mapped_segs:
+                new_wires[str(net)] = tuple(mapped_segs)
+    return replace(geometry_plan, placements=new_pl, wires=new_wires)
 
 
 def finalize_xschem_port_taps_and_stubs(
