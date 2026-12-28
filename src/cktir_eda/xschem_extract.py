@@ -15,6 +15,8 @@ from .xschem_sym import parse_xschem_sym_pins
 
 
 def _norm_design_for_xschem_svs(design: Design, *, native_lvs: bool = False) -> Design:
+    from .xschem_inline import inline_single_device_wrappers
+    design, _ = inline_single_device_wrappers(design)
     """Normalize optional passive B/SUB pins, Xschem W/L casing, default m/nf=1, and bsrc exprs for SVS."""
     norm_modules: dict[str, Module] = {}
     for mname, mod in design.modules.items():

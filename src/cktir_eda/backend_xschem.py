@@ -437,11 +437,19 @@ class XschemBackend:
     def materialize(
         self, design: Design, out_dir: Path, *, geometry_plan: Mapping[str, ModuleGeometryPlan] | None = None,
         geometry_source: Path | None = None, pdk: str | None = None, fold_arrays: bool | None = None,
+        inline_single_device_wrappers: bool = True,
     ) -> list[Path]:
         if not design.ok:
             raise ValueError("Cannot materialize Xschem files for invalid design.")
+        inline_renames: dict[str, dict[str, str]] = {}
+        if inline_single_device_wrappers:
+            from .xschem_inline import inline_single_device_wrappers as _inline_design_wrappers
+            from .xschem_inline import remap_inlined_geometry_plans
+            design, inline_renames = _inline_design_wrappers(design)
         if geometry_source is not None and geometry_plan is None:
             geometry_plan = load_icproj_geometry_plans(geometry_source, design=design)
+        if inline_renames:
+            geometry_plan = remap_inlined_geometry_plans(geometry_plan, inline_renames)  # type: ignore[assignment]
         out_dir.mkdir(parents=True, exist_ok=True)
         eff_pdk = pdk or infer_pdk(design)
         written: list[Path] = []
