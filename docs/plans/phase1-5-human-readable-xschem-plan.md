@@ -1,13 +1,13 @@
 # Phase 1.5 Plan Gate: True Human-Readable Xschem Schematics (`G-READ`)
 
-- **Status:** `Approved for Slice 1 + Slice 2 Execution (Slice 3 Locked: A vs C)`
+- **Status:** `Aligned for Milestone 2: Pure-Fidelity Xschem Import (19 Approved Dual-Engine Core Sheets)`
 - **Last updated:** `2026-12-28`
 - **Repository:** `why250/cktir-eda`
 - **Tri-Repo + Benchmark Baselines:**
   - `why250/cktir`: `main@d8d3788` (`v6.0.0`; `#163`, `#164`, `#166` merged — `Analog LLVM/CIRCT` niche map, 3 differentiated product pillars, Dual-Channel `ModuleGeometryPlan v2`, `ΔE`/`ΔM`/`ΔT` subspace PR review; `0` open PRs)
-  - `why250/cktir-flow`: `main@dded720` (`v0.30.0` + M18; `#238`–`#240` merged — **strictly frozen Post-M18 Maintenance Mode**, enforced by `tests/test_packaging_hygiene.py`; `0` open PRs)
+  - `why250/cktir-flow`: `main@e36cec6` (`v0.30.0` + `#241` 19 textbook SKY130 SerDes lockfiles + `#242` Post-M18 Maintenance RFC; Patch A/B/C `<= 100 src LOC` tracked in parallel)
   - `why250/cktir-eda`: `main@85121ca` (`#40`–`#49` merged — PR `#49` Gate `G4` electrical baseline landed)
-  - `why250/serdes_sky130`: `main@70d2101`
+  - `why250/serdes_sky130`: `main@11171b5` (`#2`–`#9` merged — Milestone 1 complete: **19/19** dual-engine core analog/RF schematics archived in `docs/schematics/`)
 - **Strategic Policy:** [`why250/cktir/docs/architecture.md#strategic-positioning-differentiation-and-anti-wheel-reinvention`](https://github.com/why250/cktir/blob/main/docs/architecture.md#strategic-positioning-differentiation-and-anti-wheel-reinvention)
 - **Runtime Verification:** `docker.io/hpretl/iic-osic-tools` (digest `sha256:bc8a36ad88a3c9a8edf24cb4fa97141aaa570e1243be50b28eb90f980498e380`, `XSCHEM V3.4.8RC`, `ngspice-47` KLU, `PDK_ROOT=/foss/pdks`, `sky130A`, Ghostscript `/usr/bin/gs` for PDF-to-PNG rasterization) — pass any remote SSH alias via `$CKTIR_OPEN_EDA_SSH` at runtime only; never commit private hostnames, IPs, proxies, or credentials.
 
@@ -109,19 +109,38 @@ Phase 1.5 passes **only** when ALL 5 conditions hold simultaneously:
 
 ---
 
-## 4. Locked Decisions & Deferred Follow-Ups
+## 4. Milestone 2 Alignment: Pure-Fidelity Xschem Import & Dual-Repo Parallel Execution
 
-1. **Slice 3 Shootout Scope (CONFIRMED):** Compare **A vs C** (`auto_sketch` vs `analog-canvas` `.icproj.json`). Skip **B** (`cktir-flow --llm`) for now since no LLM API key is configured on the live verification host.
-2. **Execution Boundary (CONFIRMED):** Pure-Python code changes, `ruff`, `pytest`, and CI run in the cloud sandbox / GitHub Actions; the live host runs only `xschem` / `ngspice` / PDF-to-PNG verification in isolated `tar-over-SSH` temp directories.
-3. **Deferred Follow-Ups (Do NOT Start Early):**
-   - `why250/cktir#165` (`svs.py` symmetric cell-array orbit pruning for the last `3/71` slow flattened SVS designs: `vco_ring4_r6`, `clock_frontend_r6q`, `tx_sst_top_5g_v6`).
-   - **Phase 2+:** Cross-PDK electrical-preserving `gm/Id` re-sizing (`SKY130 <-> IHP SG13G2 <-> GF180MCU`) and Spectre/CDL de-gauging — strictly blocked until Phase 1.5 closes.
-   - **Frozen:** `why250/cktir-flow` stays in Post-M18 Maintenance Mode (zero `M19+` feature PRs).
+### 4.1 Why Section 3's Old `auto_sketch` Shootout Is Superseded
+Milestone 1 (`why250/serdes_sky130@11171b5`, PRs `#2`–`#9`, synced to `why250/cktir-flow@e36cec6` PR `#241`) is now **100% complete**: all **19 core analog/RF schematics** across `12/12` `serdes_sky130` blocks have human-readable, visually audited upstream artifacts from **both** engines:
+- **`cktir-flow` (Apache-2.0):** `19/19` `approved` (`0` `audit_sketch_lock` violations) `.sketch.json` + `.geom.json` (`ModuleGeometryPlan v2`, complete `placements` + `wires`).
+- **`analog-canvas` (AGPL-3.0-only exports under design exception):** `19/19` `rendered` `.icproj.json` + `.svg`/`.png` + side-by-side `docs/schematics/comparison/index.html`.
+
+Accordingly, **`auto_sketch` is permanently retired from readability verification**. `cktir-eda` operates strictly as a **pure-fidelity EDA bridge**: any visual degradation between an approved Milestone 1 schematic and its Xschem `.sch` output is a fidelity bug in `cktir-eda`, never a reason to re-layout inside `cktir-eda`.
+
+### 4.2 PR #51–#53 Hardening & Wave Execution Matrix (Zero-Conflict Dual-Repo Plan)
+
+| Repo | Track / PR | Scope & Hardening | Acceptance Criteria (DoD) |
+| :--- | :--- | :--- | :--- |
+| **`cktir-eda`** | **PR `#50`** (`Docs`, this PR) | Align Phase 1.5 / Milestone 2 plan + add Two-Stage & Zero Silent-Fallback gate to `AGENTS.md`. | `pytest tests/test_doc_drift.py` + CI green. |
+| **`cktir-eda`** | **PR `#51`** (Slice 1 hardening) | Guard `compact_geometry_plan_columns()` so any `ModuleGeometryPlan` with non-empty `wires` is preserved **1-to-1** (zero re-layout, zero wire clearing). | `ruff` + `pytest` green; new unit test proves non-empty upstream `wires` are never dropped or shifted. |
+| **`cktir-eda`** | **PR `#52`** (Slice 2, green) | Single-MOS wrapper inlining (`xschem_inline.py`) + symmetric `_norm_design_for_xschem_svs` normalization. | `180/180` tests + CI green; `wrapper_box_count == 0`. |
+| **`cktir-eda`** | **PR `#53`** (Track 3 hardening) | Detect silent `auto_sketch` fallback in `verify_serdes_native_xschem.py` (warn + `fallback_auto_sketch: true`; fail non-zero under `--enforce-readability`); load both `.geom.json` and `.icproj.json` via `--geometry-source` across all 19 core sheets. | `ruff` + `pytest` green; sandbox audit verifies `19/19` dual-engine fidelity (`1-WL SVS` EQUIVALENT, `wrapper_box_count == 0`, `100%` upstream `wires` preserved, `0` silent fallbacks). |
+| **`cktir-flow`** | **Patch A** (RFC P0-1 + P1-1, `<= 45 src LOC`) | Register `power`/`ground` `PlacedMarker` T-bar keepout in `_build_obs()` + add `max_expansions=15_000` fast-fail in `route_bounded_corridor()`. | `ruff` + `pytest -n 2` green; 2 new regression tests; `ModuleGeometryPlan v2` unchanged. |
+| **`cktir-flow`** | **Patch B** (RFC P0-2 + P1-2, `<= 55 src LOC`) | Stdcell left-in/right-out pin heuristic (preserves explicit `SubcktPinLayout` and locked `.geom.json`) + `compile_sketch(..., solve_labels=...)`. | `ruff` + `pytest -n 2` green; 2 new unit tests. |
+| **`cktir-flow`** | **Patch C** (RFC P2, `0 src LOC`) | Update `scripts/eval_sketch_serdes_sky130.py` to showcase all 19 textbook core lockfiles on GitHub Pages. | `pytest tests/test_sketch_serdes_sky130.py tests/test_sketch_pages_upgrade.py` green. |
+
+### 4.3 Deferred Follow-Ups (Do NOT Start Early)
+- `why250/cktir#165` (`svs.py` symmetric cell-array orbit pruning).
+- **Phase 2+:** Cross-PDK electrical-preserving `gm/Id` re-sizing (`SKY130 <-> IHP SG13G2 <-> GF180MCU`) and Spectre/CDL de-gauging — blocked until Milestone 2 (`Gate G5` live-host Xschem GUI fidelity + `ngspice .op` parity) closes.
 
 ---
 
-## 5. Quick Bootstrap Checklist (For Cloud Sandbox & Live Host)
+## 5. Verification & Execution Checklist (Sandbox -> Live Host)
 
-1. Align sibling repos on `main`: `why250/cktir@d8d3788`, `why250/cktir-flow@dded720` (frozen), `why250/cktir-eda@85121ca`, and `why250/serdes_sky130@70d2101`.
-2. **Cloud sandbox:** Branch from `why250/cktir-eda@main`, implement **Slice 1 + Slice 2** per Section 3.1 (target `ctle_5g` only first), run `ruff check src tests` and `pytest -q`, push branch, and ensure CI passes green.
-3. **Live verification host:** Pull that branch and run `scripts/verify_serdes_native_xschem.py --blocks ctle_5g --sim-blocks ctle_5g --runtime podman --ssh-target $CKTIR_OPEN_EDA_SSH`, then compare metrics and PNGs against the Section 1 baseline snapshot.
+1. **Aligned Baselines:** `why250/cktir@d8d3788`, `why250/cktir-flow@e36cec6`, `why250/serdes_sky130@11171b5`, `why250/cktir-eda@85121ca`.
+2. **Cloud Sandbox (Parallel Dual-Repo):**
+   - Harden `cktir-eda` PR `#51` & PR `#53`; run `ruff check src tests`, `pytest -q`, and 19-sheet dual-engine fidelity audit (`cktir-flow` `.geom.json` + `analog-canvas` `.icproj.json`) -> verify `1-WL SVS` 100% EQUIVALENT, `wrapper_box_count == 0`, `100%` upstream `wires` preserved.
+   - Implement `cktir-flow` RFC Patch A / B / C as 3 independent green PRs.
+3. **Live Verification Host (`$CKTIR_OPEN_EDA_SSH`):**
+   - Run `scripts/verify_serdes_native_xschem.py --enforce-readability --geometry-source ...` with real `xschem -n -s -q` + `ngspice-47 .op` + `xschem print pdf` -> visually verify Xschem GUI output matches Milestone 1 PNGs before merging PRs `#51`–`#53`.
