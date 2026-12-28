@@ -329,9 +329,16 @@ def compact_geometry_plan_columns(
     gap_threshold: float = 400.0,
     max_col_pitch: float = 280.0,
 ) -> ModuleGeometryPlan | None:
-    """Compact over-expanded upstream X columns (e.g. 480-unit scaled pitch -> <=280)."""
+    """Compact over-expanded upstream X columns (e.g. 480-unit scaled pitch -> <=280) when no upstream wires exist.
+
+    Pure-fidelity guard: any ModuleGeometryPlan carrying non-empty ``wires`` is returned verbatim
+    so approved upstream placements and wire routes are never shifted or cleared.
+    """
     placements = getattr(geometry_plan, "placements", None) if geometry_plan is not None else None
     if not placements:
+        return geometry_plan
+    wires = getattr(geometry_plan, "wires", None)
+    if wires and any(segs for segs in wires.values()):
         return geometry_plan
     raw_xs = sorted({float(_snap_int(float(p.x) * plan_scale, grid_step)) for p in placements.values()})
     if len(raw_xs) < min_cols or not any((b - a) >= gap_threshold for a, b in zip(raw_xs, raw_xs[1:], strict=False)):

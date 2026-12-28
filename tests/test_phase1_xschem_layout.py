@@ -235,3 +235,37 @@ def test_routed_wire_avoids_foreign_net_pin_and_stub_fallback_avoids_foreign_net
     t0_stub = next(p for p in pins2 if p.sym_path == "devices/lab_pin.sym" and p.lab == "t0")
     t7_stub = next(p for p in pins2 if p.sym_path == "devices/lab_pin.sym" and p.lab == "t7")
     assert (t0_stub.x, t0_stub.y) != (t7_stub.x, t7_stub.y)
+
+
+def test_compact_geometry_plan_columns_preserves_non_empty_upstream_wires() -> None:
+    from cktir.schematic.api import ModuleGeometryPlan, PlacedSymbolPlan
+
+    from cktir_eda.xschem_layout import compact_geometry_plan_columns
+
+    placements = {
+        "M1": PlacedSymbolPlan(ref="M1", x=220.0, y=100.0, orient="R0"),
+        "M2": PlacedSymbolPlan(ref="M2", x=460.0, y=100.0, orient="R0"),
+        "M3": PlacedSymbolPlan(ref="M3", x=700.0, y=100.0, orient="R0"),
+    }
+    upstream_wires = {"sig": ((220.0, 100.0, 460.0, 100.0), (460.0, 100.0, 700.0, 100.0))}
+    plan_with_wires = ModuleGeometryPlan(
+        module_name="m_wired",
+        grid_step=10.0,
+        placements=placements,
+        wires=upstream_wires,
+    )
+    preserved = compact_geometry_plan_columns(plan_with_wires, plan_scale=2.0)
+    assert preserved is plan_with_wires
+    assert preserved.placements == placements
+    assert preserved.wires == upstream_wires
+
+    plan_without_wires = ModuleGeometryPlan(
+        module_name="m_unwired",
+        grid_step=10.0,
+        placements=placements,
+        wires={},
+    )
+    compacted = compact_geometry_plan_columns(plan_without_wires, plan_scale=2.0)
+    assert compacted is not None
+    assert compacted.placements["M2"].x < placements["M2"].x
+    assert compacted.placements["M3"].x < placements["M3"].x

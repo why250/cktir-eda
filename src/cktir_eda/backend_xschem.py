@@ -328,6 +328,11 @@ class XschemBackend:
                 inst_y = int(round(_snap_grid(float(gp_inst.y) * _plan_scale, 20.0)))
                 while any(abs(inst_x - px) < 160.0 and abs(inst_y - py) < 120.0 for px, py in placed_origins):
                     inst_y += max(half_h * 2 + 60, 160)
+                while any(
+                    net not in all_pin_coords.get((float(int(round(inst_x + sub_offs[pn][0]))), float(int(round(inst_y + sub_offs[pn][1])))), {net})
+                    for pn, net in inst.pin_bindings.items() if pn in sub_offs
+                ):
+                    inst_y += 40
             else:
                 inst_x = 120
                 inst_y = int(round((inst_cursor_y + half_h) / 20.0)) * 20
