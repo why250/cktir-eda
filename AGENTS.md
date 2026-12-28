@@ -7,6 +7,7 @@ Read [`docs/ROADMAP.md`](docs/ROADMAP.md) first before planning or editing:
 * **Active near-term stage (`Phase 1`):** Netlist-only complex IP (`why250/serdes_sky130`) -> readable schematic -> truly openable, `xschem -n -s -q` CLI-extractable Xschem project via **Track 1A** (`XschemBackend` Gates `G1`–`G5`) and **Track 1B** (clean-room `.icproj.json -> ModuleGeometryPlan v2` coordinate reader).
 * **Deferred (`Phase 2+`):** Automated cross-PDK `gm/Id` re-sizing and Spectre/CDL de-gauging wait until Phase 1 Gates `G1`–`G5` close.
 * **Frozen upstream:** Never push new aesthetic/typesetting work into `why250/cktir-flow` (Post-M18 Maintenance Mode).
+* **Two-Stage Readability Gate & Zero Silent-Fallback:** `cktir-eda` is strictly a **pure-fidelity EDA bridge**. Human-readable Xschem verification (`Gate G5` / `G-READ`) MUST consume an upstream visually approved `ModuleGeometryPlan v2` (`placements` + `wires` from `cktir-flow` `.geom.json` or `analog-canvas` `.icproj.json`), NEVER a zero-LLM `auto_sketch` fallback grid. Never re-layout or clear non-empty upstream `wires`, and fail loudly if a readability check silently falls back to `auto_sketch`.
 
 ## Shared development workflow
 

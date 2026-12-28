@@ -3,7 +3,7 @@
 > **Single-page status truth** for humans and agents working in `why250/cktir-eda`. Canonical tri-repo policy lives in [`why250/cktir/docs/architecture.md#strategic-positioning-differentiation-and-anti-wheel-reinvention`](https://github.com/why250/cktir/blob/main/docs/architecture.md#strategic-positioning-differentiation-and-anti-wheel-reinvention).
 
 - **Last updated:** `2026-12-28`
-- **Baseline:** `cktir-eda` `v0.5.0+` (`main@b7fafc1` + PR `#49`), `cktir>=5.2.0` (verified with `cktir 6.0.0` `main@d8d3788`), `cktir-flow` `v0.30.0` + M18 (`main@dded720`, **frozen Post-M18 Maintenance Mode**)
+- **Baseline:** `cktir-eda` `v0.5.0+` (`main@85121ca`, PR `#49` merged), `cktir>=5.2.0` (verified with `cktir 6.0.0` `main@d8d3788`), `cktir-flow` `v0.30.0` + M18 (`main@dded720`, **frozen Post-M18 Maintenance Mode**), `serdes_sky130` (`main@70d2101`)
 - **Ecosystem allocation:** Primary investment pillar (`~45%` ecosystem effort) alongside `why250/cktir` (`~45%`); `why250/cktir-flow` (`<= 10%` Maintenance Mode)
 
 ---
