@@ -24,7 +24,7 @@ from .xschem_layout import (
 )
 from .xschem_pdk import fmt_xschem_attr, infer_pdk, resolve_xschem_device_symbol
 from .xschem_project import render_code_blocks, write_xschemrc
-from .xschem_sym import fold_module_port_buses, render_xschem_sym
+from .xschem_sym import fold_module_port_buses, render_xschem_rail_sym, render_xschem_sym
 
 D4_ORIENTS: tuple[str, ...] = ("R0", "R90", "R180", "R270", "MX", "MY", "MXR90", "MYR90")
 
@@ -418,7 +418,14 @@ class XschemBackend:
         for pp in pin_placements:
             if pp.leader_wire is not None:
                 lines.append(f"N {pp.leader_wire[0]} {pp.leader_wire[1]} {pp.leader_wire[2]} {pp.leader_wire[3]} {{lab={pp.lab}}}")
-            lines.append(f"C {{{pp.sym_path}}} {pp.x} {pp.y} {pp.rot} {pp.mir} {{name={pp.name} lab={pp.lab}}}")
+            sym_out, rot_out, mir_out = pp.sym_path, pp.rot, pp.mir
+            if collected_stubs is not None and pp.sym_path == "devices/lab_pin.sym":
+                lab_low = pp.lab.lower()
+                if lab_low in {"vdd", "vss", "gnd"}:
+                    rkind = "vdd" if lab_low == "vdd" else "gnd"
+                    sym_out, rot_out, mir_out = f"cktir_{rkind}.sym", 0, 0
+                    collected_stubs.setdefault(sym_out, render_xschem_rail_sym(rkind))
+            lines.append(f"C {{{sym_out}}} {pp.x} {pp.y} {rot_out} {mir_out} {{name={pp.name} lab={pp.lab}}}")
         if mod.params and code_blocks is None:
             p_str = " ".join(f"{pk}={pv}" for pk, pv in sorted(mod.params.items()))
             px_env = int(_snap_grid(min((min(b.x_min, b.x_max) for b in placed_boxes), default=0.0), 20.0))

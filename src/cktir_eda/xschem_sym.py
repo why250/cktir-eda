@@ -468,3 +468,33 @@ def parse_xschem_sym_pins(sym_path: Path) -> dict[str, tuple[float, float]]:
         if "name" in attrs:
             pins[attrs["name"]] = (round((x1 + x2) * 0.5, 4), round((y1 + y2) * 0.5, 4))
     return pins
+
+
+def render_xschem_rail_sym(kind: str) -> str:
+    """Return a clean-room Apache-2.0 Xschem label symbol (no global= netlist override) for textbook power/ground."""
+    header = (
+        "v {xschem version=3.4.5 file_version=1.2}\n"
+        "G {}\n"
+    )
+    if kind == "vdd":
+        return (
+            header
+            + 'K {type=label\nfunction0="H"\nformat="*.alias @lab"\ntemplate="name=l1 lab=vdd"}\n'
+            + "V {}\nS {}\nE {}\n"
+            + "L 4 0 0 0 -10 {}\n"
+            + "L 4 -10 -10 10 -10 {}\n"
+            + "B 5 -2.5 -2.5 2.5 2.5 {name=p dir=inout}\n"
+            + "T {@lab} 0 -22 0 0 0.16 0.16 {hcenter=true}\n"
+        )
+    if kind == "gnd":
+        return (
+            header
+            + 'K {type=label\nfunction0="L"\nformat="*.alias @lab"\ntemplate="name=l1 lab=vss"}\n'
+            + "V {}\nS {}\nE {}\n"
+            + "L 4 0 0 0 8 {}\n"
+            + "L 4 -10 8 10 8 {}\n"
+            + "L 4 -6 12 6 12 {}\n"
+            + "L 4 -2 16 2 16 {}\n"
+            + "B 5 -2.5 -2.5 2.5 2.5 {name=p dir=inout}\n"
+        )
+    raise ValueError(f"Unsupported rail symbol kind: {kind!r}")
