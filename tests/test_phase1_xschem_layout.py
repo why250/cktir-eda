@@ -383,3 +383,33 @@ def test_mod_params_code_block_placed_below_envelope() -> None:
     m = re.search(r"C \{devices/code\.sym\} (-?\d+) (-?\d+) \d+ \d+ \{name=CKTIR_MOD_PARAMS", sch)
     assert m is not None
     assert int(m.group(2)) > 0, f"CKTIR_MOD_PARAMS should be placed below schematic envelope, got y={m.group(2)}"
+
+
+def test_upstream_non_rail_signal_wires_override_tier3_stub_truncation() -> None:
+    """Regression for slicer_5g/lc_vco_5g: approved upstream wires for vp/vn/outp_b must not become stubs."""
+    mod = Module(
+        name="tank",
+        ports={"vp": Port("vp", "inout"), "vdd": Port("vdd", "inout", category="power")},
+        devices={
+            f"M{i}": Device(f"M{i}", "pmos", "std", {"D": "vp", "G": "vp", "S": "vdd", "B": "vdd"})
+            for i in range(6)
+        },
+    )
+    boxes = [XschemObstacleBox(i * 260.0 - 15.0, 180.0, i * 260.0 + 15.0, 220.0, f"M{i}") for i in range(6)]
+    pin_coords = {
+        "vp": [(f"M{i}", i * 260 + 20, 230, "D") for i in range(6)],
+        "vdd": [(f"M{i}", i * 260 + 20, 170, "S") for i in range(6)],
+    }
+    gp = CktirGeometryPlan(
+        module_name="tank",
+        grid_step=20.0,
+        placements={},
+        wires={
+            "vp": ((20.0, 230.0, 1320.0, 230.0),),
+            "vdd": ((20.0, 170.0, 1320.0, 170.0),),
+        },
+        geometry_plan_version=2,
+    )
+    wires, _ = plan_xschem_ports_and_wires(mod, placed_boxes=boxes, pin_coords=pin_coords, geometry_plan=gp)
+    assert any(w[4] == "vp" for w in wires), "Non-rail upstream signal net 'vp' must remain continuously wired"
+    assert not any(w[4] == "vdd" for w in wires), "True power rail 'vdd' must remain a rail symbol/stub"

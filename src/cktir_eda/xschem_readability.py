@@ -85,6 +85,7 @@ def analyze_xschem_sheet(
     port_pin_coords: list[tuple[int, int, str]] = []
     wires: list[tuple[int, int, int, int, str]] = []
     comp_xs: set[int] = set()
+    builtin_devs: list[tuple[str, int, int]] = []
     wrapper_boxes = 0
 
     for raw in text.splitlines():
@@ -105,6 +106,9 @@ def analyze_xschem_sheet(
             comp_xs.add(x)
             if sym in wrapper_syms:
                 wrapper_boxes += 1
+            if sym.startswith(_BUILTIN_PREFIXES):
+                nm_m = re.search(r"\bname=([^\s}]+)", attrs)
+                builtin_devs.append((nm_m.group(1) if nm_m else sym, x, y))
             continue
         wm = _WIRE_RE.match(st)
         if wm:
@@ -116,6 +120,8 @@ def analyze_xschem_sheet(
     stub_n = 0
     power_stub_n = 0
     real_wire_nets: set[str] = set()
+    real_wire_pts: set[tuple[int, int]] = set()
+    stub_signal_pts: list[tuple[int, int, str]] = []
     all_wire_nets: set[str] = set()
     for x1, y1, x2, y2, net in wires:
         if net:
@@ -126,9 +132,22 @@ def analyze_xschem_sheet(
             sym_hit, lab_hit = end_info
             if sym_hit in {"cktir_vdd.sym", "cktir_gnd.sym"} or _RAIL_NET_RE.match(net or lab_hit):
                 power_stub_n += 1
+            else:
+                pin_pt = (x2, y2) if (x1, y1) in lab_pin_coords else (x1, y1)
+                stub_signal_pts.append((pin_pt[0], pin_pt[1], net or lab_hit))
         else:
             if net:
                 real_wire_nets.add(net)
+            real_wire_pts.add((x1, y1))
+            real_wire_pts.add((x2, y2))
+
+    # A device is "isolated" if it has >=1 non-rail signal stub yet zero continuous wires attached to any pin.
+    isolated_devs: list[str] = []
+    for dname, dx, dy in builtin_devs:
+        has_real = any(abs(wx - dx) <= 30 and abs(wy - dy) <= 40 for wx, wy in real_wire_pts)
+        has_sig_stub = any(abs(sx - dx) <= 30 and abs(sy - dy) <= 40 for sx, sy, _ in stub_signal_pts)
+        if has_sig_stub and not has_real:
+            isolated_devs.append(dname)
 
     collisions = 0
     for i, (ax1, ay1, ax2, ay2, an) in enumerate(wires):
@@ -164,6 +183,8 @@ def analyze_xschem_sheet(
         "tier1_routed_ratio": tier1_routed_ratio,
         "wrapper_box_count": wrapper_boxes,
         "collision_count": collisions,
+        "isolated_device_count": len(isolated_devs),
+        "isolated_devices": sorted(isolated_devs),
         "x_columns": sorted(comp_xs),
     }
 
@@ -223,6 +244,8 @@ def analyze_xschem_project(
     tot_power_stub = 0
     tot_wrap = 0
     tot_collisions = 0
+    tot_isolated = 0
+    isolated_all: list[str] = []
     t1_ratios: list[float] = []
     for mname in visited:
         rec = analyze_xschem_sheet(
@@ -236,6 +259,8 @@ def analyze_xschem_project(
         tot_power_stub += int(rec["power_stub_wires"])
         tot_wrap += int(rec["wrapper_box_count"])
         tot_collisions += int(rec["collision_count"])
+        tot_isolated += int(rec["isolated_device_count"])
+        isolated_all.extend(f"{mname}.{dn}" for dn in rec["isolated_devices"])  # type: ignore[union-attr]
         if rec["tier1_routed_ratio"] is not None:
             t1_ratios.append(float(rec["tier1_routed_ratio"]))
 
@@ -257,6 +282,8 @@ def analyze_xschem_project(
         "tier1_routed_ratio": agg_t1_ratio,
         "wrapper_box_count": tot_wrap,
         "collision_count": tot_collisions,
+        "isolated_device_count": tot_isolated,
+        "isolated_devices": isolated_all,
         "wrapper_syms": sorted(wrapper_syms),
         "sheets": sheets,
     }
@@ -268,6 +295,7 @@ def check_readability_thresholds(
     min_tier1_routed_ratio: float = 0.80,
     max_stub_ratio: float = 0.45,
     max_wrapper_boxes: int = 0,
+    max_isolated_devices: int = 0,
     fallback_auto_sketch: bool = False,
     use_signal_stub_ratio: bool = False,
 ) -> list[str]:
@@ -281,6 +309,10 @@ def check_readability_thresholds(
         issues.append(f"{ratio_key}={stub_ratio:.3f} exceeds max {max_stub_ratio:.2f}")
     if int(metrics.get("collision_count", 0)) > 0:
         issues.append(f"collision_count={int(metrics['collision_count'])} foreign net collisions detected")
+    if int(metrics.get("isolated_device_count", 0)) > max_isolated_devices:
+        issues.append(
+            f"isolated_device_count={int(metrics['isolated_device_count'])} exceeds max {max_isolated_devices}"
+        )
     t1 = metrics.get("tier1_routed_ratio")
     if t1 is not None and float(t1) < min_tier1_routed_ratio:
         issues.append(f"tier1_routed_ratio={float(t1):.3f} below min {min_tier1_routed_ratio:.2f}")
