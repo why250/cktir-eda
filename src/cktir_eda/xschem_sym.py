@@ -352,6 +352,26 @@ def fold_module_port_buses(mod: Module) -> Module:
     return replace(mod, ports=folded_ports)
 
 
+def xschem_sym_pin_dirs(mod: Module, *, fold_buses: bool = False) -> dict[str, str]:
+    """Return exact {pin_name: dir} written onto a subcircuit's Xschem .sym B 5 boxes."""
+    if fold_buses:
+        mod = fold_module_port_buses(mod)
+    layout = classify_xschem_pins(mod)
+    dirs: dict[str, str] = {}
+    for pname in (*layout.left_inputs, *layout.left_controls):
+        dirs[pname] = "in"
+    if layout.shape in {"inverter", "buffer", "opamp"}:
+        for pname in layout.right_outputs:
+            dirs[pname] = "out"
+    else:
+        for pname in layout.right_outputs:
+            pdir = mod.ports[pname].direction if pname in mod.ports else "out"
+            dirs[pname] = pdir if pdir != "inout" else "out"
+    for pname in (*layout.top_power, *layout.bottom_ground_neg):
+        dirs[pname] = "inout"
+    return dirs
+
+
 def render_xschem_sym(
     mod: Module, *, grid_step: float = 20.0, fold_buses: bool = False,
 ) -> tuple[str, dict[str, tuple[float, float]]]:

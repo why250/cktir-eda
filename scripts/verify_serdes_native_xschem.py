@@ -1,22 +1,28 @@
 #!/usr/bin/env python3
-"""Live Phase 1 Gate G4 verifier: real `xschem -n -s -q` extraction (1-WL SVS) & `ngspice-47` parity on serdes_sky130.
+"""Live Phase 1 Gate G4/G5 verifier: real `xschem -n -s -q` extraction (1-WL SVS) & `ngspice-47` OP parity on serdes_sky130.
 
 Runs natively when `xschem` / `ngspice` are on PATH, or inside `docker.io/hpretl/iic-osic-tools:latest`
-(via `docker` or `podman`, optionally over `CKTIR_OPEN_EDA_SSH`). Zero private hostnames or credentials.
+(via `docker` or `podman`, optionally over `CKTIR_OPEN_EDA_SSH` using tar-over-SSH staging so Windows
+hosts can run Linux containers seamlessly). Zero private hostnames or credentials.
 """
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 from pathlib import Path
+from typing import NamedTuple
 
 from cktir.import_spice import import_spice_file
+from cktir.model import Design
 from cktir.parser import load_design
 from cktir.svs import check_svs
 
@@ -24,114 +30,213 @@ from cktir_eda.backend_xschem import XschemBackend
 from cktir_eda.xschem_extract import _norm_design_for_xschem_svs
 
 DEFAULT_IMAGE = "docker.io/hpretl/iic-osic-tools:latest"
-DEFAULT_SERDES_BLOCKS: tuple[str, ...] = (
-    "ctle_5g",
-    "slicer_5g",
-    "cp_v5",
-    "lc_vco_5g",
-    "pfd_5g",
-    "lpf_5g",
-    "div2_cml",
-    "mux_2to1",
-    "demux_1to2",
-    "tx_drv_5g",
-    "bias_gen",
-    "serdes_top",
+_COMMON_LIBS: tuple[str, ...] = (
+    "analog/common/devices/spice/sky130_primitives.spice",
+    "analog/common/devices/spice/sky130_pfet_lvt.spice",
+    "analog/common/devices/spice/cmos_logic.spice",
+    "analog/common/devices/spice/cmos_dff_reset.spice",
 )
+
+
+class SerdesTaskSpec(NamedTuple):
+    block: str
+    spice_path: str
+    top_module: str
+    lib_paths: tuple[str, ...] = ()
+
+
+SERDES_TASKS: tuple[SerdesTaskSpec, ...] = (
+    SerdesTaskSpec("lc_vco_5g", "analog/pll/vco_5g/spice/lc_5g_div2_oct_pdk.spice", "vco5g_lc_div2_oct_pdk"),
+    SerdesTaskSpec("sspd_5g", "analog/pll/sspd/spice/sspd_5g_pdk.spice", "sspd_5g_pdk"),
+    SerdesTaskSpec("div_ab_5g", "analog/pll/divider/spice/pll_div_ab_5g_v2.spice", "pll_div_ab_5g_v2"),
+    SerdesTaskSpec("pfd_5g", "analog/pll/pfd/spice/pfd_sc_prog.spice", "pfd_5g_prog_pdk"),
+    SerdesTaskSpec("cp_v5", "analog/pll/cp/spice/charge_pump_steer_v5_prog.spice", "cp_5g_prog_pdk"),
+    SerdesTaskSpec("lf_5g", "analog/pll/loop_filter/spice/passive_rc_5g_prog.spice", "lf_5g_prog_pdk"),
+    SerdesTaskSpec("ctle_5g", "analog/rx/cmos_rx/spice/rx_ctle_shunt_5g_pdk.spice", "serdes_rx_ctle_shunt_5g_w3_pdk"),
+    SerdesTaskSpec("pi_v4_5g", "analog/rx/cmos_rx/spice/rx_pi_4ph_iq_5g_v4.spice", "serdes_rx_pi_4ph_iq_8ph"),
+    SerdesTaskSpec("slicer_5g", "analog/rx/cmos_rx/spice/rx_dt_sampler_5g.spice", "serdes_rx_dt_slicer_5g"),
+    SerdesTaskSpec(
+        "ldo_hv18",
+        "analog/ldo/spice/pll_supply_hv18_v2_cur.spice",
+        "serdes_pll_supply_hv18_v2_cur_probe",
+        ("analog/ldo/spice/ldo_v2_passives.spice", "analog/ldo/spice/ldo_hv18_core_v2.spice"),
+    ),
+    SerdesTaskSpec("tcoil_5g", "analog/io/hs_5g/spice/hs_tcoil_m5m4_em.spice", "hs_tcoil_m5m4_em"),
+    SerdesTaskSpec("hs_esd_5g", "analog/io/hs_5g/spice/hs_io_esd_5g.spice", "hbm_source_2kv"),
+)
+DEFAULT_SERDES_BLOCKS: tuple[str, ...] = tuple(t.block for t in SERDES_TASKS)
 DEFAULT_SIM_BLOCKS: tuple[str, ...] = ("ctle_5g", "slicer_5g", "cp_v5")
+_TASK_BY_NAME: dict[str, SerdesTaskSpec] = {t.block.lower(): t for t in SERDES_TASKS}
+_TASK_BY_NAME.update({f"sky130_serdes_{t.block}".lower(): t for t in SERDES_TASKS})
 
 
 def build_container_cmd(
-    work_dir: Path,
+    work_dir: Path | str,
     inner_bash: str,
     *,
     runtime: str = "podman",
     image: str = DEFAULT_IMAGE,
     ssh_target: str | None = None,
     pdk_root: str = "/foss/pdks",
+    use_stdin: bool = False,
 ) -> list[str]:
     """Build parameterized container (or SSH-wrapped container) command for iic-osic-tools."""
+    mount_src = work_dir if isinstance(work_dir, str) else str(work_dir.resolve())
     base = [
         runtime,
         "run",
+        *(["-i"] if use_stdin else []),
         "--rm",
         *(["--security-opt", "label=disable", "--userns=keep-id"] if runtime == "podman" else []),
         "-e",
         f"PDK_ROOT={pdk_root}",
         "-v",
-        f"{work_dir.resolve()}:/work",
+        f"{mount_src}:/work",
         "--workdir",
         "/work",
         image,
         "--skip",
         "bash",
-        "-lc",
-        inner_bash,
+        *([] if use_stdin else ["-lc", inner_bash]),
     ]
     if ssh_target:
-        return ["ssh", ssh_target, " ".join(shlex.quote(tok) for tok in base)]
+        return ["ssh", "-T", "-o", "BatchMode=yes", ssh_target, " ".join(shlex.quote(tok) for tok in base)]
     return base
 
 
-def _discover_spice_blocks(serdes_repo: Path, requested: list[str]) -> list[tuple[str, Path]]:
+def _run_in_eda_env(
+    proj_dir: Path,
+    bash_script: str,
+    *,
+    runtime: str,
+    image: str,
+    ssh_target: str | None,
+    pdk_root: str,
+    pull_files: tuple[str, ...] = (),
+    remote_dir: str | None = None,
+    keep_remote: bool = False,
+) -> subprocess.CompletedProcess[bytes]:
+    script_bytes = (bash_script.replace("\r\n", "\n").rstrip("\n") + "\n").encode("utf-8")
+    if runtime == "native":
+        env = os.environ.copy()
+        env.setdefault("PDK_ROOT", pdk_root)
+        return subprocess.run(["bash"], input=script_bytes, cwd=proj_dir, env=env, capture_output=True, check=False)
+
+    if not ssh_target:
+        cmd = build_container_cmd(proj_dir, "", runtime=runtime, image=image, pdk_root=pdk_root, use_stdin=True)
+        return subprocess.run(cmd, input=script_bytes, capture_output=True, check=False)
+
+    rdir = remote_dir or f"/tmp/cktir_g4_{proj_dir.parent.name}_{proj_dir.name}"
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+        for p in sorted(proj_dir.iterdir()):
+            if p.is_file():
+                tf.add(p, arcname=p.name)
+    stage_cmd = f"rm -rf {shlex.quote(rdir)} && mkdir -p {shlex.quote(rdir)} && tar -xzf - -C {shlex.quote(rdir)}"
+    subprocess.run(["ssh", "-T", "-o", "BatchMode=yes", ssh_target, stage_cmd], input=buf.getvalue(), check=True, capture_output=True)
+
+    cmd = build_container_cmd(rdir, "", runtime=runtime, image=image, ssh_target=ssh_target, pdk_root=pdk_root, use_stdin=True)
+    res = subprocess.run(cmd, input=script_bytes, capture_output=True, check=False)
+
+    if pull_files:
+        existing_expr = " ".join(shlex.quote(f) for f in pull_files)
+        pull_script = f"cd {shlex.quote(rdir)} && tar -czf - --ignore-failed-read {existing_expr} 2>/dev/null || true"
+        pulled = subprocess.run(["ssh", "-T", "-o", "BatchMode=yes", ssh_target, pull_script], capture_output=True, check=False)
+        if pulled.stdout:
+            try:
+                with tarfile.open(fileobj=io.BytesIO(pulled.stdout), mode="r:gz") as tf:
+                    for member in tf.getmembers():
+                        if member.isfile():
+                            fobj = tf.extractfile(member)
+                            if fobj is not None:
+                                (proj_dir / Path(member.name).name).write_bytes(fobj.read())
+            except tarfile.TarError:
+                pass
+    if not keep_remote:
+        subprocess.run(["ssh", "-T", "-o", "BatchMode=yes", ssh_target, f"rm -rf {shlex.quote(rdir)}"], capture_output=True, check=False)
+    return res
+
+
+def _discover_tasks(serdes_repo: Path, requested: list[str]) -> list[tuple[str, Path, str | None, tuple[str, ...]]]:
+    if requested == ["all"] and all((serdes_repo / t.spice_path).is_file() for t in SERDES_TASKS):
+        return [(t.block, serdes_repo / t.spice_path, t.top_module, t.lib_paths) for t in SERDES_TASKS]
+    matched: list[tuple[str, Path, str | None, tuple[str, ...]]] = []
+    if requested != ["all"]:
+        for req in requested:
+            spec = _TASK_BY_NAME.get(req.lower())
+            if spec is not None and (serdes_repo / spec.spice_path).is_file():
+                matched.append((spec.block, serdes_repo / spec.spice_path, spec.top_module, spec.lib_paths))
+        if len(matched) == len(requested):
+            return matched
+
     candidates = sorted(
         p for p in serdes_repo.rglob("*")
         if p.is_file() and p.suffix.lower() in {".spice", ".sp", ".cir", ".ckt"} and ".git" not in p.parts
     )
     by_stem = {p.stem.lower(): p for p in candidates}
     if requested == ["all"]:
-        found = [(b, by_stem[b]) for b in DEFAULT_SERDES_BLOCKS if b in by_stem]
-        return found if found else [(p.stem, p) for p in candidates[:12]]
-    return [(b, by_stem[b.lower()]) for b in requested if b.lower() in by_stem]
+        return [(p.stem, p, None, ()) for p in candidates[:12]]
+    return [(b, by_stem[b.lower()], None, ()) for b in requested if b.lower() in by_stem]
 
 
-def _run_xschem_extract(
-    proj_dir: Path,
-    top_name: str,
-    *,
-    runtime: str,
-    image: str,
-    ssh_target: str | None,
-    pdk_root: str,
-) -> Path:
-    net_out = proj_dir / f"{top_name}.xschem.spice"
-    inner = f"xschem -n -s -q --rcfile xschemrc -o . -N {shlex.quote(net_out.name)} {shlex.quote(top_name + '.sch')}"
-    if runtime == "native":
-        env = os.environ.copy()
-        env.setdefault("PDK_ROOT", pdk_root)
-        subprocess.run(["bash", "-lc", inner], cwd=proj_dir, env=env, check=True)
-    else:
-        cmd = build_container_cmd(proj_dir, inner, runtime=runtime, image=image, ssh_target=ssh_target, pdk_root=pdk_root)
-        subprocess.run(cmd, check=True)
-    if not net_out.exists():
-        raise RuntimeError(f"Xschem extraction did not produce {net_out}")
-    return net_out
+def _compile_flow_geometry(design: Design) -> dict[str, object] | None:
+    try:
+        from cktir_flow import FlowSchematicCompiler
+    except ImportError:
+        return None
+    compiler = FlowSchematicCompiler()
+    plans: dict[str, object] = {}
+    for mname, mod in design.modules.items():
+        try:
+            plans[mname] = compiler.compile_geometry(mod, use_cktir_semantics=True)
+        except Exception:
+            continue
+    return plans or None
 
 
-def _run_ngspice_op_check(
-    netlist_path: Path,
-    *,
-    runtime: str,
-    image: str,
-    ssh_target: str | None,
-    pdk_root: str,
-) -> bool:
-    log_name = f"{netlist_path.stem}.ngspice.log"
-    inner = f"ngspice -b -o {shlex.quote(log_name)} {shlex.quote(netlist_path.name)}"
-    if runtime == "native":
-        env = os.environ.copy()
-        env.setdefault("PDK_ROOT", pdk_root)
-        res = subprocess.run(["bash", "-lc", inner], cwd=netlist_path.parent, env=env, check=False)
-    else:
-        cmd = build_container_cmd(netlist_path.parent, inner, runtime=runtime, image=image, ssh_target=ssh_target, pdk_root=pdk_root)
-        res = subprocess.run(cmd, check=False)
-    return res.returncode == 0
+def _build_ngspice_op_bench(design: Design, ext_spice_text: str, pdk_root: str) -> str:
+    """Wrap an extracted Xschem SKY130 netlist in a nominal DC OP testbench for ngspice-47."""
+    lines_clean: list[str] = []
+    for ln in ext_spice_text.splitlines():
+        st = ln.strip()
+        if st.lower().startswith(".lib ") and "sky130.lib.spice" in st.lower():
+            continue
+        if st.lower() == ".end":
+            continue
+        if st.lower().startswith("**.subckt "):
+            lines_clean.append(st[2:])
+        elif st.lower().startswith("**.ends"):
+            lines_clean.append(st[2:])
+        elif st.startswith("*+ "):
+            lines_clean.append(st[1:])
+        else:
+            lines_clean.append(ln)
+    body = "\n".join(lines_clean)
+    ports = list(design.root.ports.keys())
+    drives: list[str] = []
+    for idx, pname in enumerate(ports):
+        low = pname.lower()
+        if any(tok in low for tok in ("vss", "gnd", "sub")):
+            val = "0"
+        elif any(tok in low for tok in ("vdd", "vpwr", "vcc")):
+            val = "1.8"
+        elif any(tok in low for tok in ("vbias", "vcm", "ibias")):
+            val = "0.7"
+        else:
+            val = "0.9"
+        drives.append(f"V_DRV_{idx} {pname} 0 {val}")
+    return (
+        f"* {design.root.name} native Xschem SKY130 DC OP check\n"
+        f".lib {pdk_root}/sky130A/libs.tech/ngspice/sky130.lib.spice tt\n"
+        f"{body}\n"
+        + "\n".join(drives)
+        + f"\nXdut {' '.join(ports)} {design.root.name}\n"
+        + ".op\n.end\n"
+    )
 
 
 def check_xschem_drilldown_integrity(proj_dir: Path, top_name: str) -> list[str]:
     """Static G5 check: every referenced local <sub.sym> exists and has a matching <sub.sch> for e-key drill-down."""
-    import re
-
     comp_re = re.compile(r"^C\s+\{([^}]+)\}")
     errors: list[str] = []
     visited: set[str] = set()
@@ -165,42 +270,8 @@ def check_xschem_drilldown_integrity(proj_dir: Path, top_name: str) -> list[str]
 
 
 def build_g5_svg_tcl(svg_name: str, *, width: int = 1600, height: int = 1000) -> str:
-    """Build headless Xschem Tcl command to zoom_full and print a static SVG preview (no GUI GIF recording)."""
+    """Build headless Xschem Tcl command to zoom_full and print a static SVG preview (use with --command)."""
     return f"xschem zoom_full center; xschem print svg {{{svg_name}}} {width} {height}; exit"
-
-
-def _run_g5_headless_svg(
-    proj_dir: Path,
-    top_name: str,
-    *,
-    runtime: str,
-    image: str,
-    ssh_target: str | None,
-    pdk_root: str,
-) -> tuple[bool, list[str]]:
-    svg_out = proj_dir / f"{top_name}.g5.svg"
-    tcl = build_g5_svg_tcl(svg_out.name)
-    inner = f"xschem --rcfile xschemrc -q -x --tcl {shlex.quote(tcl)} {shlex.quote(top_name + '.sch')}"
-    if runtime == "native":
-        env = os.environ.copy()
-        env.setdefault("PDK_ROOT", pdk_root)
-        res = subprocess.run(["bash", "-lc", inner], cwd=proj_dir, env=env, capture_output=True, text=True, check=False)
-    else:
-        cmd = build_container_cmd(proj_dir, inner, runtime=runtime, image=image, ssh_target=ssh_target, pdk_root=pdk_root)
-        res = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    issues: list[str] = []
-    combined = (res.stdout or "") + "\n" + (res.stderr or "")
-    if res.returncode != 0:
-        issues.append(f"xschem svg rc={res.returncode}")
-    if "symbol not found" in combined.lower():
-        issues.append("xschem reported unbound symbol(s)")
-    if not svg_out.exists() or svg_out.stat().st_size <= 4096:
-        issues.append(f"blank or missing SVG: {svg_out.name}")
-    else:
-        svg_text = svg_out.read_text(encoding="utf-8", errors="ignore")
-        if svg_text.count("<path") + svg_text.count("<line") < 20:
-            issues.append(f"sparse SVG geometry (<20 primitives): {svg_out.name}")
-    return (len(issues) == 0), issues
 
 
 def _detect_runtime(preferred: str | None) -> str:
@@ -223,9 +294,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--runtime", choices=["native", "docker", "podman"], default=None, help="Execution runtime override.")
     ap.add_argument("--image", default=DEFAULT_IMAGE, help="Container image for iic-osic-tools.")
     ap.add_argument("--ssh-target", default=os.environ.get("CKTIR_OPEN_EDA_SSH"), help="Optional SSH host (defaults to $CKTIR_OPEN_EDA_SSH).")
+    ap.add_argument("--remote-keep-dir", default=None, help="Optional remote directory root to keep generated Xschem projects for GUI spot-check.")
     ap.add_argument("--pdk-root", default=os.environ.get("PDK_ROOT", "/foss/pdks"), help="PDK_ROOT path inside runtime.")
-    ap.add_argument("--out-dir", type=Path, default=None, help="Optional persistent output directory.")
+    ap.add_argument("--out-dir", type=Path, default=None, help="Optional persistent local output directory.")
     ap.add_argument("--skip-g5-svg", action="store_true", help="Skip headless G5 static SVG & unbound-symbol check.")
+    ap.add_argument("--no-flow-geometry", action="store_true", help="Skip upstream cktir-flow ModuleGeometryPlan v2 compilation.")
     ap.add_argument("--list-blocks", action="store_true", help="Print default SerDes block targets and exit.")
     return ap.parse_args(argv)
 
@@ -241,52 +314,107 @@ def main(argv: list[str] | None = None) -> int:
 
     requested = ["all"] if args.blocks.strip().lower() == "all" else [b.strip() for b in args.blocks.split(",") if b.strip()]
     sim_set = {b.strip().lower() for b in args.sim_blocks.split(",") if b.strip()}
-    blocks = _discover_spice_blocks(args.serdes_repo, requested)
-    if not blocks:
+    tasks = _discover_tasks(args.serdes_repo, requested)
+    if not tasks:
         print(f"ERROR: no matching SPICE blocks found under {args.serdes_repo}", file=sys.stderr)
         return 2
 
     runtime = _detect_runtime(args.runtime)
     work_root = args.out_dir or Path(tempfile.mkdtemp(prefix="cktir_serdes_g4_"))
     work_root.mkdir(parents=True, exist_ok=True)
+    common_paths = [args.serdes_repo / p for p in _COMMON_LIBS if (args.serdes_repo / p).is_file()]
     backend = XschemBackend()
     report: list[dict[str, object]] = []
     failures = 0
 
-    for block_name, sp_path in blocks:
+    for block_name, sp_path, top_mod, extra_libs in tasks:
         bdir = work_root / block_name
         imp_dir, proj_dir, reimp_dir = bdir / "ir", bdir / "xschem", bdir / "reimp"
-        imp_files = import_spice_file(sp_path, imp_dir)
-        design = load_design(imp_files[0])
-        backend.materialize(design, proj_dir, pdk="sky130")
-        ext_net = _run_xschem_extract(
-            proj_dir, design.root.name, runtime=runtime, image=args.image, ssh_target=args.ssh_target, pdk_root=args.pdk_root,
-        )
-        reimp_files = import_spice_file(ext_net, reimp_dir)
-        reimp_design = load_design(reimp_files[0])
-        svs = check_svs(_norm_design_for_xschem_svs(design, native_lvs=True), _norm_design_for_xschem_svs(reimp_design, native_lvs=True), allow_port_rename=True)
-        sim_ok: bool | None = None
-        if block_name.lower() in sim_set:
-            sim_ok = _run_ngspice_op_check(ext_net, runtime=runtime, image=args.image, ssh_target=args.ssh_target, pdk_root=args.pdk_root)
-        drill_errs = check_xschem_drilldown_integrity(proj_dir, design.root.name)
-        g5_svg_ok: bool | None = None
-        g5_issues: list[str] = list(drill_errs)
+        if bdir.exists():
+            shutil.rmtree(bdir)
+        bdir.mkdir(parents=True, exist_ok=True)
+        if top_mod and common_paths:
+            lib_paths = [*common_paths, *(args.serdes_repo / lp for lp in extra_libs if (args.serdes_repo / lp).is_file())]
+            combo = bdir / "_combined.spice"
+            combo.write_text("\n".join(p.read_text(encoding="utf-8") for p in [*lib_paths, sp_path]), encoding="utf-8")
+            imp_files = import_spice_file(combo, imp_dir)
+            target = next((f for f in imp_files if f.name.lower() == f"{top_mod.lower()}.ckt.json"), imp_files[-1])
+        else:
+            imp_files = import_spice_file(sp_path, imp_dir)
+            target = imp_files[0]
+
+        design = load_design(target)
+        gplans = None if args.no_flow_geometry else _compile_flow_geometry(design)
+        backend.materialize(design, proj_dir, geometry_plan=gplans, pdk="sky130")
+
+        top_name = design.root.name
+        net_name, svg_name = f"{top_name}.xschem.spice", f"{top_name}.g5.svg"
+        cmds = [f"xschem -n -s -q --rcfile xschemrc -o . -N {shlex.quote(net_name)} {shlex.quote(top_name + '.sch')}"]
+        pull = [net_name]
         if not args.skip_g5_svg:
-            g5_svg_ok, svg_errs = _run_g5_headless_svg(
-                proj_dir, design.root.name, runtime=runtime, image=args.image, ssh_target=args.ssh_target, pdk_root=args.pdk_root,
+            tcl = build_g5_svg_tcl(svg_name)
+            cmds.append(f"xschem --rcfile xschemrc -q --command {shlex.quote(tcl)} {shlex.quote(top_name + '.sch')}")
+            pull.append(svg_name)
+
+        rdir = f"{args.remote_keep_dir.rstrip('/')}/{block_name}" if args.remote_keep_dir else None
+        res = _run_in_eda_env(
+            proj_dir, "\n".join(cmds), runtime=runtime, image=args.image, ssh_target=args.ssh_target,
+            pdk_root=args.pdk_root, pull_files=tuple(pull), remote_dir=rdir, keep_remote=bool(args.remote_keep_dir),
+        )
+        out_txt = (res.stdout or b"").decode("utf-8", errors="replace") + "\n" + (res.stderr or b"").decode("utf-8", errors="replace")
+        ext_net = proj_dir / net_name
+        svs_ok, svs_summary = False, "missing extracted netlist"
+        if ext_net.exists() and res.returncode == 0:
+            reimp_in = bdir / f"{top_name}.reimp_src.spice"
+            ext_txt = ext_net.read_text(encoding="utf-8")
+            ext_txt = ext_txt.replace("**.subckt ", ".subckt ").replace("**.ends", ".ends").replace("\n*+ ", "\n+ ")
+            reimp_in.write_text(ext_txt, encoding="utf-8")
+            reimp_files = import_spice_file(reimp_in, reimp_dir)
+            reimp_target = next((f for f in reimp_files if f.name.lower() == f"{top_name.lower()}.ckt.json"), reimp_files[0])
+            reimp_design = load_design(reimp_target)
+            svs = check_svs(_norm_design_for_xschem_svs(design, native_lvs=True), _norm_design_for_xschem_svs(reimp_design, native_lvs=True), allow_port_rename=True)
+            svs_ok, svs_summary = svs.equivalent, svs.summary
+
+        sim_ok: bool | None = None
+        if block_name.lower() in sim_set and ext_net.exists():
+            tb_name, log_name = f"{top_name}.op_tb.sp", f"{top_name}.ngspice.log"
+            (proj_dir / tb_name).write_text(_build_ngspice_op_bench(design, ext_net.read_text(encoding="utf-8"), args.pdk_root), encoding="utf-8")
+            # Override container default SPICE_USERINIT_DIR (which may point to a different PDK like ihp-sg13g2).
+            sim_cmd = (
+                f"export SPICE_USERINIT_DIR={shlex.quote(args.pdk_root.rstrip('/') + '/sky130A/libs.tech/ngspice')}\n"
+                f"ngspice -b -o {shlex.quote(log_name)} {shlex.quote(tb_name)}"
             )
-            g5_issues.extend(svg_errs)
-        ok = svs.equivalent and (sim_ok is not False) and (not g5_issues)
+            sres = _run_in_eda_env(
+                proj_dir, sim_cmd,
+                runtime=runtime, image=args.image, ssh_target=args.ssh_target, pdk_root=args.pdk_root,
+                pull_files=(log_name,), remote_dir=f"{rdir}_sim" if rdir else None, keep_remote=False,
+            )
+            log_path = proj_dir / log_name
+            log_txt = log_path.read_text(encoding="utf-8", errors="replace") if log_path.exists() else ""
+            sim_ok = (sres.returncode == 0) and ("error:" not in log_txt.lower()) and ("total analysis time" in log_txt.lower())
+
+        drill_errs = check_xschem_drilldown_integrity(proj_dir, top_name)
+        g5_issues = list(drill_errs)
+        if res.returncode != 0:
+            g5_issues.append(f"xschem rc={res.returncode}")
+        if "symbol not found" in out_txt.lower():
+            g5_issues.append("xschem reported unbound symbol(s)")
+        g5_svg_ok: bool | None = None
+        if not args.skip_g5_svg:
+            svg_path = proj_dir / svg_name
+            if not svg_path.exists() or svg_path.stat().st_size <= 4096:
+                g5_issues.append(f"blank or missing SVG: {svg_name}")
+            elif svg_path.read_text(encoding="utf-8", errors="ignore").count("<path") + svg_path.read_text(encoding="utf-8", errors="ignore").count("<line") < 20:
+                g5_issues.append(f"sparse SVG geometry (<20 primitives): {svg_name}")
+            g5_svg_ok = not any("SVG" in e or "unbound" in e for e in g5_issues)
+
+        ok = svs_ok and (sim_ok is not False) and (not g5_issues)
         if not ok:
             failures += 1
         report.append({
-            "block": block_name,
-            "svs_equivalent": svs.equivalent,
-            "ngspice_ok": sim_ok,
-            "g5_drilldown_ok": len(drill_errs) == 0,
-            "g5_svg_ok": g5_svg_ok,
-            "g5_issues": g5_issues,
-            "manual_gui_cmd": f"xschem --rcfile {proj_dir / 'xschemrc'} {proj_dir / (design.root.name + '.sch')}",
+            "block": block_name, "top_module": top_name, "xschem_rc": res.returncode,
+            "svs_equivalent": svs_ok, "svs_summary": svs_summary, "ngspice_ok": sim_ok,
+            "g5_drilldown_ok": len(drill_errs) == 0, "g5_svg_ok": g5_svg_ok, "g5_issues": g5_issues,
             "ok": ok,
         })
 
