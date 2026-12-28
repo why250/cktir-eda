@@ -15,7 +15,12 @@ from ._eda_routing import ModuleGeometryPlan, reanchor_geometry_plan
 from ._frontend_io import get_device_extension
 from .icproj_geometry import load_icproj_geometry_plans
 from .xschem_extract import _extract_xschem_sch_design, _norm_design_for_xschem_svs, verify_xschem_extraction
-from .xschem_layout import XschemObstacleBox, _plan_outward_stub, plan_xschem_ports_and_wires
+from .xschem_layout import (
+    XschemObstacleBox,
+    _plan_outward_stub,
+    compact_geometry_plan_columns,
+    plan_xschem_ports_and_wires,
+)
 from .xschem_pdk import fmt_xschem_attr, infer_pdk, resolve_xschem_device_symbol
 from .xschem_project import render_code_blocks, write_xschemrc
 from .xschem_sym import fold_module_port_buses, render_xschem_sym
@@ -310,6 +315,7 @@ class XschemBackend:
 
         _plan_step = float(getattr(geometry_plan, "grid_step", 20.0) or 20.0) if geometry_plan is not None else 20.0
         _plan_scale = (20.0 / _plan_step) if 0.0 < _plan_step < 20.0 else 1.0
+        geometry_plan = compact_geometry_plan_columns(geometry_plan, plan_scale=_plan_scale)
         gp_placements = getattr(geometry_plan, "placements", None) or {}
         inst_cursor_y = 120
         for inst in mod.instances.values():
@@ -322,6 +328,11 @@ class XschemBackend:
                 inst_y = int(round(_snap_grid(float(gp_inst.y) * _plan_scale, 20.0)))
                 while any(abs(inst_x - px) < 160.0 and abs(inst_y - py) < 120.0 for px, py in placed_origins):
                     inst_y += max(half_h * 2 + 60, 160)
+                while any(
+                    net not in all_pin_coords.get((float(int(round(inst_x + sub_offs[pn][0]))), float(int(round(inst_y + sub_offs[pn][1])))), {net})
+                    for pn, net in inst.pin_bindings.items() if pn in sub_offs
+                ):
+                    inst_y += 40
             else:
                 inst_x = 120
                 inst_y = int(round((inst_cursor_y + half_h) / 20.0)) * 20
@@ -429,7 +440,7 @@ class XschemBackend:
             lines.append(f"C {{{pp.sym_path}}} {px_out} {py_out} {rot_out} {mir_out} {{name={pp.name} lab={pp.lab}}}")
         if mod.params and code_blocks is None:
             p_str = " ".join(f"{pk}={pv}" for pk, pv in sorted(mod.params.items()))
-            lines.append(f'C {{devices/code.sym}} -240 -220 0 0 {{name=CKTIR_MOD_PARAMS value=".param {p_str}"}}')
+            lines.append(f'C {{devices/code.sym}} -200 -160 0 0 {{name=CKTIR_MOD_PARAMS value=".param {p_str}"}}')
         if code_blocks:
             lines.extend(code_blocks)
         return "\n".join(lines) + "\n"

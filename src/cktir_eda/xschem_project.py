@@ -56,7 +56,7 @@ def write_xschemrc(out_dir: Path, *, pdk: str | None = None, overwrite: bool = T
 
 
 def render_code_blocks(
-    design: Design, *, pdk: str | None = None, x: int = -240, y: int = -120,
+    design: Design, *, pdk: str | None = None, x: int = -200, y: int = -100,
 ) -> list[str]:
     """Emit devices/code_shown.sym entries for PDK/include libraries and simulation directives."""
     root = design.root
@@ -76,5 +76,5 @@ def render_code_blocks(
         blocks.append(f'C {{devices/code_shown.sym}} {x} {y} 0 0 {{name=CKTIR_LIBS only_toplevel=true place=end{tcl_fmt} value="{body}"}}')
     if getattr(root, "params", None):
         p_line = ".param " + " ".join(f"{k}={v}" for k, v in sorted(root.params.items()))
-        blocks.append(f'C {{devices/code_shown.sym}} {x} {y - 80} 0 0 {{name=CKTIR_PARAMS value="{p_line}"}}')
+        blocks.append(f'C {{devices/code_shown.sym}} {x} {y - 60} 0 0 {{name=CKTIR_PARAMS value="{p_line}"}}')
     return blocks

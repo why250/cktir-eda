@@ -411,7 +411,7 @@ def render_xschem_sym(
             f"L 4 {half_w} {half_h} {-half_w} {half_h} {{}}",
             f"L 4 {-half_w} {half_h} {-half_w} {-half_h} {{}}",
             f"T {{@name}} {-half_w + 8} {-half_h - 18} 0 0 0.22 0.22 {{}}",
-            f"T {{@symname}} {-half_w + 10} {-half_h + 10} 0 0 0.24 0.24 {{}}",
+            f"T {{@symname}} {-half_w + 10} {-half_h + 28} 0 0 0.24 0.24 {{}}",
         ]
     )
 
@@ -424,7 +424,7 @@ def render_xschem_sym(
             ty = by - 6
         else:
             tx = bx - max(8, len(pname) * 3)
-            ty = by + 8 if by < 0 else by - 16
+            ty = by + 6 if by < 0 else by - 16
         lines.append(f"T {{{pname}}} {tx} {ty} 0 0 0.2 0.2 {{}}")
 
     # Left side: inputs (upper) + optional visual divider + controls (lower)

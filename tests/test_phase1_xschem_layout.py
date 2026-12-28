@@ -126,13 +126,32 @@ def test_tier3_and_long_span_nets_truncated_to_stubs() -> None:
     ]
     pin_coords = {
         "vdd": [("M1", 20, -40, "D"), ("R1", 420, -40, "P")],
-        "vout": [("M1", 40, 0, "D"), ("R1", 400, 0, "N")],  # span = 360 > 320
+        "vout": [("M1", 40, 0, "D"), ("R1", 400, 0, "N")],  # Tier-1 signal net stays continuously routed
+        "aux_ctrl": [("M1", 0, 20, "G"), ("R1", 440, 20, "P")],  # non-Tier-1 span = 440 > 320 -> stubs
     }
     wires, pins = plan_xschem_ports_and_wires(mod, placed_boxes=boxes, pin_coords=pin_coords, geometry_plan=None)
-    assert wires == []
-    stubs_by_net = {net: [p for p in pins if p.sym_path == "devices/lab_pin.sym" and p.lab == net] for net in ("vdd", "vout")}
+    assert any(w[4] == "vout" for w in wires), "Tier-1 signal net 'vout' must remain continuously routed"
+    assert not any(w[4] == "vdd" for w in wires)
+    assert not any(w[4] == "aux_ctrl" for w in wires)
+    stubs_by_net = {net: [p for p in pins if p.sym_path == "devices/lab_pin.sym" and p.lab == net] for net in ("vdd", "aux_ctrl")}
     assert len(stubs_by_net["vdd"]) == 2
-    assert len(stubs_by_net["vout"]) == 2
+    assert len(stubs_by_net["aux_ctrl"]) == 2
+
+
+def test_boundary_rails_clear_outward_lab_pin_text() -> None:
+    mod = _sample_mod()
+    boxes = [XschemObstacleBox(100.0, -40.0, 140.0, 40.0, "M1")]
+    pin_coords = {
+        "very_long_input_net": [("M1", 100, 0, "G")],
+        "very_long_output_net": [("M1", 140, 0, "D")],
+    }
+    _, pins = plan_xschem_ports_and_wires(mod, placed_boxes=boxes, pin_coords=pin_coords, geometry_plan=None)
+    left_stub = next(p for p in pins if p.sym_path == "devices/lab_pin.sym" and p.lab == "very_long_input_net")
+    right_stub = next(p for p in pins if p.sym_path == "devices/lab_pin.sym" and p.lab == "very_long_output_net")
+    ipins = [p for p in pins if p.sym_path == "devices/ipin.sym"]
+    opins = [p for p in pins if p.sym_path == "devices/opin.sym"]
+    assert all(p.x <= left_stub.x - 160 for p in ipins), f"ipin rail too close to left lab_pin: {ipins} vs {left_stub}"
+    assert all(p.x >= right_stub.x + 160 for p in opins), f"opin rail too close to right lab_pin: {opins} vs {right_stub}"
 
 
 def test_lab_pin_outward_orientation_and_20_unit_leader() -> None:
@@ -216,3 +235,37 @@ def test_routed_wire_avoids_foreign_net_pin_and_stub_fallback_avoids_foreign_net
     t0_stub = next(p for p in pins2 if p.sym_path == "devices/lab_pin.sym" and p.lab == "t0")
     t7_stub = next(p for p in pins2 if p.sym_path == "devices/lab_pin.sym" and p.lab == "t7")
     assert (t0_stub.x, t0_stub.y) != (t7_stub.x, t7_stub.y)
+
+
+def test_compact_geometry_plan_columns_preserves_non_empty_upstream_wires() -> None:
+    from cktir.schematic.api import ModuleGeometryPlan, PlacedSymbolPlan
+
+    from cktir_eda.xschem_layout import compact_geometry_plan_columns
+
+    placements = {
+        "M1": PlacedSymbolPlan(ref="M1", x=220.0, y=100.0, orient="R0"),
+        "M2": PlacedSymbolPlan(ref="M2", x=460.0, y=100.0, orient="R0"),
+        "M3": PlacedSymbolPlan(ref="M3", x=700.0, y=100.0, orient="R0"),
+    }
+    upstream_wires = {"sig": ((220.0, 100.0, 460.0, 100.0), (460.0, 100.0, 700.0, 100.0))}
+    plan_with_wires = ModuleGeometryPlan(
+        module_name="m_wired",
+        grid_step=10.0,
+        placements=placements,
+        wires=upstream_wires,
+    )
+    preserved = compact_geometry_plan_columns(plan_with_wires, plan_scale=2.0)
+    assert preserved is plan_with_wires
+    assert preserved.placements == placements
+    assert preserved.wires == upstream_wires
+
+    plan_without_wires = ModuleGeometryPlan(
+        module_name="m_unwired",
+        grid_step=10.0,
+        placements=placements,
+        wires={},
+    )
+    compacted = compact_geometry_plan_columns(plan_without_wires, plan_scale=2.0)
+    assert compacted is not None
+    assert compacted.placements["M2"].x < placements["M2"].x
+    assert compacted.placements["M3"].x < placements["M3"].x
