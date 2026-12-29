@@ -30,6 +30,12 @@ from cktir.svs import check_svs
 from cktir_eda.backend_xschem import XschemBackend, verify_xschem_extraction
 from cktir_eda.fidelity_types import FidelityMetrics
 from cktir_eda.icproj_geometry import load_icproj_geometry_plans
+from cktir_eda.ngspice_parity import (
+    build_op_testbench,
+    build_paired_op_benches,
+    compare_op_parity,
+    parse_ngspice_op_metrics,
+)
 from cktir_eda.xschem_extract import _norm_design_for_xschem_svs
 from cktir_eda.xschem_fidelity import XSCHEM_FIDELITY_SCALE, render_xschem_fidelity_sch
 from cktir_eda.xschem_readability import (
@@ -208,44 +214,65 @@ def _compile_flow_geometry(design: Design) -> dict[str, object] | None:
 
 
 def _build_ngspice_op_bench(design: Design, ext_spice_text: str, pdk_root: str) -> str:
-    """Wrap an extracted Xschem SKY130 netlist in a nominal DC OP testbench for ngspice-47."""
-    lines_clean: list[str] = []
-    for ln in ext_spice_text.splitlines():
-        st = ln.strip()
-        if st.lower().startswith(".lib ") and "sky130.lib.spice" in st.lower():
-            continue
-        if st.lower() == ".end":
-            continue
-        if st.lower().startswith("**.subckt "):
-            lines_clean.append(st[2:])
-        elif st.lower().startswith("**.ends"):
-            lines_clean.append(st[2:])
-        elif st.startswith("*+ "):
-            lines_clean.append(st[1:])
-        else:
-            lines_clean.append(ln)
-    body = "\n".join(lines_clean)
-    ports = list(design.root.ports.keys())
-    drives: list[str] = []
-    for idx, pname in enumerate(ports):
-        low = pname.lower()
-        if any(tok in low for tok in ("vss", "gnd", "sub")):
-            val = "0"
-        elif any(tok in low for tok in ("vdd", "vpwr", "vcc")):
-            val = "1.8"
-        elif any(tok in low for tok in ("vbias", "vcm", "ibias")):
-            val = "0.7"
-        else:
-            val = "0.9"
-        drives.append(f"V_DRV_{idx} {pname} 0 {val}")
-    return (
-        f"* {design.root.name} native Xschem SKY130 DC OP check\n"
-        f".lib {pdk_root}/sky130A/libs.tech/ngspice/sky130.lib.spice tt\n"
-        f"{body}\n"
-        + "\n".join(drives)
-        + f"\nXdut {' '.join(ports)} {design.root.name}\n"
-        + ".op\n.end\n"
+    """Wrap an extracted Xschem SKY130 netlist in a nominal DC OP testbench for ngspice."""
+    bench, _, _ = build_op_testbench(
+        design.root.name,
+        ext_spice_text,
+        pdk_root=pdk_root,
+        fallback_ports=list(design.root.ports.keys()),
     )
+    return bench
+
+
+def _run_paired_ngspice_op(
+    proj_dir: Path,
+    top_name: str,
+    design: Design,
+    ext_net: Path,
+    *,
+    runtime: str,
+    image: str,
+    ssh_target: str | None,
+    pdk_root: str,
+    remote_dir: str | None,
+) -> tuple[bool, dict[str, object]]:
+    """Run paired Golden SPICE vs. Xschem-extracted SPICE DC .op parity via ngspice."""
+    golden_net = proj_dir / f"{top_name}.spice"
+    if not golden_net.exists():
+        return False, {"ok": False, "summary": f"missing golden netlist: {golden_net.name}", "mismatches": []}
+    paired = build_paired_op_benches(
+        top_name,
+        golden_net.read_text(encoding="utf-8"),
+        ext_net.read_text(encoding="utf-8"),
+        pdk_root=pdk_root,
+        fallback_ports=list(design.root.ports.keys()),
+    )
+    g_tb, e_tb = f"{top_name}.golden.op_tb.sp", f"{top_name}.extracted.op_tb.sp"
+    g_log, e_log = f"{top_name}.golden.ngspice.log", f"{top_name}.extracted.ngspice.log"
+    (proj_dir / g_tb).write_text(paired.golden_bench, encoding="utf-8")
+    (proj_dir / e_tb).write_text(paired.extracted_bench, encoding="utf-8")
+
+    # Override container default SPICE_USERINIT_DIR (which may point to a different PDK like ihp-sg13g2).
+    sim_cmd = (
+        f"export SPICE_USERINIT_DIR={shlex.quote(pdk_root.rstrip('/') + '/sky130A/libs.tech/ngspice')}\n"
+        f"ngspice -b -o {shlex.quote(g_log)} {shlex.quote(g_tb)} || true\n"
+        f"ngspice -b -o {shlex.quote(e_log)} {shlex.quote(e_tb)} || true"
+    )
+    _run_in_eda_env(
+        proj_dir,
+        sim_cmd,
+        runtime=runtime,
+        image=image,
+        ssh_target=ssh_target,
+        pdk_root=pdk_root,
+        pull_files=(g_log, e_log),
+        remote_dir=f"{remote_dir}_sim" if remote_dir else None,
+        keep_remote=False,
+    )
+    g_txt = (proj_dir / g_log).read_text(encoding="utf-8", errors="replace") if (proj_dir / g_log).exists() else ""
+    e_txt = (proj_dir / e_log).read_text(encoding="utf-8", errors="replace") if (proj_dir / e_log).exists() else ""
+    res = compare_op_parity(parse_ngspice_op_metrics(g_txt), parse_ngspice_op_metrics(e_txt))
+    return res.ok, res.to_dict()
 
 
 def check_xschem_drilldown_integrity(proj_dir: Path, top_name: str) -> list[str]:
@@ -591,6 +618,14 @@ def main(argv: list[str] | None = None) -> int:
                     reimp_design = load_design(reimp_target)
                     svs = check_svs(_norm_design_for_xschem_svs(sub_design, native_lvs=True), _norm_design_for_xschem_svs(reimp_design, native_lvs=True), allow_port_rename=True)
                     svs_ok, svs_summary = svs.equivalent, svs.summary
+                sim_ok: bool | None = None
+                sim_parity: dict[str, object] | None = None
+                if (block_name.lower() in sim_set or mname.lower() in sim_set) and ext_net.exists() and res.returncode == 0:
+                    sim_ok, sim_parity = _run_paired_ngspice_op(
+                        m_proj, mname, sub_design, ext_net,
+                        runtime=runtime, image=args.image, ssh_target=args.ssh_target,
+                        pdk_root=args.pdk_root, remote_dir=rdir,
+                    )
                 drill_errs = check_xschem_drilldown_integrity(m_proj, mname)
                 g5_issues = list(drill_errs)
                 if res.returncode != 0:
@@ -619,13 +654,14 @@ def main(argv: list[str] | None = None) -> int:
                     if args.enforce_readability
                     else []
                 )
-                ok = svs_ok and (not g5_issues) and (not readability_issues)
+                ok = svs_ok and (sim_ok is not False) and (not g5_issues) and (not readability_issues)
                 if not ok:
                     failures += 1
                 report.append({
                     "block": block_name, "top_module": mname, "mode": "live_lockfile_module",
                     "xschem_rc": res.returncode, "svs_equivalent": svs_ok, "svs_summary": svs_summary,
-                    "ngspice_ok": None, "g5_drilldown_ok": len(drill_errs) == 0, "g5_svg_ok": g5_svg_ok,
+                    "ngspice_ok": sim_ok, "ngspice_parity": sim_parity,
+                    "g5_drilldown_ok": len(drill_errs) == 0, "g5_svg_ok": g5_svg_ok,
                     "g5_issues": g5_issues, "fallback_auto_sketch": False,
                     "readability": {k: v for k, v in readability.items() if k != "sheets"},
                     "readability_issues": readability_issues, "ok": ok,
@@ -705,22 +741,13 @@ def main(argv: list[str] | None = None) -> int:
             svs_ok, svs_summary = svs.equivalent, svs.summary
 
         sim_ok: bool | None = None
-        if block_name.lower() in sim_set and ext_net.exists():
-            tb_name, log_name = f"{top_name}.op_tb.sp", f"{top_name}.ngspice.log"
-            (proj_dir / tb_name).write_text(_build_ngspice_op_bench(design, ext_net.read_text(encoding="utf-8"), args.pdk_root), encoding="utf-8")
-            # Override container default SPICE_USERINIT_DIR (which may point to a different PDK like ihp-sg13g2).
-            sim_cmd = (
-                f"export SPICE_USERINIT_DIR={shlex.quote(args.pdk_root.rstrip('/') + '/sky130A/libs.tech/ngspice')}\n"
-                f"ngspice -b -o {shlex.quote(log_name)} {shlex.quote(tb_name)}"
+        sim_parity: dict[str, object] | None = None
+        if (block_name.lower() in sim_set or top_name.lower() in sim_set) and ext_net.exists() and res.returncode == 0:
+            sim_ok, sim_parity = _run_paired_ngspice_op(
+                proj_dir, top_name, design, ext_net,
+                runtime=runtime, image=args.image, ssh_target=args.ssh_target,
+                pdk_root=args.pdk_root, remote_dir=rdir,
             )
-            sres = _run_in_eda_env(
-                proj_dir, sim_cmd,
-                runtime=runtime, image=args.image, ssh_target=args.ssh_target, pdk_root=args.pdk_root,
-                pull_files=(log_name,), remote_dir=f"{rdir}_sim" if rdir else None, keep_remote=False,
-            )
-            log_path = proj_dir / log_name
-            log_txt = log_path.read_text(encoding="utf-8", errors="replace") if log_path.exists() else ""
-            sim_ok = (sres.returncode == 0) and ("error:" not in log_txt.lower()) and ("total analysis time" in log_txt.lower())
 
         drill_errs = check_xschem_drilldown_integrity(proj_dir, top_name)
         g5_issues = list(drill_errs)
@@ -758,7 +785,8 @@ def main(argv: list[str] | None = None) -> int:
             failures += 1
         report.append({
             "block": block_name, "top_module": top_name, "xschem_rc": res.returncode,
-            "svs_equivalent": svs_ok, "svs_summary": svs_summary, "ngspice_ok": sim_ok,
+            "svs_equivalent": svs_ok, "svs_summary": svs_summary,
+            "ngspice_ok": sim_ok, "ngspice_parity": sim_parity,
             "g5_drilldown_ok": len(drill_errs) == 0, "g5_svg_ok": g5_svg_ok, "g5_issues": g5_issues,
             "fallback_auto_sketch": fallback_auto_sketch,
             "readability": {k: v for k, v in readability.items() if k != "sheets"},
