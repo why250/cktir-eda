@@ -74,6 +74,11 @@ from .layout_constraints import (
 from .xschem_extract import verify_xschem_extraction
 from .xschem_fidelity import XschemSymbolProfile, render_xschem_fidelity_sch
 from .xschem_layout import XschemObstacleBox, XschemPinPlacement, plan_xschem_ports_and_wires
+from .xschem_params import (
+    HoistedParamTable,
+    hoist_module_formula_params,
+    is_hoistable_formula,
+)
 from .xschem_pdk import XschemSymbolSpec, infer_pdk, resolve_xschem_device_symbol, resolve_xschem_symbol
 from .xschem_project import render_code_blocks, write_xschemrc
 from .xschem_sym import parse_xschem_sym_pins, render_xschem_sym
@@ -92,6 +97,7 @@ __all__ = [
     "EDA_DEVICE_CLASS_MAP",
     "FlowCanvasJsonBackend",
     "FlowRnlBackend",
+    "HoistedParamTable",
     "KiCadBackend",
     "KiCadFrontend",
     "LTspiceBackend",
@@ -140,7 +146,9 @@ __all__ = [
     "extract_snapshot_geometry",
     "extract_subcircuit_symbol_geometry",
     "import_vlsir_proto",
+    "hoist_module_formula_params",
     "infer_pdk",
+    "is_hoistable_formula",
     "load_icproj_geometry_plans",
     "parse_xschem_sym_pins",
     "plan_xschem_ports_and_wires",

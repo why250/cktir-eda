@@ -13,6 +13,11 @@ from .fidelity_bridge import (
     NativeSymbolMetrics,
     translate_module_fidelity,
 )
+from .xschem_params import (
+    DEFAULT_MAX_INLINE_PARAM_LEN,
+    format_hoisted_param_block,
+    hoist_module_formula_params,
+)
 from .xschem_pdk import fmt_xschem_attr, infer_pdk, resolve_xschem_device_symbol
 from .xschem_sym import render_xschem_rail_sym
 
@@ -157,6 +162,8 @@ def render_xschem_fidelity_sch(
     collected_stubs: dict[str, str] | None = None,
     cktir_version: str = "",
     scale: float = XSCHEM_FIDELITY_SCALE,
+    hoist_formula_params: bool = True,
+    max_inline_param_len: int = DEFAULT_MAX_INLINE_PARAM_LEN,
 ) -> tuple[str, MaterializedSheetPlan]:
     """Translate *plan* through fidelity_bridge and serialize 1:1 into native Xschem .sch text."""
     if not cktir_version:
@@ -164,14 +171,20 @@ def render_xschem_fidelity_sch(
 
         cktir_version = str(getattr(cktir, "__version__", ""))
 
+    render_mod = mod
+    hoisted_params: dict[str, str] = {}
+    if hoist_formula_params:
+        render_mod, hoisted_tbl = hoist_module_formula_params(mod, max_inline_len=max_inline_param_len)
+        hoisted_params = hoisted_tbl.params
+
     profile = XschemSymbolProfile(
-        mod,
+        render_mod,
         pdk=pdk,
         sub_pin_offsets=sub_pin_offsets,
         collected_stubs=collected_stubs,
         scale=scale,
     )
-    sheet = translate_module_fidelity(mod, plan, profile, cktir_version=cktir_version)
+    sheet = translate_module_fidelity(render_mod, plan, profile, cktir_version=cktir_version)
 
     k_fields: list[str] = []
     if sheet.source_geom_digest:
@@ -263,9 +276,14 @@ def render_xschem_fidelity_sch(
         lines.append(f"C {{{sym}}} {min_x} {extra_y} 0 0 {{name=p{p_idx} lab={snet}}}")
         extra_y += 40
 
-    if mod.params and code_blocks is None:
-        p_str = " ".join(f"{pk}={pv}" for pk, pv in sorted(mod.params.items()))
-        lines.append(f'C {{devices/code.sym}} {min_x} {extra_y + 40} 0 0 {{name=CKTIR_MOD_PARAMS value=".param {p_str}"}}')
+    param_block = format_hoisted_param_block(
+        hoisted_params,
+        existing_mod_params=mod.params if code_blocks is None else None,
+        x=min_x,
+        y=extra_y + 40,
+    )
+    if param_block is not None:
+        lines.append(param_block)
     if code_blocks:
         lines.extend(code_blocks)
     return "\n".join(lines) + "\n", sheet

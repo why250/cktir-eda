@@ -10,6 +10,11 @@ from pathlib import Path
 from cktir.model import Design, Device, Instance, Module, Port
 from cktir.svs import SvsResult, check_svs
 
+from .xschem_params import (
+    _HOISTED_NAME_RE,
+    expand_hoisted_param_ref,
+    parse_spice_param_bindings,
+)
 from .xschem_pdk import _EXTRA_SPICE_PARAMS, _GENERIC_SYM_MAP, infer_kind_and_pins_from_sym, sky130_micron_to_si
 from .xschem_sym import parse_xschem_sym_pins
 
@@ -20,12 +25,18 @@ def _norm_design_for_xschem_svs(design: Design, *, native_lvs: bool = False) -> 
     """Normalize optional passive B/SUB pins, Xschem W/L casing, default m/nf=1, and bsrc exprs for SVS."""
     norm_modules: dict[str, Module] = {}
     for mname, mod in design.modules.items():
+        hoisted_mod = {
+            k: v.strip().strip("'\"")
+            for k, v in mod.params.items()
+            if _HOISTED_NAME_RE.fullmatch(k)
+        }
         norm_devs = {}
         for dref, dev in mod.devices.items():
             pins = {k: v for k, v in dev.pins.items() if k not in ("B", "SUB")} if dev.kind in ("res", "cap", "ind") else dev.pins
             np: dict[str, str] = {}
-            val = dev.value
-            for k, v in dev.params.items():
+            val = expand_hoisted_param_ref(dev.value, hoisted_mod) if (dev.value is not None and hoisted_mod) else dev.value
+            for k, raw_v in dev.params.items():
+                v = expand_hoisted_param_ref(raw_v, hoisted_mod) if hoisted_mod else raw_v
                 kl = k.lower() if k in ("W", "L", "MF", "VM") else k
                 if kl in ("mf", "vm") and dev.kind in ("cap", "res"):
                     kl = "m"
@@ -45,7 +56,19 @@ def _norm_design_for_xschem_svs(design: Design, *, native_lvs: bool = False) -> 
                 for pk in ("ad", "as", "pd", "ps", "nrd", "nrs", "sa", "sb", "sd"):
                     np.pop(pk, None)
             norm_devs[dref] = replace(dev, pins=pins, value=val, params=np)
-        norm_modules[mname] = replace(mod, devices=norm_devs)
+        norm_insts = (
+            {
+                iname: replace(
+                    inst,
+                    param_bindings={pk: expand_hoisted_param_ref(pv, hoisted_mod) for pk, pv in inst.param_bindings.items()},
+                )
+                for iname, inst in mod.instances.items()
+            }
+            if hoisted_mod
+            else mod.instances
+        )
+        clean_mod_params = {k: v for k, v in mod.params.items() if k not in hoisted_mod} if hoisted_mod else mod.params
+        norm_modules[mname] = replace(mod, params=clean_mod_params, devices=norm_devs, instances=norm_insts)
     return replace(design, root=norm_modules[design.root.name], modules=norm_modules)
 
 
@@ -189,6 +212,7 @@ def _extract_xschem_module(
 
     k_block_re = re.compile(r"^K\s+\{(.*)\}\s*$")
     parsed_mod_params: dict[str, str] = {}
+    hoisted_mod_params: dict[str, str] = {}
     lab_pin_at: dict[tuple[int, int], list[str]] = {}
     port_pin_labels: set[str] = set()
     wire_lab_at: dict[tuple[int, int], list[str]] = {}
@@ -223,6 +247,8 @@ def _extract_xschem_module(
                     if (sym in _ALL_PORT_SYMS and sym != "devices/lab_pin.sym") or sym_base in _BARE_PORT_SYMS:
                         port_pin_labels.add(attrs["lab"])
             elif sym_base in _SKIP_META_SYMS:
+                if sym_base in ("code.sym", "code_shown.sym") and attrs.get("name") in ("CKTIR_MOD_PARAMS", "CKTIR_HOISTED_PARAMS", "CKTIR_PARAMS"):
+                    hoisted_mod_params.update(parse_spice_param_bindings(attrs.get("value", ""), hoisted_only=True))
                 continue
             elif (
                 not sym.startswith(("devices/", "sky130_fd_pr/", "gf180mcu_fd_pr/", "sg13g2_pr/", "cktir_"))
@@ -375,6 +401,10 @@ def _extract_xschem_module(
         for ek in _EXTRA_SPICE_PARAMS:
             if ek in attrs and ek not in params:
                 params[ek] = attrs[ek]
+        if hoisted_mod_params:
+            if val is not None:
+                val = expand_hoisted_param_ref(val, hoisted_mod_params)
+            params = {pk: expand_hoisted_param_ref(pv, hoisted_mod_params) for pk, pv in params.items()}
         xschem_ext: dict[str, object] = {}
         if sym != _GENERIC_SYM_MAP.get(kind) and not sym.startswith("cktir_"):
             xschem_ext["symbol"] = sym
@@ -403,7 +433,11 @@ def _extract_xschem_module(
             pname: _net_at(int(round(ox + apply_d4(dx, dy, orient)[0])), int(round(oy + apply_d4(dx, dy, orient)[1])))
             for pname, (dx, dy) in sub_pins.items()
         }
-        inst_pbind = {k: v for k, v in attrs.items() if k != "name"}
+        inst_pbind = {
+            k: (expand_hoisted_param_ref(v, hoisted_mod_params) if hoisted_mod_params else v)
+            for k, v in attrs.items()
+            if k != "name"
+        }
         instances[iname] = Instance(name=iname, module_name=sub_name, pin_bindings=bindings, param_bindings=inst_pbind)
         if loaded_modules is not None and sub_name not in loaded_modules:
             if sub_sch is not None and sub_sch.is_file():
