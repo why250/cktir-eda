@@ -1,12 +1,13 @@
 # Phase 1.5 Plan Gate: True Human-Readable Xschem Schematics (`G-READ`)
 
-- **Status:** `Aligned for Milestone 2: Pure-Fidelity Xschem Import (19 Approved Dual-Engine Core Sheets)`
-- **Last updated:** `2026-12-28`
+- **Status:** `PRs #54-#56 Merged — Live Report Archived (Gate G5 Pending pi_v4_5g Subcircuit Cleanup & Full 12/12 Sweep)`
+- **Last updated:** `2026-12-29`
+- **Latest Verification Report (with PNGs):** [`docs/reports/m2-live-xschem-g5-verification.md`](../reports/m2-live-xschem-g5-verification.md)
 - **Repository:** `why250/cktir-eda`
 - **Tri-Repo + Benchmark Baselines:**
   - `why250/cktir`: `main@d8d3788` (`v6.0.0`; `#163`, `#164`, `#166` merged — `Analog LLVM/CIRCT` niche map, 3 differentiated product pillars, Dual-Channel `ModuleGeometryPlan v2`, `ΔE`/`ΔM`/`ΔT` subspace PR review; `0` open PRs)
   - `why250/cktir-flow`: `main@e36cec6` (`v0.30.0` + `#241` 19 textbook SKY130 SerDes lockfiles + `#242` Post-M18 Maintenance RFC; Patch A/B/C `<= 100 src LOC` tracked in parallel)
-  - `why250/cktir-eda`: `main@85121ca` (`#40`–`#49` merged — PR `#49` Gate `G4` electrical baseline landed)
+  - `why250/cktir-eda`: `main@456fffb` (`#40`–`#56` merged — live `12/12` SVS, `3/3` `ngspice-47 .op`, `collision_count=0`, `wrapper_box_count=0`, textbook `cktir_vdd.sym`/`cktir_gnd.sym`, `isolated_device_count == 0` gate)
   - `why250/serdes_sky130`: `main@11171b5` (`#2`–`#9` merged — Milestone 1 complete: **19/19** dual-engine core analog/RF schematics archived in `docs/schematics/`)
 - **Strategic Policy:** [`why250/cktir/docs/architecture.md#strategic-positioning-differentiation-and-anti-wheel-reinvention`](https://github.com/why250/cktir/blob/main/docs/architecture.md#strategic-positioning-differentiation-and-anti-wheel-reinvention)
 - **Runtime Verification:** `docker.io/hpretl/iic-osic-tools` (digest `sha256:bc8a36ad88a3c9a8edf24cb4fa97141aaa570e1243be50b28eb90f980498e380`, `XSCHEM V3.4.8RC`, `ngspice-47` KLU, `PDK_ROOT=/foss/pdks`, `sky130A`, Ghostscript `/usr/bin/gs` for PDF-to-PNG rasterization) — pass any remote SSH alias via `$CKTIR_OPEN_EDA_SSH` at runtime only; never commit private hostnames, IPs, proxies, or credentials.
