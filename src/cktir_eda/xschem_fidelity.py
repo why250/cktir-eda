@@ -14,6 +14,7 @@ from .fidelity_bridge import (
     translate_module_fidelity,
 )
 from .fidelity_routes import _split_same_net_crossings
+from .fidelity_types import D4_ORIENTS
 from .xschem_params import (
     DEFAULT_MAX_INLINE_PARAM_LEN,
     format_hoisted_param_block,
@@ -45,6 +46,196 @@ _PORT_SYMS: dict[str, str] = {
     "inout": "devices/iopin.sym",
 }
 _UNSAFE_NET_RE = re.compile(r"[\s{}\"]+")
+_CODE_BLOCK_COORD_RE = re.compile(r"^(C\s+\{[^}]+\}\s+)-?\d+\s+-?\d+(\s+.*)$")
+
+
+def _boxes_overlap(a: tuple[float, float, float, float], b: tuple[float, float, float, float], pad: float = 2.0) -> bool:
+    return not (a[2] + pad <= b[0] or b[2] + pad <= a[0] or a[3] + pad <= b[1] or b[3] + pad <= a[1])
+
+
+def _hseg_hits_seg(x1: int, x2: int, y: int, seg: tuple[float, float, float, float], tol: float = 1e-3) -> bool:
+    lo, hi = (x1, x2) if x1 <= x2 else (x2, x1)
+    sx1, sy1, sx2, sy2 = seg
+    if abs(sy1 - sy2) <= tol:
+        if abs(sy1 - y) > tol:
+            return False
+        slo, shi = (sx1, sx2) if sx1 <= sx2 else (sx2, sx1)
+        return not (hi < slo - tol or shi < lo - tol)
+    if abs(sx1 - sx2) <= tol:
+        slo, shi = (sy1, sy2) if sy1 <= sy2 else (sy2, sy1)
+        return (lo - tol <= sx1 <= hi + tol) and (slo - tol <= y <= shi + tol)
+    return False
+
+
+def _vseg_hits_seg(x: int, y1: int, y2: int, seg: tuple[float, float, float, float], tol: float = 1e-3) -> bool:
+    lo, hi = (y1, y2) if y1 <= y2 else (y2, y1)
+    sx1, sy1, sx2, sy2 = seg
+    if abs(sx1 - sx2) <= tol:
+        if abs(sx1 - x) > tol:
+            return False
+        slo, shi = (sy1, sy2) if sy1 <= sy2 else (sy2, sy1)
+        return not (hi < slo - tol or shi < lo - tol)
+    if abs(sy1 - sy2) <= tol:
+        slo, shi = (sx1, sx2) if sx1 <= sx2 else (sx2, sx1)
+        return (lo - tol <= sy1 <= hi + tol) and (slo - tol <= x <= shi + tol)
+    return False
+
+
+def _rail_label_box(sym: str, x: int, y: int, lab: str) -> tuple[float, float, float, float]:
+    w = max(12.0, len(lab or "n") * 6.0)
+    dy = -16.0 if sym == "cktir_vdd.sym" else 16.0
+    return (x - w / 2.0, y + dy - 6.0, x + w / 2.0, y + dy + 6.0)
+
+
+def _reposition_code_block(block: str, x: int, y: int) -> str:
+    m = _CODE_BLOCK_COORD_RE.match(block.strip())
+    if not m:
+        return block
+    return f"{m.group(1)}{x} {y}{m.group(2)}"
+
+
+def _resolve_bulk_tie_positions(
+    sheet: MaterializedSheetPlan,
+    collected_stubs: dict[str, str] | None,
+) -> list[tuple[str, str, int, int, int, int, int]]:
+    """Return ``(net, rsym, bx, by, knee_x, tx, ty)`` with compact L-bend or horizontal bulk leaders."""
+    pl_by_ref = {pl.ref: pl for pl in sheet.placements}
+    pin_pts: set[tuple[int, int]] = set()
+    body_boxes: list[tuple[float, float, float, float]] = []
+    model_text_boxes: list[tuple[float, float, float, float]] = []
+    for pl in sheet.placements:
+        for px, py in pl.pin_world.values():
+            pin_pts.add((int(round(px)), int(round(py))))
+        is_builtin = pl.sym_path.startswith(("devices/", "sky130_fd_pr/", "gf180mcu_fd_pr/", "sg13g2_pr/", "cktir_"))
+        hw, hh = (20.0, 24.0) if is_builtin else (40.0, 30.0)
+        bw = pl.body_world
+        body_boxes.append((
+            min(bw[0], pl.x - hw),
+            min(bw[1], pl.y - hh),
+            max(bw[2], pl.x + hw),
+            max(bw[3], pl.y + hh),
+        ))
+        if pl.sym_path.startswith("sky130_fd_pr/") and any(t in pl.sym_path.lower() for t in ("nfet", "pfet")):
+            # SKY130 MOS symbols render ref/model/W/L text on the bulk side (right in R0, left in MY).
+            model_len = max(len(pl.ref), 10)
+            for attr in pl.attrs:
+                if attr.startswith("model="):
+                    model_len = max(model_len, len(attr) - len("model="))
+            tw = model_len * 6.5 + 8.0
+            is_left = pl.orient.upper() in {"MY", "R180"}
+            if is_left:
+                model_text_boxes.append((pl.x - 24.0 - tw, pl.y - 26.0, pl.x - 24.0, pl.y + 24.0))
+            else:
+                model_text_boxes.append((pl.x + 24.0, pl.y - 26.0, pl.x + 24.0 + tw, pl.y + 24.0))
+
+    segs_by_net: list[tuple[str, tuple[float, float, float, float]]] = [
+        (w.net, (w.x1, w.y1, w.x2, w.y2)) for w in sheet.wires
+    ]
+    for st in sheet.port_stubs:
+        pin_pts.add((int(round(st.tip[0])), int(round(st.tip[1]))))
+        segs_by_net.append((st.net, (st.anchor[0], st.anchor[1], st.tip[0], st.tip[1])))
+    for mk in sheet.markers:
+        pin_pts.add((int(round(mk.tip[0])), int(round(mk.tip[1]))))
+        segs_by_net.append((mk.net, (mk.anchor[0], mk.anchor[1], mk.tip[0], mk.tip[1])))
+
+    used_label_boxes: list[tuple[float, float, float, float]] = []
+    for rail in sheet.rails:
+        rsym = _rail_sym_for(rail.net, rail.role, None)
+        used_label_boxes.append(_rail_label_box(rsym, int(round(rail.marker_x)), int(round(rail.y)), rail.net))
+    for mk in sheet.markers:
+        rsym = _rail_sym_for(mk.net, mk.role, None)
+        used_label_boxes.append(_rail_label_box(rsym, int(round(mk.tip[0])), int(round(mk.tip[1])), mk.net))
+
+    def _leg_clear(net: str, bx: int, by: int, tx: int, ty: int) -> bool:
+        if (tx, ty) in pin_pts:
+            return False
+        # Check horizontal leg (bx, by) -> (tx, by) skipping start pin (bx, by)
+        step_x = bx + (1 if tx > bx else -1)
+        if tx != bx:
+            if any((min(step_x, tx) <= px <= max(step_x, tx)) and py == by for px, py in pin_pts):
+                return False
+            if any(wnet != net and _hseg_hits_seg(bx, tx, by, seg) for wnet, seg in segs_by_net):
+                return False
+        # Check vertical leg (tx, by) -> (tx, ty) skipping knee if ty != by
+        if ty != by:
+            step_y = by + (1 if ty > by else -1)
+            if any(px == tx and (min(step_y, ty) <= py <= max(step_y, ty)) for px, py in pin_pts):
+                return False
+            if any(wnet != net and _vseg_hits_seg(tx, by, ty, seg) for wnet, seg in segs_by_net):
+                return False
+        # Avoid landing directly on an existing same-net wire (e.g. an existing lab_pin stub)
+        if any(wnet == net and _hseg_hits_seg(tx, tx, ty, seg) for wnet, seg in segs_by_net):
+            return False
+        return True
+
+    placed: list[tuple[str, str, int, int, int, int, int]] = []
+    for tie in sheet.bulk_ties:
+        bx, by = int(round(tie.pos[0])), int(round(tie.pos[1]))
+        rsym = _rail_sym_for(tie.net, tie.role, collected_stubs)
+        pl = pl_by_ref.get(tie.ref)
+        is_horiz_mos = pl is not None and abs(by - pl.y) > abs(bx - pl.x)
+        v_sign = -1 if rsym == "cktir_vdd.sym" else 1
+        if is_horiz_mos and pl is not None:
+            dir_y = 1 if by >= pl.y else -1
+            # For horizontal (R90/R270) MOSFETs, exit vertically outward from the bulk pin
+            ideal_pts: tuple[tuple[int, int], ...] = (
+                (0, dir_y * 20),
+                (0, dir_y * 30),
+                (0, dir_y * 40),
+                (20, dir_y * 20),
+                (-20, dir_y * 20),
+            )
+            fallback_pts: tuple[tuple[int, int], ...] = ((0, dir_y * 20), (0, dir_y * 30))
+        else:
+            dir_x = 1 if (pl is None or bx >= pl.x) else -1
+            # Prefer compact outward horizontal or short L-bend before long horizontal runs
+            ideal_pts = (
+                (dir_x * 40, 0),
+                (dir_x * 20, v_sign * 30),
+                (dir_x * 30, v_sign * 30),
+                (dir_x * 20, v_sign * 40),
+                (dir_x * 60, 0),
+                (dir_x * 80, 0),
+                (dir_x * 100, 0),
+                (dir_x * 120, 0),
+                (dir_x * 30, 0),
+                (dir_x * 20, 0),
+            )
+            fallback_pts = (
+                (dir_x * 40, 0),
+                (dir_x * 20, v_sign * 30),
+                (dir_x * 30, 0),
+                (dir_x * 20, 0),
+            )
+        chosen_tx, chosen_ty = bx, by
+        chosen_box: tuple[float, float, float, float] | None = None
+        for avoid_model, cands in ((True, ideal_pts), (False, fallback_pts)):
+            for ox_off, oy_off in cands:
+                tx, ty = bx + ox_off, by + oy_off
+                if not _leg_clear(tie.net, bx, by, tx, ty):
+                    continue
+                lbox = _rail_label_box(rsym, tx, ty, tie.net)
+                if any(_boxes_overlap(lbox, bb) for bb in body_boxes):
+                    continue
+                if avoid_model and any(_boxes_overlap(lbox, mb) for mb in model_text_boxes):
+                    continue
+                if any(_boxes_overlap(lbox, ub) for ub in used_label_boxes):
+                    continue
+                chosen_tx, chosen_ty = tx, ty
+                chosen_box = lbox
+                break
+            if (chosen_tx, chosen_ty) != (bx, by):
+                break
+        if chosen_tx != bx:
+            segs_by_net.append((tie.net, (float(bx), float(by), float(chosen_tx), float(by))))
+        if chosen_ty != by:
+            segs_by_net.append((tie.net, (float(chosen_tx), float(by), float(chosen_tx), float(chosen_ty))))
+        if (chosen_tx, chosen_ty) != (bx, by):
+            pin_pts.add((chosen_tx, chosen_ty))
+        if chosen_box is not None:
+            used_label_boxes.append(chosen_box)
+        placed.append((tie.net, rsym, bx, by, chosen_tx, chosen_tx, chosen_ty))
+    return placed
 
 
 def _bbox_from_offsets(offsets: Mapping[str, tuple[float, float]], pad: float = 10.0) -> tuple[float, float, float, float]:
@@ -105,7 +296,7 @@ class XschemSymbolProfile:
             allowed: tuple[str, ...] = ("R0", "R90", "R180", "R270", "MX", "MY", "MXR90", "MYR90")
             default_cn = (1.0, 0.0) if kind == "ind" else None
         elif kind in {"nmos", "pmos", "mos", "nfet", "pfet", "npn", "pnp"}:
-            allowed = ("R0", "MY", "R180", "MX")
+            allowed = D4_ORIENTS
             default_cn = None
         else:
             allowed = ("R0", "R90", "R180", "R270", "MX", "MY", "MXR90", "MYR90")
@@ -139,10 +330,11 @@ class XschemSymbolProfile:
 
 
 def _port_rot_mir(anchor: tuple[float, float], tip: tuple[float, float]) -> tuple[int, int]:
+    """Orient Xschem pin symbols so their text extends outward away from the attached wire."""
     dx, dy = tip[0] - anchor[0], tip[1] - anchor[1]
     if abs(dx) >= abs(dy):
-        return (0, 0) if dx < 0 else (0, 1)
-    return (1, 0) if dy < 0 else (3, 0)
+        return (0, 1) if dx < 0 else (0, 0)
+    return (3, 0) if dy < 0 else (1, 0)
 
 
 def _rail_sym_for(net: str, role: str, collected_stubs: dict[str, str] | None) -> str:
@@ -204,7 +396,8 @@ def render_xschem_fidelity_sch(
         attr_str = " ".join(pl.attrs) if pl.attrs else f"name={pl.ref}"
         lines.append(f"C {{{pl.sym_path}}} {int(round(pl.x))} {int(round(pl.y))} {rot} {mir} {{{attr_str}}}")
 
-    # 2. Collect all wire segments (routes + port stubs + marker stubs) and split same-net H/V crossings
+    # 2. Collect all wire segments (routes + port stubs + marker stubs + bulk leaders) and split same-net H/V crossings
+    bulk_ties_placed = _resolve_bulk_tie_positions(sheet, collected_stubs)
     segs_by_net: dict[str, list[tuple[float, float, float, float]]] = {}
     for w in sheet.wires:
         segs_by_net.setdefault(w.net, []).append((float(int(round(w.x1))), float(int(round(w.y1))), float(int(round(w.x2))), float(int(round(w.y2)))))
@@ -218,6 +411,11 @@ def render_xschem_fidelity_sch(
         tx, ty = int(round(mk.tip[0])), int(round(mk.tip[1]))
         if (ax, ay) != (tx, ty):
             segs_by_net.setdefault(mk.net, []).append((float(ax), float(ay), float(tx), float(ty)))
+    for bnet, _, bx, by, kx, tx, ty in bulk_ties_placed:
+        if (bx, by) != (kx, by):
+            segs_by_net.setdefault(bnet, []).append((float(bx), float(by), float(kx), float(by)))
+        if (kx, by) != (tx, ty):
+            segs_by_net.setdefault(bnet, []).append((float(kx), float(by), float(tx), float(ty)))
     for wnet, nsegs in segs_by_net.items():
         for x1, y1, x2, y2 in _split_same_net_crossings(nsegs):
             lines.append(f"N {int(round(x1))} {int(round(y1))} {int(round(x2))} {int(round(y2))} {{lab={wnet}}}")
@@ -252,7 +450,7 @@ def render_xschem_fidelity_sch(
             sym = _PORT_SYMS.get(pdir, "devices/iopin.sym")
             emitted_ports.add(rail.net)
             ex = int(round(rail.x_span[0]))
-            lines.append(f"C {{{sym}}} {ex} {ry} 0 0 {{name=p{p_idx} lab={rail.net}}}")
+            lines.append(f"C {{{sym}}} {ex} {ry} 0 1 {{name=p{p_idx} lab={rail.net}}}")
 
     # 5. Compact local markers
     for mk in sheet.markers:
@@ -268,16 +466,30 @@ def render_xschem_fidelity_sch(
             emitted_ports.add(mk.net)
             lines.append(f"C {{{sym}}} {ax} {ay} 0 0 {{name=p{p_idx} lab={mk.net}}}")
 
-    # 6. Compact local bulk ties directly on solved bulk pins
-    for tie in sheet.bulk_ties:
+    # 6. Compact local bulk ties (with safe outward leader when clear)
+    for bnet, rsym, _, _, _, tx, ty in bulk_ties_placed:
         rail_idx += 1
-        bx, by = int(round(tie.pos[0])), int(round(tie.pos[1]))
-        rsym = _rail_sym_for(tie.net, tie.role, collected_stubs)
-        lines.append(f"C {{{rsym}}} {bx} {by} 0 0 {{name=b{rail_idx} lab={tie.net}}}")
+        lines.append(f"C {{{rsym}}} {tx} {ty} 0 0 {{name=b{rail_idx} lab={bnet}}}")
 
     # 7. Guarantee every module port is represented in .sch (e.g. rail/bulk-only ports)
-    min_x = int(round(min((pl.body_world[0] for pl in sheet.placements), default=0.0)))
-    max_y = int(round(max((pl.body_world[3] for pl in sheet.placements), default=0.0)))
+    env_xs: list[float] = [pl.body_world[0] for pl in sheet.placements]
+    env_ys: list[float] = [pl.body_world[1] for pl in sheet.placements]
+    env_max_ys: list[float] = [pl.body_world[3] for pl in sheet.placements]
+    for w in sheet.wires:
+        env_xs.extend((w.x1, w.x2))
+        env_ys.extend((w.y1, w.y2))
+        env_max_ys.extend((w.y1, w.y2))
+    for st in sheet.port_stubs:
+        env_xs.extend((st.anchor[0], st.tip[0]))
+        env_ys.extend((st.anchor[1], st.tip[1]))
+        env_max_ys.extend((st.anchor[1], st.tip[1]))
+    for rail in sheet.rails:
+        env_xs.extend((rail.x_span[0], rail.x_span[1]))
+        env_ys.append(rail.y)
+        env_max_ys.append(rail.y)
+    min_x = int(round(min(env_xs, default=0.0)))
+    min_y = int(round(min(env_ys, default=0.0)))
+    max_y = int(round(max(env_max_ys, default=0.0)))
     extra_y = max_y + 80
     for snet, port in sanitized_ports.items():
         if snet in emitted_ports:
@@ -287,14 +499,22 @@ def render_xschem_fidelity_sch(
         lines.append(f"C {{{sym}}} {min_x} {extra_y} 0 0 {{name=p{p_idx} lab={snet}}}")
         extra_y += 40
 
+    # Place auxiliary control/parameter blocks in a single compact top header row
+    header_x = min_x
+    has_mod_param_icon = bool(hoisted_params) or (code_blocks is None and bool(mod.params))
+    header_y = min_y - (180 if has_mod_param_icon else 100)
+    if code_blocks:
+        for cb in code_blocks:
+            lines.append(_reposition_code_block(cb, header_x, header_y))
+            vm = re.search(r'value="([^"]*)"', cb)
+            est_w = int(len(vm.group(1)) * 7.2) + 80 if vm else 380
+            header_x += max(380, est_w)
     param_block = format_hoisted_param_block(
         hoisted_params,
         existing_mod_params=mod.params if code_blocks is None else None,
-        x=min_x,
-        y=extra_y + 40,
+        x=header_x,
+        y=header_y,
     )
     if param_block is not None:
         lines.append(param_block)
-    if code_blocks:
-        lines.extend(code_blocks)
     return "\n".join(lines) + "\n", sheet

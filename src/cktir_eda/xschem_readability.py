@@ -99,9 +99,13 @@ def _estimate_device_label_box(
     max_chars = max(len(ln) for ln in lines)
     w = max(16.0, max_chars * _CHAR_W)
     h = max(_LINE_H, len(lines) * _LINE_H)
-    # Native SKY130/device symbols place text to the right for rot=0/flip=0 and left when mirrored/rotated 180.
-    is_left = (rot == 2 and flip == 0) or (rot == 0 and flip == 1)
-    if is_left:
+    # Native SKY130/device symbols place text to the right for rot=0/flip=0, left when mirrored/rotated 180,
+    # above the body for rot=3, and below the body for rot=1 (horizontal MOS/passives rotated 90/270).
+    if rot == 3:
+        box = (x - h / 2.0, y - 24.0 - w, x + h / 2.0, y - 24.0)
+    elif rot == 1:
+        box = (x - h / 2.0, y + 24.0, x + h / 2.0, y + 24.0 + w)
+    elif (rot == 2 and flip == 0) or (rot == 0 and flip == 1):
         box = (x - 24.0 - w, y - h / 2.0, x - 24.0, y + h / 2.0)
     else:
         box = (x + 24.0, y - h / 2.0, x + 24.0 + w, y + h / 2.0)

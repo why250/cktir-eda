@@ -207,7 +207,7 @@ def format_hoisted_param_block(
             spice_lines.append(f".param {pk}='{expr}'")
     if not spice_lines:
         return None
-    body = "\\n".join(spice_lines)
+    body = "\n".join(spice_lines)
     esc = body.replace('"', '\\"').replace("{", "\\{").replace("}", "\\}")
     return f'C {{devices/code.sym}} {x} {y} 0 0 {{name={name} value="{esc}"}}'
 

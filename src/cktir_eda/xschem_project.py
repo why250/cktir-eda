@@ -71,7 +71,7 @@ def render_code_blocks(
         spice_lines.append(_PDK_DEFAULT_LIB[pdk.lower()])
     blocks: list[str] = []
     if spice_lines:
-        body = "\\n".join(spice_lines).replace('"', '\\"')
+        body = "\n".join(spice_lines).replace('"', '\\"')
         tcl_fmt = f' format="tcleval({body})"' if "$::env(" in body else ""
         blocks.append(f'C {{devices/code_shown.sym}} {x} {y} 0 0 {{name=CKTIR_LIBS only_toplevel=true place=end{tcl_fmt} value="{body}"}}')
     if getattr(root, "params", None):
