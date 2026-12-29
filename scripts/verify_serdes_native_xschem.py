@@ -159,6 +159,12 @@ def _run_in_eda_env(
                     child.chmod(0o777 if child.is_dir() else 0o666)
             except OSError:
                 pass
+        if runtime == "docker":
+            wrapped = (
+                bash_script.replace("\r\n", "\n").rstrip("\n")
+                + "\n_cktir_rc=$?\nchmod -R a+rwX /work 2>/dev/null || true\nexit $_cktir_rc\n"
+            )
+            script_bytes = wrapped.encode("utf-8")
         cmd = build_container_cmd(proj_dir, "", runtime=runtime, image=image, pdk_root=pdk_root, use_stdin=True)
         return subprocess.run(cmd, input=script_bytes, capture_output=True, check=False)
 
