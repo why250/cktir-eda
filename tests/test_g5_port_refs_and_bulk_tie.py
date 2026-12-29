@@ -140,3 +140,64 @@ def test_lowercase_upstream_mos_pins_reanchor_wires_without_spurious_fallback_st
         assert touched, f"pin {pn} at {(px, py)} not connected by real wire for net {net}"
     assert not [st for st in sheet.port_stubs if st.is_fallback and st.net in {"tb0", "fn"}]
     assert sheet.metrics.isolated_device_count == 0
+
+
+def test_port_stub_rotates_away_from_foreign_pin_and_wire_short() -> None:
+    """When a native MOS pin changes side, a port stub must not cross B/S pins or foreign wires."""
+    from cktir_eda._eda_routing import UpstreamStub
+    from cktir_eda.icproj_geometry import ModuleGeometryPlan, PlacedSymbolPlan
+
+    mod = Module(
+        name="tgate_stub_demo",
+        ports={
+            "a": Port(name="a", direction="inout"),
+            "b": Port(name="b", direction="inout"),
+            "en": Port(name="en", direction="in"),
+            "vss": Port(name="vss", direction="inout"),
+        },
+        devices={
+            "Mn": Device(
+                ref="Mn",
+                kind="nmos",
+                variant="sky130_fd_pr__nfet_01v8",
+                pins={"D": "a", "G": "en", "S": "b", "B": "vss"},
+                params={"W": "4", "L": "0.18"},
+            ),
+        },
+    )
+    # Upstream places stub('a') pointing LEFT (-20, 0), which on native R90 Mn runs through B(vss) & S(b).
+    plan = ModuleGeometryPlan(
+        module_name="tgate_stub_demo",
+        grid_step=10.0,
+        placements={
+            "Mn": PlacedSymbolPlan(
+                ref="Mn",
+                x=190.0,
+                y=156.6667,
+                orient="R90",
+                pins=(
+                    ("d", (200.0, 163.3333)),
+                    ("g", (190.0, 150.0)),
+                    ("s", (180.0, 163.3333)),
+                    ("b", (190.0, 163.3333)),
+                ),
+                keepout=(170.0, 140.0, 210.0, 180.0),
+                pin_sides=(("d", "right"), ("g", "top"), ("s", "left"), ("b", "bottom")),
+            ),
+        },
+        stubs=(
+            UpstreamStub(net="a", anchor=(200.0, 163.3333), tip=(180.0, 163.3333)),
+        ),
+    )
+    _, sheet = render_xschem_fidelity_sch(mod, plan, pdk="sky130")
+    mn = next(pl for pl in sheet.placements if pl.ref == "Mn")
+    a_stub = next(st for st in sheet.port_stubs if st.net == "a" and not st.is_fallback)
+    ax, ay = a_stub.anchor
+    tx, ty = a_stub.tip
+    assert (ax, ay) == mn.pin_world["D"]
+    # Stub must never cross Mn.B (vss) or Mn.S (b)
+    for bad_pin in ("B", "S"):
+        bx, by = mn.pin_world[bad_pin]
+        on_h = abs(ay - ty) < 1e-3 and abs(by - ay) < 1e-3 and min(ax, tx) <= bx <= max(ax, tx)
+        on_v = abs(ax - tx) < 1e-3 and abs(bx - ax) < 1e-3 and min(ay, ty) <= by <= max(ay, ty)
+        assert not (on_h or on_v), f"stub(a) {a_stub} collides with {bad_pin} at {(bx, by)}"
