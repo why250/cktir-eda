@@ -13,6 +13,7 @@ from .fidelity_bridge import (
     NativeSymbolMetrics,
     translate_module_fidelity,
 )
+from .fidelity_routes import _split_same_net_crossings
 from .xschem_params import (
     DEFAULT_MAX_INLINE_PARAM_LEN,
     format_hoisted_param_block,
@@ -203,9 +204,23 @@ def render_xschem_fidelity_sch(
         attr_str = " ".join(pl.attrs) if pl.attrs else f"name={pl.ref}"
         lines.append(f"C {{{pl.sym_path}}} {int(round(pl.x))} {int(round(pl.y))} {rot} {mir} {{{attr_str}}}")
 
-    # 2. Wires & continuous rails
+    # 2. Collect all wire segments (routes + port stubs + marker stubs) and split same-net H/V crossings
+    segs_by_net: dict[str, list[tuple[float, float, float, float]]] = {}
     for w in sheet.wires:
-        lines.append(f"N {int(round(w.x1))} {int(round(w.y1))} {int(round(w.x2))} {int(round(w.y2))} {{lab={w.net}}}")
+        segs_by_net.setdefault(w.net, []).append((float(int(round(w.x1))), float(int(round(w.y1))), float(int(round(w.x2))), float(int(round(w.y2)))))
+    for stub in sheet.port_stubs:
+        ax, ay = int(round(stub.anchor[0])), int(round(stub.anchor[1]))
+        tx, ty = int(round(stub.tip[0])), int(round(stub.tip[1]))
+        if (ax, ay) != (tx, ty):
+            segs_by_net.setdefault(stub.net, []).append((float(ax), float(ay), float(tx), float(ty)))
+    for mk in sheet.markers:
+        ax, ay = int(round(mk.anchor[0])), int(round(mk.anchor[1]))
+        tx, ty = int(round(mk.tip[0])), int(round(mk.tip[1]))
+        if (ax, ay) != (tx, ty):
+            segs_by_net.setdefault(mk.net, []).append((float(ax), float(ay), float(tx), float(ty)))
+    for wnet, nsegs in segs_by_net.items():
+        for x1, y1, x2, y2 in _split_same_net_crossings(nsegs):
+            lines.append(f"N {int(round(x1))} {int(round(y1))} {int(round(x2))} {int(round(y2))} {{lab={wnet}}}")
 
     # 3. Direct 1:1 port & net stubs
     sanitized_ports = {sheet.net_name_map.get(pn, profile.sanitize_net_name(pn)): port for pn, port in mod.ports.items()}
@@ -214,8 +229,6 @@ def render_xschem_fidelity_sch(
     for stub in sheet.port_stubs:
         ax, ay = int(round(stub.anchor[0])), int(round(stub.anchor[1]))
         tx, ty = int(round(stub.tip[0])), int(round(stub.tip[1]))
-        if (ax, ay) != (tx, ty):
-            lines.append(f"N {ax} {ay} {tx} {ty} {{lab={stub.net}}}")
         p_idx += 1
         rot, mir = _port_rot_mir(stub.anchor, stub.tip)
         if stub.net in sanitized_ports and stub.net not in emitted_ports and not stub.is_fallback:
@@ -246,8 +259,6 @@ def render_xschem_fidelity_sch(
         rail_idx += 1
         ax, ay = int(round(mk.anchor[0])), int(round(mk.anchor[1]))
         tx, ty = int(round(mk.tip[0])), int(round(mk.tip[1]))
-        if (ax, ay) != (tx, ty):
-            lines.append(f"N {ax} {ay} {tx} {ty} {{lab={mk.net}}}")
         rsym = _rail_sym_for(mk.net, mk.role, collected_stubs)
         lines.append(f"C {{{rsym}}} {tx} {ty} 0 0 {{name=m{rail_idx} lab={mk.net}}}")
         if mk.net in sanitized_ports and mk.net not in emitted_ports:

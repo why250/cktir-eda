@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from dataclasses import replace as _dc_replace
 from pathlib import Path
 from typing import NamedTuple
 
@@ -26,10 +27,19 @@ from cktir.model import Design
 from cktir.parser import load_design
 from cktir.svs import check_svs
 
-from cktir_eda.backend_xschem import XschemBackend
+from cktir_eda.backend_xschem import XschemBackend, verify_xschem_extraction
+from cktir_eda.fidelity_types import FidelityMetrics
 from cktir_eda.icproj_geometry import load_icproj_geometry_plans
 from cktir_eda.xschem_extract import _norm_design_for_xschem_svs
-from cktir_eda.xschem_readability import analyze_xschem_project, check_readability_thresholds
+from cktir_eda.xschem_fidelity import XSCHEM_FIDELITY_SCALE, render_xschem_fidelity_sch
+from cktir_eda.xschem_readability import (
+    aggregate_fidelity_metrics,
+    analyze_xschem_project,
+    analyze_xschem_sheet,
+    check_readability_thresholds,
+)
+from cktir_eda.xschem_sym import render_xschem_sym
+from cktir_eda.xschem_sym_upstream import extract_subcircuit_symbol_geometry
 
 DEFAULT_IMAGE = "docker.io/hpretl/iic-osic-tools:latest"
 _COMMON_LIBS: tuple[str, ...] = (
@@ -288,6 +298,112 @@ def _detect_runtime(preferred: str | None) -> str:
     return "podman"
 
 
+
+def _discover_block_geom_dir(serdes_repo: Path, block_name: str) -> Path | None:
+    cand = serdes_repo / "docs" / "schematics" / "cktir_flow" / block_name
+    if cand.is_dir() and any(cand.glob("*.geom.json")):
+        return cand
+    return None
+
+
+def _audit_lockfile_modules_offline(
+    block_name: str,
+    eff_design: Design,
+    gplans: dict[str, object],
+    proj_dir: Path,
+    svs_dir: Path,
+    backend: XschemBackend,
+    *,
+    enforce_readability: bool,
+) -> dict[str, object]:
+    """Audit every module with an approved .geom.json lockfile inside *block_name* without external Xschem."""
+    sub_upstreams = extract_subcircuit_symbol_geometry(gplans)  # type: ignore[arg-type]
+    sub_pin_offsets: dict[str, dict[str, tuple[float, float]]] = {}
+    for sm_name, sm_mod in eff_design.modules.items():
+        _, offs = render_xschem_sym(sm_mod, upstream_geom=sub_upstreams.get(sm_name), scale=XSCHEM_FIDELITY_SCALE)
+        sub_pin_offsets[sm_name] = offs
+
+    fidelity_by_mod: dict[str, FidelityMetrics] = {}
+    sheet_reports: list[dict[str, object]] = []
+    svs_results: dict[str, bool] = {}
+    tot_coll = 0
+    tot_lcoll = 0
+    tot_iso = 0
+    tot_wrap = 0
+    proj_dir.mkdir(parents=True, exist_ok=True)
+    for mname in sorted(gplans.keys()):
+        if mname not in eff_design.modules:
+            continue
+        mod = eff_design.modules[mname]
+        sch_text, sp = render_xschem_fidelity_sch(
+            mod, gplans[mname], pdk="sky130", sub_pin_offsets=sub_pin_offsets,  # type: ignore[arg-type]
+        )
+        fidelity_by_mod[mname] = sp.metrics
+        sch_path = proj_dir / f"{mname}.sch"
+        sch_path.write_text(sch_text, encoding="utf-8")
+        sh = analyze_xschem_sheet(sch_path)
+        sheet_reports.append(sh)
+        tot_coll += int(sh["collision_count"])
+        tot_lcoll += int(sh["label_collision_count"])
+        tot_iso += int(sh["isolated_device_count"])
+        tot_wrap += int(sh["wrapper_box_count"])
+
+        # Run full Python-side SVS when all child subcircuits also have lockfiles
+        sub_mods = {mname: mod}
+        queue = [mname]
+        all_have_geom = True
+        while queue:
+            cur = queue.pop(0)
+            for inst in eff_design.modules[cur].instances.values():
+                sub_name = getattr(inst, "subcircuit", getattr(inst, "module_name", ""))
+                if sub_name in eff_design.modules and sub_name not in sub_mods:
+                    sub_mods[sub_name] = eff_design.modules[sub_name]
+                    queue.append(sub_name)
+                    if sub_name not in gplans:
+                        all_have_geom = False
+        if all_have_geom:
+            sub_design = _dc_replace(eff_design, root=mod, modules=sub_mods)
+            m_full = proj_dir / f"_svs_{mname}"
+            m_svs = svs_dir / mname
+            backend.materialize(sub_design, m_full, geometry_plan=gplans, pdk="sky130", inline_single_device_wrappers=False)  # type: ignore[arg-type]
+            svs_res = verify_xschem_extraction(sub_design, m_full / f"{mname}.sch", m_svs)
+            svs_results[mname] = bool(svs_res.equivalent)
+
+    agg_fid = aggregate_fidelity_metrics(fidelity_by_mod)
+    readability_summary: dict[str, object] = {
+        "sheet_count": len(sheet_reports),
+        "collision_count": tot_coll,
+        "label_collision_count": tot_lcoll,
+        "isolated_device_count": tot_iso,
+        "wrapper_box_count": tot_wrap,
+        "fidelity": agg_fid,
+    }
+    readability_issues = (
+        check_readability_thresholds(
+            readability_summary,
+            max_stub_ratio=1.0,
+            max_label_collisions=0,
+            min_upstream_wire_preserved_ratio=0.95,
+            max_subckt_pin_mismatch=0,
+        )
+        if enforce_readability
+        else []
+    )
+    svs_ok = all(svs_results.values()) if svs_results else True
+    ok = svs_ok and (not readability_issues)
+    return {
+        "block": block_name,
+        "top_module": eff_design.root.name,
+        "mode": "offline_lockfile_audit",
+        "lockfile_modules": sorted(fidelity_by_mod.keys()),
+        "svs_equivalent": svs_ok,
+        "svs_by_module": svs_results,
+        "readability": readability_summary,
+        "readability_issues": readability_issues,
+        "ok": ok,
+    }
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(description="Verify serdes_sky130 native xschem -n -s -q extraction & ngspice-47 parity.")
     ap.add_argument("--serdes-repo", type=Path, default=Path("../serdes_sky130"), help="Path to why250/serdes_sky130 clone.")
@@ -303,7 +419,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--no-flow-geometry", action="store_true", help="Skip upstream cktir-flow ModuleGeometryPlan v2 compilation.")
     ap.add_argument("--geometry-source", type=Path, default=None, help="Approved upstream .geom.json (cktir-flow), .icproj.json (analog-canvas), eda-source-v3 file, or directory.")
     ap.add_argument("--no-inline-wrappers", action="store_true", help="Disable single-device wrapper subcircuit inlining (for A/B baseline).")
-    ap.add_argument("--enforce-readability", action="store_true", help="Fail gate when Phase 1.5 readability thresholds are not met.")
+    ap.add_argument("--enforce-readability", action="store_true", help="Fail gate when Phase 1.5 / Charter Law 7 readability & fidelity thresholds are not met.")
+    ap.add_argument("--offline-audit", action="store_true", help="Run Python-side materialize + 1-WL SVS + drilldown + Law 7 FidelityMetrics audit without invoking xschem/Docker.")
+    ap.add_argument("--lockfile-modules-only", action="store_true", help="Audit all approved .geom.json lockfile modules inside each block (skipping uncovered digital stdcell wrappers).")
     ap.add_argument("--list-blocks", action="store_true", help="Print default SerDes block targets and exit.")
     return ap.parse_args(argv)
 
@@ -358,8 +476,9 @@ def main(argv: list[str] | None = None) -> int:
             except ImportError:
                 pass
         fallback_auto_sketch = False
-        if args.geometry_source is not None:
-            gplans = load_icproj_geometry_plans(args.geometry_source, design=design)
+        geom_src = args.geometry_source or _discover_block_geom_dir(args.serdes_repo, block_name)
+        if geom_src is not None:
+            gplans = load_icproj_geometry_plans(geom_src, design=design)
             if inline_renames:
                 try:
                     from cktir_eda.xschem_inline import remap_inlined_geometry_plans
@@ -377,15 +496,61 @@ def main(argv: list[str] | None = None) -> int:
                     "pass --geometry-source <path> for Milestone 2 pure-fidelity import.",
                     file=sys.stderr,
                 )
-        mat_kwargs: dict[str, object] = {"geometry_plan": gplans, "pdk": "sky130"}
-        if args.no_inline_wrappers:
-            try:
-                import inspect
-                if "inline_single_device_wrappers" in inspect.signature(backend.materialize).parameters:
-                    mat_kwargs["inline_single_device_wrappers"] = False
-            except Exception:
-                pass
+
+        if args.offline_audit and gplans and (args.lockfile_modules_only or any(m not in gplans for m in eff_design.modules)):
+            rec = _audit_lockfile_modules_offline(
+                block_name, eff_design, gplans, proj_dir, reimp_dir, backend,
+                enforce_readability=args.enforce_readability,
+            )
+            if not rec["ok"]:
+                failures += 1
+            report.append(rec)
+            continue
+
+        fidelity_by_mod: dict[str, FidelityMetrics] = {}
+        mat_kwargs: dict[str, object] = {
+            "geometry_plan": gplans,
+            "pdk": "sky130",
+            "inline_single_device_wrappers": False,
+            "metrics_out": fidelity_by_mod,
+        }
         backend.materialize(eff_design, proj_dir, **mat_kwargs)
+
+        if args.offline_audit:
+            top_name = eff_design.root.name
+            svs = verify_xschem_extraction(eff_design, proj_dir / f"{top_name}.sch", reimp_dir)
+            drill_errs = check_xschem_drilldown_integrity(proj_dir, top_name)
+            readability = analyze_xschem_project(
+                proj_dir, top_name, design=eff_design, fidelity_metrics=fidelity_by_mod,
+            )
+            readability_issues = (
+                check_readability_thresholds(
+                    readability,
+                    fallback_auto_sketch=fallback_auto_sketch,
+                    max_label_collisions=0,
+                    min_upstream_wire_preserved_ratio=0.95,
+                    max_subckt_pin_mismatch=0,
+                )
+                if args.enforce_readability
+                else []
+            )
+            ok = bool(svs.equivalent) and (not drill_errs) and (not readability_issues)
+            if not ok:
+                failures += 1
+            report.append({
+                "block": block_name,
+                "top_module": top_name,
+                "mode": "offline_full_audit",
+                "svs_equivalent": bool(svs.equivalent),
+                "svs_summary": svs.summary,
+                "g5_drilldown_ok": len(drill_errs) == 0,
+                "g5_issues": drill_errs,
+                "fallback_auto_sketch": fallback_auto_sketch,
+                "readability": {k: v for k, v in readability.items() if k != "sheets"},
+                "readability_issues": readability_issues,
+                "ok": ok,
+            })
+            continue
 
         top_name = design.root.name
         net_name, svg_name = f"{top_name}.xschem.spice", f"{top_name}.g5.svg"
@@ -448,9 +613,17 @@ def main(argv: list[str] | None = None) -> int:
                 g5_issues.append(f"sparse SVG geometry (<20 primitives): {svg_name}")
             g5_svg_ok = not any("SVG" in e or "unbound" in e for e in g5_issues)
 
-        readability = analyze_xschem_project(proj_dir, top_name, design=eff_design)
+        readability = analyze_xschem_project(
+            proj_dir, top_name, design=eff_design, fidelity_metrics=fidelity_by_mod,
+        )
         readability_issues = (
-            check_readability_thresholds(readability, fallback_auto_sketch=fallback_auto_sketch)
+            check_readability_thresholds(
+                readability,
+                fallback_auto_sketch=fallback_auto_sketch,
+                max_label_collisions=0,
+                min_upstream_wire_preserved_ratio=0.95,
+                max_subckt_pin_mismatch=0,
+            )
             if args.enforce_readability
             else []
         )

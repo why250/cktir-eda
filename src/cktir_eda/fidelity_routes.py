@@ -114,8 +114,10 @@ def _merge_collinear(
 
 def _collapse_foldbacks(
     segs: list[tuple[float, float, float, float]],
+    protected: set[tuple[float, float]] | None = None,
 ) -> list[tuple[float, float, float, float]]:
-    """Stage 3: collapse 180-degree collinear hairpins caused by outward pin expansion."""
+    """Stage 3: collapse 180-degree collinear hairpins without unplugging protected pin vertices."""
+    prot = protected or set()
     cur = list(dict.fromkeys(_norm_seg(*s) for s in segs if (s[0], s[1]) != (s[2], s[3])))
     changed = True
     while changed:
@@ -133,16 +135,56 @@ def _collapse_foldbacks(
             o2 = (s2[2], s2[3]) if (s2[0], s2[1]) == pt else (s2[0], s2[1])
             v1 = (o1[0] - pt[0], o1[1] - pt[1])
             v2 = (o2[0] - pt[0], o2[1] - pt[1])
-            # Same direction from pt (dot > 0 and collinear) => 180-degree foldback
             is_h = abs(v1[1]) <= 1e-4 and abs(v2[1]) <= 1e-4 and v1[0] * v2[0] > 1e-6
             is_v = abs(v1[0]) <= 1e-4 and abs(v2[0]) <= 1e-4 and v1[1] * v2[1] > 1e-6
             if is_h or is_v:
-                cur = [s for k, s in enumerate(cur) if k not in (i, j)]
-                if o1 != o2:
-                    cur.append(_norm_seg(o1[0], o1[1], o2[0], o2[1]))
+                if pt in prot:
+                    # Keep the longer segment reaching the protected pin; shorten the redundant overlapping overlap
+                    d1 = abs(v1[0]) + abs(v1[1])
+                    d2 = abs(v2[0]) + abs(v2[1])
+                    far, near = (o1, o2) if d1 >= d2 else (o2, o1)
+                    cur = [s for k, s in enumerate(cur) if k not in (i, j)]
+                    if far != near:
+                        cur.append(_norm_seg(far[0], far[1], near[0], near[1]))
+                    if near != pt:
+                        cur.append(_norm_seg(near[0], near[1], pt[0], pt[1]))
+                else:
+                    cur = [s for k, s in enumerate(cur) if k not in (i, j)]
+                    if o1 != o2:
+                        cur.append(_norm_seg(o1[0], o1[1], o2[0], o2[1]))
                 changed = True
                 break
     return cur
+
+
+def _split_same_net_crossings(
+    segs: list[tuple[float, float, float, float]],
+) -> list[tuple[float, float, float, float]]:
+    """Split same-net H/V interior crossings so Xschem connects them with a solder dot."""
+    h_segs = [s for s in segs if abs(s[1] - s[3]) <= 1e-4]
+    v_segs = [s for s in segs if abs(s[0] - s[2]) <= 1e-4]
+    other = [s for s in segs if abs(s[1] - s[3]) > 1e-4 and abs(s[0] - s[2]) > 1e-4]
+    h_splits: dict[int, set[float]] = defaultdict(set)
+    v_splits: dict[int, set[float]] = defaultdict(set)
+    for hi, (hx1, hy, hx2, _) in enumerate(h_segs):
+        hlo, hhi = min(hx1, hx2), max(hx1, hx2)
+        for vi, (vx, vy1, _, vy2) in enumerate(v_segs):
+            vlo, vhi = min(vy1, vy2), max(vy1, vy2)
+            if hlo + 1e-4 < vx < hhi - 1e-4 and vlo + 1e-4 < hy < vhi - 1e-4:
+                h_splits[hi].add(vx)
+                v_splits[vi].add(hy)
+    if not h_splits and not v_splits:
+        return segs
+    out: list[tuple[float, float, float, float]] = list(other)
+    for hi, (hx1, hy, hx2, _) in enumerate(h_segs):
+        pts = sorted({min(hx1, hx2), max(hx1, hx2), *h_splits.get(hi, ())})
+        for a, b in zip(pts, pts[1:], strict=False):
+            out.append(_norm_seg(a, hy, b, hy))
+    for vi, (vx, vy1, _, vy2) in enumerate(v_segs):
+        pts = sorted({min(vy1, vy2), max(vy1, vy2), *v_splits.get(vi, ())})
+        for a, b in zip(pts, pts[1:], strict=False):
+            out.append(_norm_seg(vx, a, vx, b))
+    return list(dict.fromkeys(out))
 
 
 def _seg_hits_foreign_pin(
@@ -274,8 +316,8 @@ def merge_and_reanchor_net_routes(
                 added_jogs += 1
         reanchored.extend(_norm_seg(*s) for s in extra_swaps)
 
-        # Stage 3: Foldback collapse
-        collapsed = _collapse_foldbacks(reanchored)
+        # Stage 3: Foldback collapse (preserving protected native pin endpoints) + same-net crossing splits
+        collapsed = _split_same_net_crossings(_collapse_foldbacks(reanchored, protected=prot))
 
         # Local audited fallback: only drop a single segment if it shorts a foreign-net pin
         kept_any = False

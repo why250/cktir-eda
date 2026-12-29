@@ -11,6 +11,7 @@ from cktir.model import Design, Device, Instance, Module
 from cktir.svs import check_svs
 
 from ._eda_routing import ModuleGeometryPlan
+from .fidelity_types import FidelityMetrics
 from .icproj_geometry import load_icproj_geometry_plans
 from .xschem_extract import _extract_xschem_sch_design, _norm_design_for_xschem_svs, verify_xschem_extraction
 from .xschem_fidelity import XSCHEM_FIDELITY_SCALE, render_xschem_fidelity_sch
@@ -292,11 +293,12 @@ class XschemBackend:
         fold_arrays: bool | None = None,
         sub_modules: Mapping[str, Module] | None = None,
         hoist_formula_params: bool = True,
+        metrics_out: dict[str, FidelityMetrics] | None = None,
     ) -> str:
         plan = _require_geometry_plan(mod.name, geometry_plan)
         use_fold = bool(fold_arrays) if fold_arrays is not None else _has_folded_plan_anchors(mod, plan)
         render_mod = fold_module_for_xschem(mod, sub_modules=sub_modules) if use_fold else mod
-        sch_text, _ = render_xschem_fidelity_sch(
+        sch_text, sheet_plan = render_xschem_fidelity_sch(
             render_mod,
             plan,
             pdk=pdk,
@@ -305,6 +307,8 @@ class XschemBackend:
             collected_stubs=collected_stubs,
             hoist_formula_params=hoist_formula_params,
         )
+        if metrics_out is not None:
+            metrics_out[mod.name] = sheet_plan.metrics
         return sch_text
 
     def materialize(
@@ -312,6 +316,7 @@ class XschemBackend:
         geometry_source: Path | None = None, pdk: str | None = None, fold_arrays: bool | None = None,
         inline_single_device_wrappers: bool = True, pure_fidelity: bool = True,
         hoist_formula_params: bool = True,
+        metrics_out: dict[str, FidelityMetrics] | None = None,
     ) -> list[Path]:
         if not design.ok:
             raise ValueError("Cannot materialize Xschem files for invalid design.")
@@ -374,6 +379,7 @@ class XschemBackend:
                 fold_arrays=fold_arrays,
                 sub_modules=design.modules,
                 hoist_formula_params=hoist_formula_params,
+                metrics_out=metrics_out,
             )
             sch_path.write_text(sch_text, encoding="utf-8")
             written.append(sch_path)
