@@ -75,7 +75,7 @@ def _scale_pt(x: float, y: float, scale: float, y_sign: float) -> tuple[float, f
     return (round(x * scale, 4), round(y * scale * y_sign, 4))
 
 
-def _lookup_pin_net(pin_map: Mapping[str, str], pin_name: str) -> str | None:
+def _lookup_pin_val(pin_map: Mapping[str, object], pin_name: str) -> object | None:
     if pin_name in pin_map:
         return pin_map[pin_name]
     low = pin_name.lower()
@@ -83,6 +83,11 @@ def _lookup_pin_net(pin_map: Mapping[str, str], pin_name: str) -> str | None:
         if k.lower() == low:
             return v
     return None
+
+
+def _lookup_pin_net(pin_map: Mapping[str, str], pin_name: str) -> str | None:
+    val = _lookup_pin_val(pin_map, pin_name)
+    return val if isinstance(val, str) else None
 
 
 def translate_module_fidelity(
@@ -129,9 +134,9 @@ def translate_module_fidelity(
         up_pins = {pn: _scale_pt(px, py, scale, y_sign) for pn, (px, py) in gp.pins}
         upstream_pins_by_ref[iname] = up_pins
         for pn, upt in up_pins.items():
-            if pn in pin_world:
-                if abs(pin_world[pn][0] - upt[0]) > 1e-3 or abs(pin_world[pn][1] - upt[1]) > 1e-3:
-                    subckt_mismatch_cnt += 1
+            npt = _lookup_pin_val(pin_world, pn)
+            if isinstance(npt, tuple) and (abs(npt[0] - upt[0]) > 1e-3 or abs(npt[1] - upt[1]) > 1e-3):
+                subckt_mismatch_cnt += 1
         ref_pin_nets[iname] = {pn: _snet(net) for pn, net in inst.pin_bindings.items()}
         placements_list.append(
             MaterializedPlacement(
@@ -231,9 +236,10 @@ def translate_module_fidelity(
                 continue
             all_pin_nets[nxy].add(net)
             protected_by_net[net].add(nxy)
-            if pn in up_map:
-                pin_shifts_by_net[net].append((up_map[pn], nxy))
-                protected_by_net[net].add(up_map[pn])
+            up_pt = _lookup_pin_val(up_map, pn)
+            if isinstance(up_pt, tuple):
+                pin_shifts_by_net[net].append((up_pt, nxy))
+                protected_by_net[net].add(up_pt)
 
     transposed_pairs = detect_transposed_side_pairs(placements_list, upstream_pins_by_ref)
 
@@ -259,8 +265,9 @@ def translate_module_fidelity(
         # Ensure continuous horizontal rail spans all tapped native pins
         for tref, tpin in rail.taps:
             pl = pl_by_ref.get(tref)
-            if pl and tpin in pl.pin_world:
-                tx, ty = pl.pin_world[tpin]
+            tpt = _lookup_pin_val(pl.pin_world, tpin) if pl else None
+            if isinstance(tpt, tuple):
+                tx, ty = tpt
                 rx0, rx1 = min(rx0, tx), max(rx1, tx)
                 if abs(ty - ry) > 1e-4:
                     net_segments[snet].append((tx, ty, tx, ry))
@@ -319,9 +326,9 @@ def translate_module_fidelity(
         up_p = upstream_pins_by_ref.get(pl.ref, {})
         pin_nets = ref_pin_nets.get(pl.ref, {})
         for pn, fpt in pl.pin_world.items():
-            if pn in up_p or pn in ("B", "SUB"):
+            if _lookup_pin_val(up_p, pn) is not None or pn.upper() in ("B", "SUB"):
                 continue
-            fnet = pin_nets.get(pn)
+            fnet = _lookup_pin_net(pin_nets, pn)
             if not fnet or (fnet, fpt) in seen_fb:
                 continue
             if any(w.net == fnet and _pt_on_ortho_seg(fpt[0], fpt[1], (w.x1, w.y1, w.x2, w.y2)) for w in reanchor.wires):
@@ -363,8 +370,8 @@ def translate_module_fidelity(
         pl = pl_by_ref.get(tie.ref)
         if pl is None:
             continue
-        pos = pl.pin_world.get(tie.pin)
-        if pos is None:
+        pos = _lookup_pin_val(pl.pin_world, tie.pin)
+        if not isinstance(pos, tuple):
             continue
         snet = _snet(tie.net)
         role = "power" if (tie.net in power_rails or tie.net.lower().startswith("vdd")) else (

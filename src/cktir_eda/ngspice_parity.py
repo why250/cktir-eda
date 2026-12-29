@@ -126,6 +126,12 @@ def default_op_stimulus_voltage(port_name: str) -> float:
     return 0.9
 
 
+_SKY130_SUBCKT_DEV_RE = re.compile(
+    r"^(\s*)([MmRrCc][^\s]*\s+.*\bsky130_fd_pr__(?:(?:esd_|special_)?[np]fet|res|cap)[^\s]*.*)$",
+    re.IGNORECASE,
+)
+
+
 def normalize_spice_for_bench(spice_text: str) -> str:
     """Strip conflicting .lib/.end directives and promote Xschem **.subckt wrappers."""
     lines_clean: list[str] = []
@@ -142,6 +148,9 @@ def normalize_spice_for_bench(spice_text: str) -> str:
             lines_clean.append(st[2:])
         elif st.startswith("*+ "):
             lines_clean.append(st[1:])
+        elif not st.startswith(("*", ".", "+", "$")) and _SKY130_SUBCKT_DEV_RE.match(raw):
+            # SKY130 sky130_fd_pr__* MOS/res/cap devices are .subckt wrappers in sky130.lib.spice.
+            lines_clean.append(_SKY130_SUBCKT_DEV_RE.sub(r"\1X\2", raw))
         else:
             lines_clean.append(raw)
     return "\n".join(lines_clean)

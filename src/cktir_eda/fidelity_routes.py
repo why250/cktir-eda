@@ -53,14 +53,15 @@ def detect_transposed_side_pairs(
         up_map = upstream_pins_by_ref.get(pl.ref)
         if not up_map:
             continue
-        common = [pn for pn in pl.pin_world if pn in up_map]
+        up_ci = {k.lower(): v for k, v in up_map.items()}
+        common = [pn for pn in pl.pin_world if pn in up_map or pn.lower() in up_ci]
         if len(common) < 2:
             continue
         for i in range(len(common)):
             for j in range(i + 1, len(common)):
                 pa, pb = common[i], common[j]
-                uxa, uya = up_map[pa]
-                uxb, uyb = up_map[pb]
+                uxa, uya = up_map.get(pa) or up_ci[pa.lower()]
+                uxb, uyb = up_map.get(pb) or up_ci[pb.lower()]
                 nxa, nya = pl.pin_world[pa]
                 nxb, nyb = pl.pin_world[pb]
                 # Vertical edge: same X on upstream and native, opposite Y order
