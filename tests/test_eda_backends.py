@@ -5,6 +5,7 @@ import shutil
 from pathlib import Path
 
 import pytest
+from _xschem_test_geom import make_design_geometry_plans
 from cktir.backend import discover_backends, get_backend, register_backend
 from cktir.parser import parse_design_dict
 
@@ -55,13 +56,14 @@ def test_eda_roundtrip_svs_across_plugins(tmp_path: Path, backend_name: str) -> 
     register_backend(LTspiceBackend())
     assert backend_name in discover_backends() or get_backend(backend_name) is not None
     design = _sample_ota_design()
-    res = verify_eda_roundtrip_svs(design, backend_name, tmp_path)
+    gp = make_design_geometry_plans(design) if backend_name == 'xschem' else None
+    res = verify_eda_roundtrip_svs(design, backend_name, tmp_path, geometry_plan=gp)
     assert res["ok"] is True
 
 
 def test_xschem_extraction_and_broken_wire_rejection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     design = _sample_ota_design()
-    written = XschemBackend().materialize(design, tmp_path / "mat")
+    written = XschemBackend().materialize(design, tmp_path / "mat", geometry_plan=make_design_geometry_plans(design))
     sch = next(p for p in written if p.suffix == ".sch")
     assert verify_xschem_extraction(design, sch, tmp_path / "ok", require_native=False).equivalent is True
 

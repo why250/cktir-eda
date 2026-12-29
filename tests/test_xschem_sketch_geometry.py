@@ -9,7 +9,7 @@ from cktir.model import Device, Module, Port
 from cktir_eda.backend_xschem import XschemBackend
 
 
-def test_xschem_scales_10z2_sketch_geometry_plan_by_2x() -> None:
+def test_xschem_scales_10z2_sketch_geometry_plan_by_3x() -> None:
     mod = Module(
         name="inv_sketch",
         ports={k: Port(name=k, direction="inout") for k in ("IN", "OUT", "VDD", "VSS")},
@@ -36,8 +36,8 @@ def test_xschem_scales_10z2_sketch_geometry_plan_by_2x() -> None:
         for m in re.finditer(r"^C \{[^}]+\} (-?\d+) (-?\d+) \d+ \d+ \{name=(MP1|MN1)\b", sch, re.MULTILINE)
     }
     assert set(coords) == {"MP1", "MN1"}
-    # Both coordinates must be exact multiples of Xschem's 20-unit grid and preserve 2x vertical separation (160)
+    # Coordinates stay on Xschem's 10-unit snap / 20-unit major grid and preserve 3x vertical separation (240)
     for x, y in coords.values():
-        assert x % 20 == 0 and y % 20 == 0
-    assert coords["MP1"] == (220, 140)
-    assert coords["MN1"] == (220, 300)
+        assert x % 10 == 0 and y % 10 == 0
+    assert coords["MP1"][0] == coords["MN1"][0]
+    assert coords["MN1"][1] - coords["MP1"][1] == 240

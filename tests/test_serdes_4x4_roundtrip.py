@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import pytest
+from _xschem_test_geom import make_design_geometry_plans
 from cktir.backend import SpiceBackend, get_backend, register_backend
 from cktir.frontend import SpiceFrontend, get_frontend, register_frontend
 from cktir.parser import load_design
@@ -39,7 +40,10 @@ def _materialize_eda(design, eda: str, out_dir: Path) -> Path:
         sp = out_dir / f"{design.root.name}.sp"
         sp.write_text(get_backend("spice").emit_netlist(design), encoding="utf-8")
         return sp
-    written = list(get_backend(eda).materialize(design, out_dir))
+    if eda == "xschem":
+        written = list(get_backend(eda).materialize(design, out_dir, geometry_plan=make_design_geometry_plans(design)))
+    else:
+        written = list(get_backend(eda).materialize(design, out_dir))
     suffix_map = {"xschem": ".sch", "kicad": ".kicad_sch", "ltspice": ".asc"}
     return next(p for p in written if p.suffix == suffix_map[eda] and p.stem == design.root.name)
 

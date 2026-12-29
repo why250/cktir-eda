@@ -4,8 +4,8 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 
+from _xschem_test_geom import make_design_geometry_plans
 from cktir.model import Design, Device, DeviceArray, Instance, InstanceArray, Module, Port, PortBus
-from cktir.schematic.api import ModuleGeometryPlan, PlacedSymbolPlan
 
 from cktir_eda.backend_xschem import XschemBackend, fold_module_for_xschem, verify_xschem_extraction
 from cktir_eda.xschem_sym import fold_module_port_buses, render_xschem_sym
@@ -151,23 +151,11 @@ def test_fold_module_for_xschem_and_sym_buses() -> None:
 
 def test_xschem_materialize_folded_array_from_geometry_plan_passes_svs(tmp_path: Path) -> None:
     design = _build_sar_adc_12bit_design()
-    folded_plan = ModuleGeometryPlan(
-        module_name="SAR_ADC_12bit",
-        grid_step=20.0,
-        wires=(),
-        placements={
-            "C_P<0:11>": PlacedSymbolPlan("C_P<0:11>", 360.0, 120.0, "R0"),
-            "C_N<0:11>": PlacedSymbolPlan("C_N<0:11>", 360.0, 320.0, "R0"),
-            "XSW_P<0:11>": PlacedSymbolPlan("XSW_P<0:11>", 120.0, 120.0, "R0"),
-            "XSW_N<0:11>": PlacedSymbolPlan("XSW_N<0:11>", 120.0, 320.0, "R0"),
-            "XCOMP": PlacedSymbolPlan("XCOMP", 600.0, 220.0, "R0"),
-            "XSAR_LOGIC": PlacedSymbolPlan("XSAR_LOGIC", 880.0, 220.0, "R0"),
-        },
-    )
+    folded_plans = make_design_geometry_plans(design, fold_arrays=True)
 
     out_dir = tmp_path / "xschem_folded"
     backend = XschemBackend()
-    written = backend.materialize(design, out_dir, geometry_plan={"SAR_ADC_12bit": folded_plan})
+    written = backend.materialize(design, out_dir, geometry_plan=folded_plans)
     sch_path = out_dir / "SAR_ADC_12bit.sch"
     assert sch_path in written
     sch_text = sch_path.read_text(encoding="utf-8")

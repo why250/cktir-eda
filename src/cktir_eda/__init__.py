@@ -73,7 +73,6 @@ from .layout_constraints import (
 )
 from .xschem_extract import verify_xschem_extraction
 from .xschem_fidelity import XschemSymbolProfile, render_xschem_fidelity_sch
-from .xschem_layout import XschemObstacleBox, XschemPinPlacement, plan_xschem_ports_and_wires
 from .xschem_params import (
     HoistedParamTable,
     hoist_module_formula_params,
@@ -117,8 +116,6 @@ __all__ = [
     "VlsirUnavailableError",
     "XschemBackend",
     "XschemFrontend",
-    "XschemObstacleBox",
-    "XschemPinPlacement",
     "XschemSymbolSpec",
     "EdaSymbolProfile",
     "FidelityMetrics",
@@ -151,7 +148,6 @@ __all__ = [
     "is_hoistable_formula",
     "load_icproj_geometry_plans",
     "parse_xschem_sym_pins",
-    "plan_xschem_ports_and_wires",
     "reanchor_geometry_plan",
     "render_code_blocks",
     "render_xschem_sym",

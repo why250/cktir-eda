@@ -346,6 +346,57 @@ def _collect_sample_files(
     return samples
 
 
+def _build_minimal_xschem_plans(design: Design) -> dict[str, Any]:
+    from cktir_eda._eda_routing import ModuleGeometryPlan, PlacedSymbolPlan, UpstreamStub
+    from cktir_eda.xschem_fidelity import XSCHEM_FIDELITY_SCALE
+    from cktir_eda.xschem_pdk import infer_pdk, resolve_xschem_device_symbol
+
+    eff_pdk = infer_pdk(design)
+    plans: dict[str, ModuleGeometryPlan] = {}
+    for mname, mod in design.modules.items():
+        pl: dict[str, PlacedSymbolPlan] = {}
+        st: list[UpstreamStub] = []
+        items = [*[("dev", r, d) for r, d in mod.devices.items()], *[("inst", n, i) for n, i in mod.instances.items()]]
+        for idx, (k, ref, obj) in enumerate(items):
+            cx, cy = 120.0 + (idx % 4) * 200.0, 120.0 + (idx // 4) * 180.0
+            if k == "dev":
+                sp = resolve_xschem_device_symbol(obj, pdk=eff_pdk)
+                pm = []
+                for pn, net in obj.pins.items():
+                    if pn not in sp.pin_offsets:
+                        continue
+                    dx, dy = sp.pin_offsets[pn]
+                    px = round((cx + dx / XSCHEM_FIDELITY_SCALE) / 10.0) * 10.0
+                    py = round((cy + dy / XSCHEM_FIDELITY_SCALE) / 10.0) * 10.0
+                    pm.append((pn, (px, py)))
+                    tx = px + (20.0 if dx >= 0 else -20.0) if abs(dx) >= abs(dy) else px
+                    ty = py if abs(dx) >= abs(dy) else py + (20.0 if dy >= 0 else -20.0)
+                    st.append(UpstreamStub(net=net, anchor=(px, py), tip=(tx, ty)))
+                pl[ref] = PlacedSymbolPlan(ref=ref, x=cx, y=cy, orient="R0", pins=tuple(pm))
+            else:
+                pns = sorted(obj.pin_bindings.keys())
+                nl = (len(pns) + 1) // 2
+                hh = max(30.0, round(((max(nl, len(pns) - nl, 1) + 1) * 10.0) / 10.0) * 10.0)
+                pm, ps = [], []
+                for i, pn in enumerate(pns[:nl]):
+                    py = round((cy - hh + 20.0 * (i + 1)) / 10.0) * 10.0
+                    pm.append((pn, (cx - 40.0, py)))
+                    ps.append((pn, "W"))
+                    st.append(UpstreamStub(net=obj.pin_bindings[pn], anchor=(cx - 40.0, py), tip=(cx - 60.0, py)))
+                for i, pn in enumerate(pns[nl:]):
+                    py = round((cy - hh + 20.0 * (i + 1)) / 10.0) * 10.0
+                    pm.append((pn, (cx + 40.0, py)))
+                    ps.append((pn, "E"))
+                    st.append(UpstreamStub(net=obj.pin_bindings[pn], anchor=(cx + 40.0, py), tip=(cx + 60.0, py)))
+                pl[ref] = PlacedSymbolPlan(
+                    ref=ref, x=cx, y=cy, orient="R0",
+                    keepout=(cx - 40.0, cy - hh, cx + 40.0, cy + hh),
+                    pins=tuple(pm), pin_sides=tuple(ps),
+                )
+        plans[mname] = ModuleGeometryPlan(module_name=mname, grid_step=10.0, placements=pl, wires={}, stubs=tuple(st))
+    return plans
+
+
 def _materialize_task(
     design: Design,
     task_id: str,
@@ -359,7 +410,7 @@ def _materialize_task(
 ) -> tuple[dict[str, Any], list[tuple[str, bytes]]]:
     proj_dir = work_dir / task_id / "xschem"
     proj_dir.mkdir(parents=True, exist_ok=True)
-    written = list(XschemBackend().materialize(design, proj_dir))
+    written = list(XschemBackend().materialize(design, proj_dir, geometry_plan=_build_minimal_xschem_plans(design)))
     names = sorted(p.name for p in written)
     top_sch = proj_dir / f"{design.root.name}.sch"
     svs = verify_xschem_extraction(
@@ -476,7 +527,10 @@ def _materialize_eda(design: Design, eda: str, work_dir: Path) -> Path:
         sp = work_dir / f"{design.root.name}.sp"
         sp.write_text(get_backend("spice").emit_netlist(design), encoding="utf-8")
         return sp
-    written = list(get_backend(eda).materialize(design, work_dir))
+    if eda == "xschem":
+        written = list(get_backend(eda).materialize(design, work_dir, geometry_plan=_build_minimal_xschem_plans(design)))
+    else:
+        written = list(get_backend(eda).materialize(design, work_dir))
     suffix_map = {"xschem": ".sch", "kicad": ".kicad_sch", "ltspice": ".asc"}
     return next(p for p in written if p.suffix == suffix_map[eda] and p.stem == design.root.name)
 

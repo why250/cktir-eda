@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 import pytest
+from _xschem_test_geom import make_module_geometry_plan
 from cktir.model import Design, Device, Instance, Module, Port
 from cktir.schematic.api import validate_geometry_plan
 
@@ -106,6 +107,7 @@ def _rich_geom_payload() -> dict[str, object]:
         ],
         "markers": [
             {"net": "vss", "role": "ground", "anchor": [290, 120], "tip": [290, 130]},
+            {"net": "vss", "role": "ground", "anchor": [300, 260], "tip": [300, 270]},
         ],
         "implicit_ties": [
             ["M1", "B", "vss"],
@@ -145,6 +147,7 @@ def test_geom_v2_preserves_rich_fields_convex_normal_and_digest(tmp_path: Path) 
     )
     assert plan.markers == (
         UpstreamMarker("vss", "ground", (290.0, 120.0), (290.0, 130.0)),
+        UpstreamMarker("vss", "ground", (300.0, 260.0), (300.0, 270.0)),
     )
     assert plan.implicit_ties == (
         UpstreamImplicitTie("M1", "B", "vss"),
@@ -211,6 +214,7 @@ def test_3x_subcircuit_sym_synthesis_zero_pin_mismatch_all_d4_orients(tmp_path: 
 def test_backend_materialize_honors_subcircuit_orient_and_passes_svs(tmp_path: Path) -> None:
     design = _hierarchical_design()
     plans = load_icproj_geometry_plans(_rich_geom_payload(), design=design)
+    plans["rx_ind_pdk"] = make_module_geometry_plan(design.modules["rx_ind_pdk"])
     out_dir = tmp_path / "xschem_out"
     XschemBackend().materialize(design, out_dir, geometry_plan=plans, inline_single_device_wrappers=False)
 
