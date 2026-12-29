@@ -113,6 +113,7 @@ T {K=@value} -32 4 0 0 0.2 0.2 {}
 _EXTRA_SPICE_PARAMS: frozenset[str] = frozenset({
     "ad", "as", "pd", "ps", "nrd", "nrs", "sa", "sb", "sd", "ic", "tc1", "tc2", "vm",
     "v0", "v1", "td", "tr", "tf", "pw", "per", "ac", "dc", "phase", "freq", "amp",
+    "$SUB", "A", "Nx", "P", "b", "ng", "wfeed",
 })
 
 
@@ -323,6 +324,10 @@ def resolve_xschem_device_symbol(
             offsets = {"P": (0.0, -30.0), "N": (0.0, 30.0), b_key: (-40.0, 20.0)}
         elif sym_low.startswith(("sky130_fd_pr/res_high_po", "sky130_fd_pr/res_xhigh_po", "sky130_fd_pr/res_generic_nd", "sky130_fd_pr/res_generic_pd", "sky130_fd_pr/res_iso_pw")) and b_key in dev.pins:
             offsets = {"P": (0.0, -30.0), "N": (0.0, 30.0), b_key: (-20.0, 0.0)}
+        elif "svaricap" in sym_low:
+            offsets = dict(_SG13G2_SVARICAP_OFFSETS)
+        elif "rfcmim" in sym_low:
+            offsets = dict(_SG13G2_RFCMIM_OFFSETS)
         else:
             offsets = dict(_PDK_TWO_PIN_OFFSETS)
         attrs.append(_fmt_attr("model", sym_model))

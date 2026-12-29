@@ -18,7 +18,8 @@ from cktir.import_spice import import_spice_file
 from cktir.model import Design
 from cktir.parser import load_design
 
-from cktir_eda import XschemFrontend
+import zipfile
+from cktir_eda import XschemBackend, XschemFrontend, verify_xschem_extraction
 
 _PREFERRED_SCH_PATHS: dict[str, str] = {
     "CHARGE_PUMP": "xschem/charge-pump/CHARGE_PUMP.sch",
@@ -257,6 +258,57 @@ def build_sg13g2_comparisons(
             overlays_dir=resolved_overlays_dir,
             sketch_dir=sketch_dir,
         )
+
+        # Export pure-fidelity Xschem project ZIP + SVS + vector preview when lockfile exists
+        bundle_rel: str | None = None
+        xschem_svg_rel: str | None = None
+        svs_eq: bool | None = None
+        svs_sum: str | None = None
+        lock_file = sketch_dir / f"{design.root.name}.geom.json" if sketch_dir is not None else None
+        if lock_file is not None and lock_file.is_file():
+            try:
+                from build_pages_showcase import _build_minimal_xschem_plans
+                from cktir_flow.sketch import SketchGeometryLock, lock_to_geometry_plan
+
+                lock = SketchGeometryLock.from_dict(json.loads(lock_file.read_text(encoding="utf-8")))
+                plans = _build_minimal_xschem_plans(design)
+                plans[design.root.name] = lock_to_geometry_plan(design.root, lock)
+                proj_dir = work_dir / f"sg13g2_{task_id}" / "xschem_out"
+                proj_dir.mkdir(parents=True, exist_ok=True)
+                written = list(XschemBackend().materialize(design, proj_dir, geometry_plan=plans))
+                top_out_sch = proj_dir / f"{design.root.name}.sch"
+                svs_res = verify_xschem_extraction(
+                    design, top_out_sch, work_dir / f"sg13g2_{task_id}" / "svs", require_native=False, allow_port_rename=True
+                )
+                svs_eq = bool(svs_res.equivalent)
+                svs_sum = svs_res.summary
+                bundle_rel = f"bundles/{task_id}.zip"
+                zpath = out_dir / bundle_rel
+                zpath.parent.mkdir(parents=True, exist_ok=True)
+                with zipfile.ZipFile(zpath, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                    for fp in sorted(written, key=lambda x: x.name):
+                        if fp.is_file():
+                            zi = zipfile.ZipInfo(fp.name, date_time=(2026, 1, 1, 0, 0, 0))
+                            zf.writestr(zi, fp.read_bytes())
+                xsvg_path = out_dir / "assets" / "sg13g2_xschem" / f"{task_id}.svg"
+                xsvg_path.parent.mkdir(parents=True, exist_ok=True)
+                xsvg_path.write_text(
+                    render_xschem_sch_svg(top_out_sch, repo_root=proj_dir, title=f"{top_mod} (cktir-eda Xschem)"),
+                    encoding="utf-8",
+                )
+                xschem_svg_rel = f"assets/sg13g2_xschem/{task_id}.svg"
+            except Exception:  # noqa: BLE001
+                pass
+
+        # Optional dual-engine analog-canvas SVG from SG13G2_2.4GHz_LC_VCO_FPLL/docs/schematics/analog_canvas/
+        ac_svg_rel: str | None = None
+        ac_src = sg13g2_repo / "docs" / "schematics" / "analog_canvas" / f"{top_mod}.svg"
+        if ac_src.is_file():
+            ac_dst = out_dir / "assets" / "sg13g2_analog_canvas" / f"{task_id}.svg"
+            ac_dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ac_src, ac_dst)
+            ac_svg_rel = f"assets/sg13g2_analog_canvas/{task_id}.svg"
+
         records.append(
             {
                 "task_id": task_id,
@@ -274,6 +326,11 @@ def build_sg13g2_comparisons(
                 "orig_png": orig_png_rel,
                 "sch_device_count": sch_devs,
                 "sch_instance_count": sch_insts,
+                "bundle_zip": bundle_rel,
+                "xschem_svg": xschem_svg_rel,
+                "analog_canvas_svg": ac_svg_rel,
+                "svs_equivalent": svs_eq,
+                "svs_summary": svs_sum,
                 **flow_info,
             }
         )

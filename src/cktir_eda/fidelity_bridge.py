@@ -312,6 +312,27 @@ def translate_module_fidelity(
             seen_fb.add((fnet, fpt))
             port_stubs_out.append(MaterializedPortStub(net=fnet, direction="inout", anchor=fpt, tip=fpt, is_fallback=True))
 
+    # 6b. Attach lab_pin stubs to extra native PDK pins absent from 2-pin upstream symbols (e.g., svaricap CTRL)
+    for pl in placements_list:
+        if pl.is_instance:
+            continue
+        up_p = upstream_pins_by_ref.get(pl.ref, {})
+        pin_nets = ref_pin_nets.get(pl.ref, {})
+        for pn, fpt in pl.pin_world.items():
+            if pn in up_p or pn in ("B", "SUB"):
+                continue
+            fnet = pin_nets.get(pn)
+            if not fnet or (fnet, fpt) in seen_fb:
+                continue
+            if any(w.net == fnet and _pt_on_ortho_seg(fpt[0], fpt[1], (w.x1, w.y1, w.x2, w.y2)) for w in reanchor.wires):
+                continue
+            if any(fn != fnet for fn in all_pin_nets.get(fpt, ())):
+                continue
+            if any(w.net != fnet and _pt_on_ortho_seg(fpt[0], fpt[1], (w.x1, w.y1, w.x2, w.y2)) for w in reanchor.wires):
+                continue
+            seen_fb.add((fnet, fpt))
+            port_stubs_out.append(MaterializedPortStub(net=fnet, direction="inout", anchor=fpt, tip=fpt, is_fallback=True))
+
     # 7. Normalize markers & implicit bulk ties
     markers_out: list[MaterializedMarker] = []
     for mk in getattr(plan, "markers", ()) or ():
@@ -321,6 +342,20 @@ def translate_module_fidelity(
         nat_anc = shift_lookup_by_net.get(snet, {}).get(anc, anc)
         dx, dy = tip[0] - anc[0], tip[1] - anc[1]
         nat_tip = (snap_to_grid(nat_anc[0] + dx, snap_grid), snap_to_grid(nat_anc[1] + dy, snap_grid))
+        def _tip_conflicts(pt: tuple[float, float]) -> bool:
+            if any(fn != snet for fn in all_pin_nets.get(pt, ())):
+                return True
+            return any(
+                w.net != snet and _pt_on_ortho_seg(pt[0], pt[1], (w.x1, w.y1, w.x2, w.y2))
+                for w in reanchor.wires
+            )
+        if _tip_conflicts(nat_tip):
+            step = max(abs(dx), abs(dy), major_grid)
+            for cdx, cdy in ((-step, 0.0), (step, 0.0), (0.0, -step), (0.0, step)):
+                cand = (snap_to_grid(nat_anc[0] + cdx, snap_grid), snap_to_grid(nat_anc[1] + cdy, snap_grid))
+                if not _tip_conflicts(cand):
+                    nat_tip = cand
+                    break
         markers_out.append(MaterializedMarker(net=snet, role=mk.role, anchor=nat_anc, tip=nat_tip))
 
     bulk_ties_out: list[MaterializedBulkTie] = []

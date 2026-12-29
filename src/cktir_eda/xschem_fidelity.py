@@ -510,14 +510,40 @@ def render_xschem_fidelity_sch(
     min_x = int(round(min(env_xs, default=0.0)))
     min_y = int(round(min(env_ys, default=0.0)))
     max_y = int(round(max(env_max_ys, default=0.0)))
+    # Index device/instance pin coordinates and wire endpoints so un-stubbed ports attach to their routed wire
+    occupied_pins: set[tuple[int, int]] = set()
+    for pl in sheet.placements:
+        for _pn, (px, py) in pl.pin_world.items():
+            occupied_pins.add((int(round(px)), int(round(py))))
+    wire_adj_by_net: dict[str, dict[tuple[int, int], list[tuple[int, int]]]] = {}
+    for w in sheet.wires:
+        a = (int(round(w.x1)), int(round(w.y1)))
+        b = (int(round(w.x2)), int(round(w.y2)))
+        if a == b:
+            continue
+        adj = wire_adj_by_net.setdefault(w.net, {})
+        adj.setdefault(a, []).append(b)
+        adj.setdefault(b, []).append(a)
+
     extra_y = max_y + 80
     for snet, port in sanitized_ports.items():
         if snet in emitted_ports:
             continue
         p_idx += 1
         sym = _PORT_SYMS.get(port.direction, "devices/iopin.sym")
-        lines.append(f"C {{{sym}}} {min_x} {extra_y} 0 0 {{name=p{p_idx} lab={snet}}}")
-        extra_y += 40
+        adj = wire_adj_by_net.get(snet)
+        if adj:
+            free_tips = [pt for pt, nbrs in adj.items() if len(nbrs) == 1 and pt not in occupied_pins]
+            if free_tips:
+                pt = free_tips[0]
+                rot, mir = _port_rot_mir(adj[pt][0], pt)
+            else:
+                pt = next(iter(adj))
+                rot, mir = 0, 0
+            lines.append(f"C {{{sym}}} {pt[0]} {pt[1]} {rot} {mir} {{name=p{p_idx} lab={snet}}}")
+        else:
+            lines.append(f"C {{{sym}}} {min_x} {extra_y} 0 0 {{name=p{p_idx} lab={snet}}}")
+            extra_y += 40
 
     # Place auxiliary control/parameter blocks in a single compact top header row
     header_x = min_x

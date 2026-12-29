@@ -168,7 +168,7 @@ def _resolve_sub_sch_file(sub_name: str, sym_file: Path | None, schematic: Path)
 
 
 def _parse_sym_k_attrs(sym_file: Path) -> dict[str, str]:
-    kv_re = re.compile(r'([A-Za-z_][A-Za-z0-9_]*)=("(?:\\.|[^"])*"|[^\s]+)')
+    kv_re = re.compile(r'([$A-Za-z_][A-Za-z0-9_$]*)=("(?:\\.|[^"])*"|[^\s]+)')
     for stmt in iter_xschem_statements(sym_file.read_text(encoding="utf-8", errors="ignore")):
         if stmt.startswith("K ") and "{" in stmt and stmt.endswith("}"):
             inner = stmt[stmt.find("{") + 1 : -1]
@@ -200,7 +200,7 @@ def _extract_xschem_module(
 
     comp_re = re.compile(r"^C\s+\{([^}]+)\}\s+(-?\d+)\s+(-?\d+)\s+(\d+)\s+(\d+)\s+\{(.*)\}\s*$")
     wire_re = re.compile(r"^N\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+\{(.*)\}\s*$")
-    kv_re = re.compile(r'([A-Za-z_][A-Za-z0-9_]*)=("(?:\\.|[^"])*"|[^\s]+)')
+    kv_re = re.compile(r'([$A-Za-z_][A-Za-z0-9_$]*)=("(?:\\.|[^"])*"|[^\s]+)')
 
     def _unescape_attr(v: str) -> str:
         if len(v) >= 2 and v[0] == '"' and v[-1] == '"':
