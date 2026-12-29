@@ -558,6 +558,16 @@ def load_icproj_geometry_plans(
             if kind == "icproj_v93":
                 plan = _normalize_icproj_v93_refs(plan, expected)
                 plans[mname] = plan
+            port_refs = {
+                r for r, pl in plan.placements.items()
+                if pl.kind.lower() == "port" and r in mod.ports
+            }
+            if port_refs:
+                plan = replace(
+                    plan,
+                    placements={r: pl for r, pl in plan.placements.items() if r not in port_refs},
+                )
+                plans[mname] = plan
             errs = validate_geometry_plan(plan, val_mod)
             extra = sorted(set(plan.placements) - expected)
             if extra:
