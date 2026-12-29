@@ -733,7 +733,18 @@ def main(argv: list[str] | None = None) -> int:
         fallback_auto_sketch = False
         geom_src = args.geometry_source or _discover_block_geom_dir(args.serdes_repo, block_name)
         if geom_src is not None:
-            gplans = load_icproj_geometry_plans(geom_src, design=design)
+            try:
+                gplans = load_icproj_geometry_plans(geom_src, design=design)
+            except ValueError as exc:
+                failures += 1
+                report.append({
+                    "block": block_name,
+                    "top_module": design.root.name,
+                    "mode": "geom_load_error",
+                    "error": str(exc),
+                    "ok": False,
+                })
+                continue
             if inline_renames:
                 try:
                     from cktir_eda.xschem_inline import remap_inlined_geometry_plans
