@@ -152,6 +152,13 @@ def _run_in_eda_env(
         return subprocess.run(["bash"], input=script_bytes, cwd=proj_dir, env=env, capture_output=True, check=False)
 
     if not ssh_target:
+        if runtime == "docker":
+            try:
+                proj_dir.chmod(0o777)
+                for child in proj_dir.rglob("*"):
+                    child.chmod(0o777 if child.is_dir() else 0o666)
+            except OSError:
+                pass
         cmd = build_container_cmd(proj_dir, "", runtime=runtime, image=image, pdk_root=pdk_root, use_stdin=True)
         return subprocess.run(cmd, input=script_bytes, capture_output=True, check=False)
 
@@ -811,7 +818,8 @@ def main(argv: list[str] | None = None) -> int:
                 drill_errs = check_xschem_drilldown_integrity(m_proj, mname)
                 g5_issues = list(drill_errs)
                 if res.returncode != 0:
-                    g5_issues.append(f"xschem rc={res.returncode}")
+                    tail = " | ".join(ln.strip() for ln in out_txt.splitlines() if ln.strip())[-300:]
+                    g5_issues.append(f"xschem rc={res.returncode}" + (f": {tail}" if tail else ""))
                 if "symbol not found" in out_txt.lower():
                     g5_issues.append("xschem reported unbound symbol(s)")
                 g5_svg_ok: bool | None = None
@@ -935,7 +943,8 @@ def main(argv: list[str] | None = None) -> int:
         drill_errs = check_xschem_drilldown_integrity(proj_dir, top_name)
         g5_issues = list(drill_errs)
         if res.returncode != 0:
-            g5_issues.append(f"xschem rc={res.returncode}")
+            tail = " | ".join(ln.strip() for ln in out_txt.splitlines() if ln.strip())[-300:]
+            g5_issues.append(f"xschem rc={res.returncode}" + (f": {tail}" if tail else ""))
         if "symbol not found" in out_txt.lower():
             g5_issues.append("xschem reported unbound symbol(s)")
         g5_svg_ok: bool | None = None
