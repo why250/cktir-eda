@@ -1,0 +1,173 @@
+name: Headless Xschem Bundle
+
+on:
+  workflow_dispatch:
+    inputs:
+      xschem_ref:
+        description: "Upstream StefanSchippers/xschem git tag or commit"
+        required: false
+        default: "3.4.7"
+      publish_release:
+        description: "Publish relocatable tarball to GitHub Release (headless-xschem-latest)"
+        required: false
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+    paths:
+      - "docker/Dockerfile.headless-xschem"
+      - "scripts/install_headless_xschem.sh"
+      - ".github/workflows/headless-xschem-bundle.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "docker/Dockerfile.headless-xschem"
+      - "scripts/install_headless_xschem.sh"
+      - ".github/workflows/headless-xschem-bundle.yml"
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/cktir-eda-headless
+  TARBALL_NAME: cktir-headless-xschem-debian12-x86_64.tar.gz
+  RELEASE_TAG: headless-xschem-latest
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Determine build parameters
+        id: meta
+        run: |
+          XSCHEM_REF="${{ inputs.xschem_ref || '3.4.7' }}"
+          IMAGE_LOWER="$(echo "${IMAGE_NAME}" | tr '[:upper:]' '[:lower:]')"
+          SHOULD_PUBLISH="false"
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            SHOULD_PUBLISH="true"
+          fi
+          echo "xschem_ref=${XSCHEM_REF}" >> "$GITHUB_OUTPUT"
+          echo "image=${IMAGE_LOWER}" >> "$GITHUB_OUTPUT"
+          echo "should_publish=${SHOULD_PUBLISH}" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR
+        if: steps.meta.outputs.should_publish == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build lightweight headless Xschem image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile.headless-xschem
+          load: true
+          push: false
+          build-args: |
+            XSCHEM_REF=${{ steps.meta.outputs.xschem_ref }}
+          tags: |
+            ${{ steps.meta.outputs.image }}:latest
+            ${{ steps.meta.outputs.image }}:xschem-${{ steps.meta.outputs.xschem_ref }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke-test headless netlist extraction and SVG/PDF/PNG rendering
+        run: |
+          mkdir -p /tmp/xschem-ci-smoke
+          cat <<'EOF' > /tmp/xschem-ci-smoke/xschemrc
+          set XSCHEM_START_WINDOW {}
+          set XSCHEM_LIBRARY_PATH {}
+          append XSCHEM_LIBRARY_PATH :.
+          append XSCHEM_LIBRARY_PATH :$env(PDK_ROOT)/sky130A/libs.tech/xschem
+          append XSCHEM_LIBRARY_PATH :${XSCHEM_SHAREDIR}/xschem_library/devices
+          append XSCHEM_LIBRARY_PATH :${XSCHEM_SHAREDIR}/xschem_library
+          EOF
+          cat <<'EOF' > /tmp/xschem-ci-smoke/smoke.sch
+          v {xschem version=3.4.7 file_version=1.2}
+          G {}
+          K {}
+          V {}
+          S {}
+          E {}
+          N 0 -30 0 -90 {lab=d}
+          N -20 0 -80 0 {lab=g}
+          N 0 30 0 90 {lab=s}
+          C {sky130_fd_pr/nfet_01v8.sym} 0 0 0 0 {name=M1 L=0.15 W=1 nf=1 mult=1 model=nfet_01v8 spiceprefix=X}
+          C {devices/lab_pin.sym} 0 -90 0 0 {name=p1 sig_type=std_logic lab=d}
+          C {devices/lab_pin.sym} -80 0 0 0 {name=p2 sig_type=std_logic lab=g}
+          C {devices/lab_pin.sym} 0 90 0 0 {name=p3 sig_type=std_logic lab=s}
+          EOF
+          docker run --rm -v /tmp/xschem-ci-smoke:/work -w /work \
+            "${{ steps.meta.outputs.image }}:latest" \
+            bash -euo pipefail -c '
+              xschem --version
+              xschem -n -s -q --rcfile xschemrc -o . -N smoke.spice smoke.sch
+              test -s smoke.spice
+              grep -q "sky130_fd_pr__nfet_01v8" smoke.spice
+              xschem --rcfile xschemrc -q --command "xschem set dark_colorscheme 0; xschem zoom_full center; xschem print svg smoke.svg 1200 800; xschem print pdf smoke.pdf; exit" smoke.sch
+              test -s smoke.svg
+              test -s smoke.pdf
+              pdftoppm -png -r 150 -singlefile smoke.pdf smoke
+              test -s smoke.png
+              ls -lh smoke.spice smoke.svg smoke.pdf smoke.png
+            '
+
+      - name: Extract relocatable Debian 12 sandbox tarball from built image
+        run: |
+          mkdir -p dist
+          cid="$(docker create "${{ steps.meta.outputs.image }}:latest")"
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+          docker cp "${cid}:/opt/cktir-xschem/." /tmp/cktir-xschem-extract
+          tar -czf "dist/${TARBALL_NAME}" -C /tmp/cktir-xschem-extract .
+          (cd dist && sha256sum "${TARBALL_NAME}" > "${TARBALL_NAME}.sha256")
+          ls -lh "dist/${TARBALL_NAME}" "dist/${TARBALL_NAME}.sha256"
+          cat "dist/${TARBALL_NAME}.sha256"
+
+      - name: Upload tarball artifact for PR inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: cktir-headless-xschem-tarball
+          path: |
+            dist/${{ env.TARBALL_NAME }}
+            dist/${{ env.TARBALL_NAME }}.sha256
+          retention-days: 7
+
+      - name: Push lightweight Docker image to GHCR
+        if: steps.meta.outputs.should_publish == 'true'
+        run: |
+          docker push "${{ steps.meta.outputs.image }}:latest"
+          docker push "${{ steps.meta.outputs.image }}:xschem-${{ steps.meta.outputs.xschem_ref }}"
+
+      - name: Publish relocatable tarball to GitHub Release
+        if: steps.meta.outputs.should_publish == 'true' && (github.event_name != 'workflow_dispatch' || inputs.publish_release)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          NOTES="Prebuilt relocatable headless Xschem \`${{ steps.meta.outputs.xschem_ref }}\` + lightweight \`xschem_sky130\` symbol bundle for Debian 12 x86_64 sandboxes.\n\nInstall in any cloud sandbox:\n\`\`\`bash\ncurl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/scripts/install_headless_xschem.sh | bash -s -- --install-deps\n\`\`\`\n\nCompanion Docker image:\n\`${{ steps.meta.outputs.image }}:latest\`"
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" \
+              "dist/${TARBALL_NAME}" \
+              "dist/${TARBALL_NAME}.sha256" \
+              --clobber
+            gh release edit "${RELEASE_TAG}" --notes "$(printf '%b' "$NOTES")"
+          else
+            gh release create "${RELEASE_TAG}" \
+              "dist/${TARBALL_NAME}" \
+              "dist/${TARBALL_NAME}.sha256" \
+              --title "Headless Xschem Bundle (xschem ${{ steps.meta.outputs.xschem_ref }})" \
+              --notes "$(printf '%b' "$NOTES")"
+          fi
