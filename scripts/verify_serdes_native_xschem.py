@@ -596,7 +596,7 @@ def main(argv: list[str] | None = None) -> int:
                     inline_single_device_wrappers=False, metrics_out=m_fid,
                 )
                 net_name, svg_name = f"{mname}.xschem.spice", f"{mname}.g5.svg"
-                cmds = [f"xschem -n -s -q --rcfile xschemrc -o . -N {shlex.quote(net_name)} {shlex.quote(mname + '.sch')}"]
+                cmds = ["set -e", f"xschem -n -s -q --rcfile xschemrc -o . -N {shlex.quote(net_name)} {shlex.quote(mname + '.sch')}"]
                 pull = [net_name]
                 if not args.skip_g5_svg:
                     cmds.extend(_g5_svg_cmds(f"{mname}.sch", svg_name, dark_svg=args.dark_svg))
@@ -715,7 +715,7 @@ def main(argv: list[str] | None = None) -> int:
 
         top_name = design.root.name
         net_name, svg_name = f"{top_name}.xschem.spice", f"{top_name}.g5.svg"
-        cmds = [f"xschem -n -s -q --rcfile xschemrc -o . -N {shlex.quote(net_name)} {shlex.quote(top_name + '.sch')}"]
+        cmds = ["set -e", f"xschem -n -s -q --rcfile xschemrc -o . -N {shlex.quote(net_name)} {shlex.quote(top_name + '.sch')}"]
         pull = [net_name]
         if not args.skip_g5_svg:
             cmds.extend(_g5_svg_cmds(f"{top_name}.sch", svg_name, dark_svg=args.dark_svg))

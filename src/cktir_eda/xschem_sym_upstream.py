@@ -213,16 +213,11 @@ def render_xschem_sym_from_upstream(
             cx, cy = min(max(px, bx1), bx2), by2
         if (cx, cy) != (px, py):
             lines.append(f"L 4 {cx} {cy} {px} {py} {{}}")
+        # Keep top/bottom power rails as inout; signal pins strictly match .sch ipin/opin/iopin (avoids rc=10).
         if side in {"top", "bottom"}:
             pdir = "inout"
-        elif port.direction in {"in", "out"}:
-            pdir = port.direction
-        elif side == "left":
-            pdir = "in"
-        elif side == "right":
-            pdir = "out"
         else:
-            pdir = "inout"
+            pdir = port.direction if port.direction in {"in", "out", "inout"} else "inout"
         lines.append(f"B 5 {px - 2.5:.1f} {py - 2.5:.1f} {px + 2.5:.1f} {py + 2.5:.1f} {{name={pname} dir={pdir}}}")
         if side == "left" or (not side and px <= bx1):
             tx, ty = bx1 + 4, py - 5

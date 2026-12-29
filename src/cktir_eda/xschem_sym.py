@@ -268,9 +268,10 @@ def _render_iconic_sym(
     pin_offsets: dict[str, tuple[float, float]] = {}
 
     def _emit_pin(pname: str, px: int, py: int, bx: int, by: int, direction: str, *, show_label: bool = True) -> None:
+        cdir = _canonical_sym_pin_dir(mod, pname, direction)
         pin_offsets[pname] = (float(px), float(py))
         lines.append(f"L 4 {bx} {by} {px} {py} {{}}")
-        lines.append(f"B 5 {px - 2.5:.1f} {py - 2.5:.1f} {px + 2.5:.1f} {py + 2.5:.1f} {{name={pname} dir={direction}}}")
+        lines.append(f"B 5 {px - 2.5:.1f} {py - 2.5:.1f} {px + 2.5:.1f} {py + 2.5:.1f} {{name={pname} dir={cdir}}}")
         if show_label:
             if bx == px:
                 tx, ty = px + 6, by + (8 if by < py else -14)
@@ -357,6 +358,13 @@ def fold_module_port_buses(mod: Module) -> Module:
     return replace(mod, ports=folded_ports)
 
 
+def _canonical_sym_pin_dir(mod: Module, pname: str, fallback: str) -> str:
+    """Return canonical Xschem .sym pin dir matching the module's .sch ipin/opin/iopin."""
+    if pname in mod.ports and mod.ports[pname].direction in {"in", "out", "inout"}:
+        return mod.ports[pname].direction
+    return fallback
+
+
 def xschem_sym_pin_dirs(mod: Module, *, fold_buses: bool = False) -> dict[str, str]:
     """Return exact {pin_name: dir} written onto a subcircuit's Xschem .sym B 5 boxes."""
     if fold_buses:
@@ -364,14 +372,9 @@ def xschem_sym_pin_dirs(mod: Module, *, fold_buses: bool = False) -> dict[str, s
     layout = classify_xschem_pins(mod)
     dirs: dict[str, str] = {}
     for pname in (*layout.left_inputs, *layout.left_controls):
-        dirs[pname] = "in"
-    if layout.shape in {"inverter", "buffer", "opamp"}:
-        for pname in layout.right_outputs:
-            dirs[pname] = "out"
-    else:
-        for pname in layout.right_outputs:
-            pdir = mod.ports[pname].direction if pname in mod.ports else "out"
-            dirs[pname] = pdir if pdir != "inout" else "out"
+        dirs[pname] = _canonical_sym_pin_dir(mod, pname, "in")
+    for pname in layout.right_outputs:
+        dirs[pname] = _canonical_sym_pin_dir(mod, pname, "out")
     for pname in (*layout.top_power, *layout.bottom_ground_neg):
         dirs[pname] = "inout"
     return dirs
@@ -423,10 +426,11 @@ def render_xschem_sym(
         ]
     )
 
-    def _add_pin(pname: str, px: int, py: int, bx: int, by: int, direction: str) -> None:
+    def _add_pin(pname: str, px: int, py: int, bx: int, by: int, direction: str, *, force_dir: bool = False) -> None:
+        cdir = direction if force_dir else _canonical_sym_pin_dir(mod, pname, direction)
         pin_offsets[pname] = (float(px), float(py))
         lines.append(f"L 4 {bx} {by} {px} {py} {{}}")
-        lines.append(f"B 5 {px - 2.5:.1f} {py - 2.5:.1f} {px + 2.5:.1f} {py + 2.5:.1f} {{name={pname} dir={direction}}}")
+        lines.append(f"B 5 {px - 2.5:.1f} {py - 2.5:.1f} {px + 2.5:.1f} {py + 2.5:.1f} {{name={pname} dir={cdir}}}")
         if by == py:
             tx = bx + 6 if bx < 0 else bx - max(22, len(pname) * 7 + 6)
             ty = by - 6
@@ -450,14 +454,13 @@ def render_xschem_sym(
 
     # Right side: outputs
     for pname, py in zip(layout.right_outputs, _centered_grid_coords(len(layout.right_outputs), pin_pitch, grid_step), strict=True):
-        pdir = mod.ports[pname].direction if pname in mod.ports else "out"
-        _add_pin(pname, pin_x_right, py, half_w, py, pdir if pdir != "inout" else "out")
+        _add_pin(pname, pin_x_right, py, half_w, py, "out")
 
-    # Top: positive supply rails; Bottom: negative supply rails & ground
+    # Top: positive supply rails; Bottom: negative supply rails & ground (always inout)
     for pname, px in zip(layout.top_power, _centered_grid_coords(len(layout.top_power), pin_pitch, grid_step), strict=True):
-        _add_pin(pname, px, pin_y_top, px, -half_h, "inout")
+        _add_pin(pname, px, pin_y_top, px, -half_h, "inout", force_dir=True)
     for pname, px in zip(layout.bottom_ground_neg, _centered_grid_coords(len(layout.bottom_ground_neg), pin_pitch, grid_step), strict=True):
-        _add_pin(pname, px, pin_y_bot, px, half_h, "inout")
+        _add_pin(pname, px, pin_y_bot, px, half_h, "inout", force_dir=True)
 
     return "\n".join(lines) + "\n", pin_offsets
 
