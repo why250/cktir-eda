@@ -1,6 +1,7 @@
 """Clean-room Apache-2.0 reader for .geom.json, .icproj.json, and analog-canvas-eda-source-v3 -> ModuleGeometryPlan v2."""
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 from collections.abc import Mapping, Sequence
@@ -9,7 +10,16 @@ from pathlib import Path
 from typing import Any
 
 from cktir.model import Design
-from cktir.schematic.api import ModuleGeometryPlan, PlacedSymbolPlan, validate_geometry_plan
+from cktir.schematic.api import validate_geometry_plan
+
+from ._eda_routing import (
+    ModuleGeometryPlan,
+    PlacedSymbolPlan,
+    UpstreamImplicitTie,
+    UpstreamMarker,
+    UpstreamRail,
+    UpstreamStub,
+)
 
 __all__ = ["load_icproj_geometry_plans"]
 
@@ -63,6 +73,181 @@ def _parse_point(raw: Any, label: str, grid_step: float = _GRID_STEP) -> tuple[f
     if isinstance(raw, Sequence) and not isinstance(raw, (str, bytes)) and len(raw) == 2:
         return _snap(_finite_float(raw[0], f"{label}[0]"), grid_step), _snap(_finite_float(raw[1], f"{label}[1]"), grid_step)
     raise ValueError(f"Malformed coordinate point for {label}: {raw!r}")
+
+
+def _parse_exact_point(raw: Any, label: str) -> tuple[float, float]:
+    if isinstance(raw, Mapping):
+        if "x" not in raw or "y" not in raw:
+            raise ValueError(f"Missing x/y coordinates in {label}: {raw!r}")
+        return round(_finite_float(raw["x"], f"{label}.x"), 4), round(_finite_float(raw["y"], f"{label}.y"), 4)
+    if isinstance(raw, Sequence) and not isinstance(raw, (str, bytes)) and len(raw) == 2:
+        return round(_finite_float(raw[0], f"{label}[0]"), 4), round(_finite_float(raw[1], f"{label}[1]"), 4)
+    raise ValueError(f"Malformed coordinate point for {label}: {raw!r}")
+
+
+def _parse_keepout(raw: Any, label: str) -> tuple[float, float, float, float] | None:
+    if raw is None:
+        return None
+    if isinstance(raw, Sequence) and not isinstance(raw, (str, bytes)) and len(raw) == 4:
+        x1 = round(_finite_float(raw[0], f"{label}[0]"), 4)
+        y1 = round(_finite_float(raw[1], f"{label}[1]"), 4)
+        x2 = round(_finite_float(raw[2], f"{label}[2]"), 4)
+        y2 = round(_finite_float(raw[3], f"{label}[3]"), 4)
+        return (min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2))
+    raise ValueError(f"Malformed keepout for {label}: {raw!r}")
+
+
+def _parse_element_pins(raw: Any, label: str) -> tuple[tuple[str, tuple[float, float]], ...]:
+    if not raw:
+        return ()
+    out: list[tuple[str, tuple[float, float]]] = []
+    if isinstance(raw, Mapping):
+        for pname, pt in raw.items():
+            out.append((str(pname), _parse_exact_point(pt, f"{label}.pins[{pname}]")))
+        return tuple(out)
+    if isinstance(raw, Sequence) and not isinstance(raw, (str, bytes)):
+        for idx, item in enumerate(raw):
+            if isinstance(item, Sequence) and not isinstance(item, (str, bytes)) and len(item) == 2 and isinstance(item[0], str):
+                out.append((item[0], _parse_exact_point(item[1], f"{label}.pins[{idx}]")))
+            else:
+                raise ValueError(f"Malformed pin entry in {label}.pins[{idx}]: {item!r}")
+        return tuple(out)
+    raise ValueError(f"Invalid pins container in {label}: {raw!r}")
+
+
+def _parse_pin_sides(raw: Any, label: str) -> tuple[tuple[str, str], ...]:
+    if not raw:
+        return ()
+    out: list[tuple[str, str]] = []
+    if isinstance(raw, Mapping):
+        for pname, side in raw.items():
+            if not isinstance(side, str) or not side.strip():
+                raise ValueError(f"Invalid pin side for {label}.pin_sides[{pname}]: {side!r}")
+            out.append((str(pname), side.strip().lower()))
+        return tuple(out)
+    if isinstance(raw, Sequence) and not isinstance(raw, (str, bytes)):
+        for idx, item in enumerate(raw):
+            if (
+                isinstance(item, Sequence)
+                and not isinstance(item, (str, bytes))
+                and len(item) == 2
+                and isinstance(item[0], str)
+                and isinstance(item[1], str)
+            ):
+                out.append((item[0], item[1].strip().lower()))
+            else:
+                raise ValueError(f"Malformed pin_sides entry in {label}[{idx}]: {item!r}")
+        return tuple(out)
+    raise ValueError(f"Invalid pin_sides container in {label}: {raw!r}")
+
+
+def _parse_convex_normal(raw: Any, label: str) -> tuple[float, float] | None:
+    if raw is None:
+        return None
+    nx, ny = _parse_exact_point(raw, f"{label}.convex_normal")
+    return (nx, ny)
+
+
+def _parse_stubs(raw: Any, grid_step: float) -> tuple[UpstreamStub, ...]:
+    if not raw:
+        return ()
+    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
+        raise ValueError(f"Expected sequence for stubs, got {type(raw).__name__}")
+    out: list[UpstreamStub] = []
+    for idx, item in enumerate(raw):
+        if isinstance(item, Mapping):
+            net = item.get("net")
+            if not isinstance(net, str) or not net.strip():
+                raise ValueError(f"Stub[{idx}] missing net name")
+            anc = _parse_point(item.get("anchor"), f"stubs[{idx}].anchor", grid_step)
+            tip = _parse_point(item.get("tip"), f"stubs[{idx}].tip", grid_step)
+            out.append(UpstreamStub(net=net.strip(), anchor=anc, tip=tip))
+        elif isinstance(item, Sequence) and not isinstance(item, (str, bytes)) and len(item) == 3 and isinstance(item[0], str):
+            anc = _parse_point(item[1], f"stubs[{idx}][1]", grid_step)
+            tip = _parse_point(item[2], f"stubs[{idx}][2]", grid_step)
+            out.append(UpstreamStub(net=item[0].strip(), anchor=anc, tip=tip))
+        else:
+            raise ValueError(f"Malformed stub entry at index {idx}: {item!r}")
+    return tuple(out)
+
+
+def _parse_rails(raw: Any, grid_step: float) -> tuple[UpstreamRail, ...]:
+    if not raw:
+        return ()
+    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
+        raise ValueError(f"Expected sequence for rails, got {type(raw).__name__}")
+    out: list[UpstreamRail] = []
+    for idx, item in enumerate(raw):
+        if not isinstance(item, Mapping):
+            raise ValueError(f"Malformed rail entry at index {idx}: {item!r}")
+        net = item.get("net")
+        if not isinstance(net, str) or not net.strip():
+            raise ValueError(f"Rail[{idx}] missing net name")
+        role = str(item.get("role") or "").strip().lower()
+        ry = _snap(_finite_float(item.get("y"), f"rails[{idx}].y"), grid_step)
+        x_span_raw = item.get("x_span")
+        if not (isinstance(x_span_raw, Sequence) and not isinstance(x_span_raw, (str, bytes)) and len(x_span_raw) == 2):
+            raise ValueError(f"Malformed rails[{idx}].x_span: {x_span_raw!r}")
+        x0 = _snap(_finite_float(x_span_raw[0], f"rails[{idx}].x_span[0]"), grid_step)
+        x1 = _snap(_finite_float(x_span_raw[1], f"rails[{idx}].x_span[1]"), grid_step)
+        mx_raw = item.get("marker_x", (x0 + x1) * 0.5)
+        mx = _snap(_finite_float(mx_raw, f"rails[{idx}].marker_x"), grid_step)
+        taps_list: list[tuple[str, str]] = []
+        for t_idx, tap in enumerate(item.get("taps") or ()):
+            if isinstance(tap, Sequence) and not isinstance(tap, (str, bytes)) and len(tap) == 2:
+                taps_list.append((str(tap[0]), str(tap[1])))
+            else:
+                raise ValueError(f"Malformed rails[{idx}].taps[{t_idx}]: {tap!r}")
+        out.append(UpstreamRail(net=net.strip(), role=role, y=ry, x_span=(min(x0, x1), max(x0, x1)), marker_x=mx, taps=tuple(taps_list)))
+    return tuple(out)
+
+
+def _parse_markers(raw: Any, grid_step: float) -> tuple[UpstreamMarker, ...]:
+    if not raw:
+        return ()
+    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
+        raise ValueError(f"Expected sequence for markers, got {type(raw).__name__}")
+    out: list[UpstreamMarker] = []
+    for idx, item in enumerate(raw):
+        if not isinstance(item, Mapping):
+            raise ValueError(f"Malformed marker entry at index {idx}: {item!r}")
+        net = item.get("net")
+        if not isinstance(net, str) or not net.strip():
+            raise ValueError(f"Marker[{idx}] missing net name")
+        role = str(item.get("role") or "").strip().lower()
+        anc = _parse_point(item.get("anchor"), f"markers[{idx}].anchor", grid_step)
+        tip = _parse_point(item.get("tip"), f"markers[{idx}].tip", grid_step)
+        out.append(UpstreamMarker(net=net.strip(), role=role, anchor=anc, tip=tip))
+    return tuple(out)
+
+
+def _parse_implicit_ties(raw: Any) -> tuple[UpstreamImplicitTie, ...]:
+    if not raw:
+        return ()
+    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
+        raise ValueError(f"Expected sequence for implicit_ties, got {type(raw).__name__}")
+    out: list[UpstreamImplicitTie] = []
+    for idx, item in enumerate(raw):
+        if isinstance(item, Mapping):
+            ref, pin, net = item.get("ref"), item.get("pin"), item.get("net")
+            if not all(isinstance(v, str) and v.strip() for v in (ref, pin, net)):
+                raise ValueError(f"Malformed implicit_ties[{idx}]: {item!r}")
+            out.append(UpstreamImplicitTie(ref=ref.strip(), pin=pin.strip(), net=net.strip()))
+        elif (
+            isinstance(item, Sequence)
+            and not isinstance(item, (str, bytes))
+            and len(item) == 3
+            and all(isinstance(v, str) and v.strip() for v in item)
+        ):
+            out.append(UpstreamImplicitTie(ref=item[0].strip(), pin=item[1].strip(), net=item[2].strip()))
+        else:
+            raise ValueError(f"Malformed implicit_ties[{idx}]: {item!r}")
+    return tuple(out)
+
+
+def _compute_geom_digest(raw: Mapping[str, Any]) -> str:
+    canonical = json.dumps(raw, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def _parse_wires(
@@ -186,7 +371,20 @@ def _parse_placements(
             rotation=tf.get("rotation", pos_map.get("rotation", item.get("rotation", 0))),
             mirror=tf.get("mirror", pos_map.get("mirror", item.get("mirror", "none"))),
         )
-        placements[ref] = PlacedSymbolPlan(ref=ref, x=x, y=y, orient=orient)
+        placements[ref] = PlacedSymbolPlan(
+            ref=ref,
+            x=x,
+            y=y,
+            orient=orient,
+            kind=str(item.get("kind") or "").strip(),
+            is_instance=bool(item.get("is_instance", False)),
+            module_name=str(item.get("module_name") or "").strip(),
+            pins=_parse_element_pins(item.get("pins"), f"{mod_name}.{ref}"),
+            keepout=_parse_keepout(item.get("keepout"), f"{mod_name}.{ref}.keepout"),
+            pin_sides=_parse_pin_sides(item.get("pin_sides"), f"{mod_name}.{ref}"),
+            symbol_hint=str(item.get("symbol_hint") or "").strip(),
+            convex_normal=_parse_convex_normal(item.get("convex_normal"), f"{mod_name}.{ref}"),
+        )
     return placements
 
 
@@ -222,6 +420,7 @@ def _parse_module_entry(
         placements=_parse_placements(raw_insts, mod_name, skip_non_circuit=skip_non_circuit),
         wires=_parse_wires(raw_wires, net_id_map, allow_symbolic_routes=allow_symbolic_routes),
         geometry_plan_version=2,
+        source_geom_digest=_compute_geom_digest(entry),
     )
 
 
@@ -241,6 +440,11 @@ def _parse_geom_v2(raw: Mapping[str, Any]) -> ModuleGeometryPlan:
         placements=_parse_placements(raw_insts, mod_name, grid_step=grid_step),
         wires=_parse_wires(raw.get("wires"), {}, grid_step=grid_step),
         geometry_plan_version=2,
+        stubs=_parse_stubs(raw.get("stubs"), grid_step),
+        rails=_parse_rails(raw.get("rails"), grid_step),
+        markers=_parse_markers(raw.get("markers"), grid_step),
+        implicit_ties=_parse_implicit_ties(raw.get("implicit_ties")),
+        source_geom_digest=_compute_geom_digest(raw),
     )
 
 

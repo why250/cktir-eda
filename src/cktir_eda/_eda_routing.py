@@ -173,6 +173,46 @@ def route_nets_orthogonal(
 
     return RoutingPlan(wires=tuple(wires_out), junctions=tuple(junctions_out), stub_pins=tuple(stub_pins_out))
 @dataclass(frozen=True)
+class UpstreamStub:
+    """Upstream port/net stub segment anchored at a pin or wire with an outer label tip."""
+
+    net: str
+    anchor: tuple[float, float]
+    tip: tuple[float, float]
+
+
+@dataclass(frozen=True)
+class UpstreamRail:
+    """Upstream continuous horizontal power/ground rail with marker x-position and device taps."""
+
+    net: str
+    role: str
+    y: float
+    x_span: tuple[float, float]
+    marker_x: float
+    taps: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class UpstreamMarker:
+    """Upstream compact local power/ground rail marker anchored at a pin."""
+
+    net: str
+    role: str
+    anchor: tuple[float, float]
+    tip: tuple[float, float]
+
+
+@dataclass(frozen=True)
+class UpstreamImplicitTie:
+    """Upstream implicit substrate/bulk tie (e.g. MOS B pin tied locally to vdd/vss)."""
+
+    ref: str
+    pin: str
+    net: str
+
+
+@dataclass(frozen=True)
 class PlacedSymbolPlan:
     """Upstream component placement produced by a schematic layout compiler."""
 
@@ -180,6 +220,14 @@ class PlacedSymbolPlan:
     x: float
     y: float
     orient: str = "R0"
+    kind: str = ""
+    is_instance: bool = False
+    module_name: str = ""
+    pins: tuple[tuple[str, tuple[float, float]], ...] = ()
+    keepout: tuple[float, float, float, float] | None = None
+    pin_sides: tuple[tuple[str, str], ...] = ()
+    symbol_hint: str = ""
+    convex_normal: tuple[float, float] | None = None
 
 
 @dataclass
@@ -190,6 +238,12 @@ class ModuleGeometryPlan:
     grid_step: float
     placements: dict[str, PlacedSymbolPlan] = field(default_factory=dict)
     wires: dict[str, tuple[tuple[float, float, float, float], ...]] = field(default_factory=dict)
+    geometry_plan_version: int = 2
+    stubs: tuple[UpstreamStub, ...] = ()
+    rails: tuple[UpstreamRail, ...] = ()
+    markers: tuple[UpstreamMarker, ...] = ()
+    implicit_ties: tuple[UpstreamImplicitTie, ...] = ()
+    source_geom_digest: str = ""
 
 
 def reanchor_geometry_plan(

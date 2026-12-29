@@ -25,6 +25,7 @@ from .xschem_layout import (
 from .xschem_pdk import fmt_xschem_attr, infer_pdk, resolve_xschem_device_symbol
 from .xschem_project import render_code_blocks, write_xschemrc
 from .xschem_sym import fold_module_port_buses, render_xschem_rail_sym, render_xschem_sym
+from .xschem_sym_upstream import extract_subcircuit_symbol_geometry, resolve_xschem_plan_scale
 
 D4_ORIENTS: tuple[str, ...] = ("R0", "R90", "R180", "R270", "MX", "MY", "MXR90", "MYR90")
 
@@ -322,17 +323,19 @@ class XschemBackend:
         inst_cursor_y = 120
         for inst in mod.instances.values():
             sub_offs = (sub_pin_offsets or {}).get(inst.module_name, {})
-            half_h = int(max((abs(dy) for _, dy in sub_offs.values()), default=60))
-            half_w = float(max((abs(dx) for dx, _ in sub_offs.values()), default=60.0))
             gp_inst = gp_placements.get(inst.name) or gp_placements.get(f"inst:{inst.name}")
+            inst_orient = str(getattr(gp_inst, "orient", "R0") or "R0").upper() if gp_inst is not None else "R0"
+            t_sub_offs = {pn: apply_d4(dx, dy, inst_orient) for pn, (dx, dy) in sub_offs.items()}
+            half_h = int(max((abs(dy) for _, dy in t_sub_offs.values()), default=60))
+            half_w = float(max((abs(dx) for dx, _ in t_sub_offs.values()), default=60.0))
             if gp_inst is not None:
                 inst_x = int(round(_snap_grid(float(gp_inst.x) * _plan_scale, 20.0)))
                 inst_y = int(round(_snap_grid(float(gp_inst.y) * _plan_scale, 20.0)))
                 while any(abs(inst_x - px) < 160.0 and abs(inst_y - py) < 120.0 for px, py in placed_origins):
                     inst_y += max(half_h * 2 + 60, 160)
                 while any(
-                    net not in all_pin_coords.get((float(int(round(inst_x + sub_offs[pn][0]))), float(int(round(inst_y + sub_offs[pn][1])))), {net})
-                    for pn, net in inst.pin_bindings.items() if pn in sub_offs
+                    net not in all_pin_coords.get((float(int(round(inst_x + t_sub_offs[pn][0]))), float(int(round(inst_y + t_sub_offs[pn][1])))), {net})
+                    for pn, net in inst.pin_bindings.items() if pn in t_sub_offs
                 ):
                     inst_y += 40
             else:
@@ -341,13 +344,14 @@ class XschemBackend:
             inst_attrs = [f"name={inst.name}"]
             for pk, pv in sorted(inst.param_bindings.items()):
                 inst_attrs.append(fmt_xschem_attr(pk, pv))
-            lines.append(f"C {{{inst.module_name}.sym}} {inst_x} {inst_y} 0 0 {{{' '.join(inst_attrs)}}}")
+            inst_rot, inst_mir = _XSCHEM_D4_ROT_MIR.get(inst_orient, (0, 0))
+            lines.append(f"C {{{inst.module_name}.sym}} {inst_x} {inst_y} {inst_rot} {inst_mir} {{{' '.join(inst_attrs)}}}")
             placed_origins.append((float(inst_x), float(inst_y)))
             bw, bh = max(20.0, half_w - 20.0), max(20.0, float(half_h) - 20.0)
             placed_boxes.append(XschemObstacleBox(inst_x - bw, inst_y - bh, inst_x + bw, inst_y + bh, inst.name))
             for p_idx, (pname, net) in enumerate(inst.pin_bindings.items()):
-                if pname in sub_offs:
-                    px, py = int(round(inst_x + sub_offs[pname][0])), int(round(inst_y + sub_offs[pname][1]))
+                if pname in t_sub_offs:
+                    px, py = int(round(inst_x + t_sub_offs[pname][0])), int(round(inst_y + t_sub_offs[pname][1]))
                 else:
                     px, py = inst_x + 80, inst_y + p_idx * 40
                 all_pin_coords.setdefault((float(px), float(py)), set()).add(net)
@@ -462,10 +466,11 @@ class XschemBackend:
             _has_folded_plan_anchors(m, geometry_plan.get(m.name) if geometry_plan else None)
             for m in design.modules.values()
         )
+        sub_upstreams, sym_scale = extract_subcircuit_symbol_geometry(geometry_plan), resolve_xschem_plan_scale(geometry_plan)
         sub_pin_offsets: dict[str, dict[str, tuple[float, float]]] = {}
         for mod in design.modules.values():
             if mod.name != design.root.name:
-                sym_text, offs = render_xschem_sym(mod, fold_buses=any_folded)
+                sym_text, offs = render_xschem_sym(mod, fold_buses=any_folded, upstream_geom=sub_upstreams.get(mod.name), scale=sym_scale)
                 sym_path = out_dir / f"{mod.name}.sym"
                 sym_path.write_text(sym_text, encoding="utf-8")
                 written.append(sym_path)

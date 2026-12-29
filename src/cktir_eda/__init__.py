@@ -6,6 +6,10 @@ from ._eda_routing import (
     PlacedSymbolPlan,
     RoutedWire,
     RoutingPlan,
+    UpstreamImplicitTie,
+    UpstreamMarker,
+    UpstreamRail,
+    UpstreamStub,
     reanchor_geometry_plan,
     resolve_upstream_geometry,
     route_nets_orthogonal,
@@ -65,6 +69,11 @@ from .xschem_layout import XschemObstacleBox, XschemPinPlacement, plan_xschem_po
 from .xschem_pdk import XschemSymbolSpec, infer_pdk, resolve_xschem_device_symbol, resolve_xschem_symbol
 from .xschem_project import render_code_blocks, write_xschemrc
 from .xschem_sym import parse_xschem_sym_pins, render_xschem_sym
+from .xschem_sym_upstream import (
+    UpstreamSubcircuitGeometry,
+    extract_subcircuit_symbol_geometry,
+    render_xschem_sym_from_upstream,
+)
 
 __version__ = "0.5.0"
 
@@ -84,6 +93,11 @@ __all__ = [
     "RnlDialect",
     "RoutedWire",
     "RoutingPlan",
+    "UpstreamImplicitTie",
+    "UpstreamMarker",
+    "UpstreamRail",
+    "UpstreamStub",
+    "UpstreamSubcircuitGeometry",
     "SPICE_PIN_ORDER",
     "VLSIR_PRIMITIVES_DOMAIN",
     "VlsirUnavailableError",
@@ -109,6 +123,7 @@ __all__ = [
     "export_vlsir_proto",
     "extract_geometry_plan",
     "extract_snapshot_geometry",
+    "extract_subcircuit_symbol_geometry",
     "import_vlsir_proto",
     "infer_pdk",
     "load_icproj_geometry_plans",
@@ -117,6 +132,7 @@ __all__ = [
     "reanchor_geometry_plan",
     "render_code_blocks",
     "render_xschem_sym",
+    "render_xschem_sym_from_upstream",
     "resolve_upstream_geometry",
     "resolve_xschem_device_symbol",
     "resolve_xschem_symbol",
