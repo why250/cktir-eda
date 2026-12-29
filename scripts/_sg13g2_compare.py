@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +19,6 @@ from cktir.import_spice import import_spice_file
 from cktir.model import Design
 from cktir.parser import load_design
 
-import zipfile
 from cktir_eda import XschemBackend, XschemFrontend, verify_xschem_extraction
 
 _PREFERRED_SCH_PATHS: dict[str, str] = {

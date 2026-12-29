@@ -342,11 +342,11 @@ def translate_module_fidelity(
         nat_anc = shift_lookup_by_net.get(snet, {}).get(anc, anc)
         dx, dy = tip[0] - anc[0], tip[1] - anc[1]
         nat_tip = (snap_to_grid(nat_anc[0] + dx, snap_grid), snap_to_grid(nat_anc[1] + dy, snap_grid))
-        def _tip_conflicts(pt: tuple[float, float]) -> bool:
-            if any(fn != snet for fn in all_pin_nets.get(pt, ())):
+        def _tip_conflicts(pt: tuple[float, float], target_net: str = snet) -> bool:
+            if any(fn != target_net for fn in all_pin_nets.get(pt, ())):
                 return True
             return any(
-                w.net != snet and _pt_on_ortho_seg(pt[0], pt[1], (w.x1, w.y1, w.x2, w.y2))
+                w.net != target_net and _pt_on_ortho_seg(pt[0], pt[1], (w.x1, w.y1, w.x2, w.y2))
                 for w in reanchor.wires
             )
         if _tip_conflicts(nat_tip):

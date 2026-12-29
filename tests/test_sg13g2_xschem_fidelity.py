@@ -6,6 +6,7 @@ from pathlib import Path
 
 from _xschem_test_geom import make_module_geometry_plan
 from cktir.model import Design, Device, Module, Port
+
 from cktir_eda import XschemBackend, verify_xschem_extraction
 from cktir_eda.xschem_pdk import (
     _SG13G2_RFCMIM_OFFSETS,
