@@ -1,0 +1,343 @@
+"""EDA-agnostic pure-fidelity geometry translation kernel (Layer A).
+
+Translates an approved upstream ``ModuleGeometryPlan v2`` into an immutable target-EDA
+``MaterializedSheetPlan`` + ``FidelityMetrics`` through the ``EdaSymbolProfile`` protocol.
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Mapping
+
+from cktir.model import Module
+from cktir.motifs import classify_rails
+
+from ._eda_routing import ModuleGeometryPlan
+from .fidelity_origin import (
+    infer_pin_approach_axes,
+    nudge_overlapping_footprints,
+    select_best_d4_orient,
+    solve_optimal_device_origin,
+    transform_bbox,
+)
+from .fidelity_routes import (
+    ReanchorResult,
+    TransposedPinPair,
+    detect_transposed_side_pairs,
+    merge_and_reanchor_net_routes,
+)
+from .fidelity_types import (
+    D4_ORIENTS,
+    EdaSymbolProfile,
+    FidelityMetrics,
+    MaterializedBulkTie,
+    MaterializedMarker,
+    MaterializedPlacement,
+    MaterializedPortStub,
+    MaterializedRail,
+    MaterializedSheetPlan,
+    MaterializedWire,
+    NativeSymbolMetrics,
+    PinApproach,
+    apply_d4,
+    is_on_grid,
+    snap_to_grid,
+)
+
+__all__ = [
+    "D4_ORIENTS",
+    "EdaSymbolProfile",
+    "FidelityMetrics",
+    "MaterializedBulkTie",
+    "MaterializedMarker",
+    "MaterializedPlacement",
+    "MaterializedPortStub",
+    "MaterializedRail",
+    "MaterializedSheetPlan",
+    "MaterializedWire",
+    "NativeSymbolMetrics",
+    "PinApproach",
+    "ReanchorResult",
+    "TransposedPinPair",
+    "apply_d4",
+    "infer_pin_approach_axes",
+    "is_on_grid",
+    "merge_and_reanchor_net_routes",
+    "nudge_overlapping_footprints",
+    "snap_to_grid",
+    "solve_optimal_device_origin",
+    "translate_module_fidelity",
+]
+
+
+def _scale_pt(x: float, y: float, scale: float, y_sign: float) -> tuple[float, float]:
+    return (round(x * scale, 4), round(y * scale * y_sign, 4))
+
+
+def _lookup_pin_net(pin_map: Mapping[str, str], pin_name: str) -> str | None:
+    if pin_name in pin_map:
+        return pin_map[pin_name]
+    low = pin_name.lower()
+    for k, v in pin_map.items():
+        if k.lower() == low:
+            return v
+    return None
+
+
+def translate_module_fidelity(
+    mod: Module,
+    plan: ModuleGeometryPlan,
+    profile: EdaSymbolProfile,
+    *,
+    cktir_version: str = "",
+) -> MaterializedSheetPlan:
+    """Translate *plan* into target-EDA coordinates via *profile* with 0 auto-layout fallback."""
+    scale = float(profile.scale)
+    major_grid = float(profile.major_grid)
+    snap_grid = float(profile.snap_grid)
+    y_sign = float(profile.y_axis_sign)
+
+    net_name_map: dict[str, str] = {}
+
+    def _snet(raw: str) -> str:
+        if raw not in net_name_map:
+            net_name_map[raw] = profile.sanitize_net_name(raw)
+        return net_name_map[raw]
+
+    power_rails, ground_rails = classify_rails(mod)
+    approaches = infer_pin_approach_axes(plan, scale=scale, y_axis_sign=y_sign)
+
+    placements_list: list[MaterializedPlacement] = []
+    upstream_pins_by_ref: dict[str, dict[str, tuple[float, float]]] = {}
+    ref_pin_nets: dict[str, dict[str, str]] = {}
+    subckt_mismatch_cnt = 0
+
+    # 1. Subcircuit instances: exact scaled origin + upstream D4 orient (0 offset error by construction)
+    for iname, inst in mod.instances.items():
+        gp = plan.placements.get(iname) or plan.placements.get(f"inst:{iname}")
+        if gp is None:
+            raise ValueError(f"Module '{mod.name}' missing upstream placement for instance '{iname}'.")
+        native = profile.resolve_subcircuit_symbol(inst)
+        orient = str(gp.orient or "R0").upper()
+        ox = snap_to_grid(gp.x * scale, snap_grid)
+        oy = snap_to_grid(gp.y * scale * y_sign, snap_grid)
+        pin_world: dict[str, tuple[float, float]] = {}
+        for pn, (dx, dy) in native.pin_offsets.items():
+            tdx, tdy = apply_d4(dx, dy, orient)
+            pin_world[pn] = (round(ox + tdx, 4), round(oy + tdy, 4))
+        up_pins = {pn: _scale_pt(px, py, scale, y_sign) for pn, (px, py) in gp.pins}
+        upstream_pins_by_ref[iname] = up_pins
+        for pn, upt in up_pins.items():
+            if pn in pin_world:
+                if abs(pin_world[pn][0] - upt[0]) > 1e-3 or abs(pin_world[pn][1] - upt[1]) > 1e-3:
+                    subckt_mismatch_cnt += 1
+        ref_pin_nets[iname] = {pn: _snet(net) for pn, net in inst.pin_bindings.items()}
+        placements_list.append(
+            MaterializedPlacement(
+                ref=iname,
+                sym_path=native.sym_path,
+                x=ox,
+                y=oy,
+                orient=orient,
+                is_instance=True,
+                pin_world=pin_world,
+                body_world=transform_bbox(native.body_bbox, ox, oy, orient),
+                attrs=native.attrs,
+            )
+        )
+
+    # 2. Primitive devices: D4 orientation (with convex_normal tie-breaking) + decoupled XY zero-jog origin
+    for ref, dev in mod.devices.items():
+        if dev.kind == "mutual" and not dev.pins:
+            continue
+        gp = plan.placements.get(ref)
+        if gp is None:
+            raise ValueError(f"Module '{mod.name}' missing upstream placement for device '{ref}'.")
+        native = profile.resolve_device_symbol(ref, dev)
+        orient = select_best_d4_orient(gp, native, scale=scale, y_axis_sign=y_sign)
+        t_offs = {pn: apply_d4(dx, dy, orient) for pn, (dx, dy) in native.pin_offsets.items()}
+        up_pins = {pn: _scale_pt(px, py, scale, y_sign) for pn, (px, py) in gp.pins}
+        dev_apps = {pn: approaches[(ref, pn)] for pn in up_pins if (ref, pn) in approaches}
+        ox, oy = solve_optimal_device_origin(
+            _scale_pt(gp.x, gp.y, scale, y_sign),
+            up_pins,
+            t_offs,
+            dev_apps,
+            major_grid=major_grid,
+            snap_grid=snap_grid,
+        )
+        pin_world = {pn: (round(ox + dx, 4), round(oy + dy, 4)) for pn, (dx, dy) in t_offs.items()}
+        upstream_pins_by_ref[ref] = up_pins
+        ref_pin_nets[ref] = {pn: _snet(net) for pn, net in dev.pins.items()}
+        placements_list.append(
+            MaterializedPlacement(
+                ref=ref,
+                sym_path=native.sym_path,
+                x=ox,
+                y=oy,
+                orient=orient,
+                is_instance=False,
+                pin_world=pin_world,
+                body_world=transform_bbox(native.body_bbox, ox, oy, orient),
+                attrs=native.attrs,
+            )
+        )
+
+    # 3. Overlap-only footprint nudge (0-op on normal circuits)
+    placements_list, nudge_cnt = nudge_overlapping_footprints(
+        placements_list, major_grid=major_grid, snap_grid=snap_grid,
+    )
+    pl_by_ref = {pl.ref: pl for pl in placements_list}
+
+    # 4. Collect pin shifts, all_pin_nets, and transposed side pairs
+    pin_shifts_by_net: dict[str, list[tuple[tuple[float, float], tuple[float, float]]]] = defaultdict(list)
+    all_pin_nets: dict[tuple[float, float], set[str]] = defaultdict(set)
+    protected_by_net: dict[str, set[tuple[float, float]]] = defaultdict(set)
+    for pl in placements_list:
+        up_map = upstream_pins_by_ref.get(pl.ref, {})
+        p_nets = ref_pin_nets.get(pl.ref, {})
+        for pn, nxy in pl.pin_world.items():
+            net = _lookup_pin_net(p_nets, pn)
+            if not net:
+                continue
+            all_pin_nets[nxy].add(net)
+            protected_by_net[net].add(nxy)
+            if pn in up_map:
+                pin_shifts_by_net[net].append((up_map[pn], nxy))
+                protected_by_net[net].add(up_map[pn])
+
+    transposed_pairs = detect_transposed_side_pairs(placements_list, upstream_pins_by_ref)
+
+    # 5. Scale upstream wires + continuous rails into net_segments
+    net_segments: dict[str, list[tuple[float, float, float, float]]] = defaultdict(list)
+    for raw_net, segs in plan.wires.items():
+        snet = _snet(raw_net)
+        for x1, y1, x2, y2 in segs:
+            p1 = _scale_pt(x1, y1, scale, y_sign)
+            p2 = _scale_pt(x2, y2, scale, y_sign)
+            if p1 != p2:
+                net_segments[snet].append((p1[0], p1[1], p2[0], p2[1]))
+
+    rails_out: list[MaterializedRail] = []
+    rail_net_set: set[str] = set()
+    for rail in getattr(plan, "rails", ()) or ():
+        snet = _snet(rail.net)
+        rail_net_set.add(snet)
+        ry = snap_to_grid(rail.y * scale * y_sign, snap_grid)
+        rx0 = snap_to_grid(rail.x_span[0] * scale, snap_grid)
+        rx1 = snap_to_grid(rail.x_span[1] * scale, snap_grid)
+        rmx = snap_to_grid(rail.marker_x * scale, snap_grid)
+        # Ensure continuous horizontal rail spans all tapped native pins
+        for tref, tpin in rail.taps:
+            pl = pl_by_ref.get(tref)
+            if pl and tpin in pl.pin_world:
+                tx, ty = pl.pin_world[tpin]
+                rx0, rx1 = min(rx0, tx), max(rx1, tx)
+                if abs(ty - ry) > 1e-4:
+                    net_segments[snet].append((tx, ty, tx, ry))
+                protected_by_net[snet].add((tx, ry))
+        if abs(rx1 - rx0) > 1e-4:
+            net_segments[snet].append((rx0, ry, rx1, ry))
+        protected_by_net[snet].add((rmx, ry))
+        rails_out.append(MaterializedRail(net=snet, role=rail.role, y=ry, x_span=(rx0, rx1), marker_x=rmx, taps=rail.taps))
+
+    # Protect stub anchors so collinear merge never swallows a port/stub tap
+    shift_lookup_by_net = {
+        net: {up: nat for up, nat in pairs}
+        for net, pairs in pin_shifts_by_net.items()
+    }
+    port_stubs_out: list[MaterializedPortStub] = []
+    for stub in getattr(plan, "stubs", ()) or ():
+        snet = _snet(stub.net)
+        anc = _scale_pt(stub.anchor[0], stub.anchor[1], scale, y_sign)
+        tip = _scale_pt(stub.tip[0], stub.tip[1], scale, y_sign)
+        nat_anc = shift_lookup_by_net.get(snet, {}).get(anc, anc)
+        # Preserve stub vector length/direction from actual native anchor
+        dx, dy = tip[0] - anc[0], tip[1] - anc[1]
+        nat_tip = (snap_to_grid(nat_anc[0] + dx, snap_grid), snap_to_grid(nat_anc[1] + dy, snap_grid))
+        protected_by_net[snet].add(anc)
+        protected_by_net[snet].add(nat_anc)
+        pdir = mod.ports[stub.net].direction if stub.net in mod.ports else "inout"
+        port_stubs_out.append(MaterializedPortStub(net=snet, direction=pdir, anchor=nat_anc, tip=nat_tip))
+
+    # 6. Run 3-stage route preservation & re-anchoring
+    reanchor = merge_and_reanchor_net_routes(
+        net_segments,
+        pin_shifts_by_net,
+        protected_pts_by_net=protected_by_net,
+        all_pin_nets=all_pin_nets,
+        rail_nets=rail_net_set,
+        transposed_pairs=transposed_pairs,
+        snap_grid=snap_grid,
+    )
+    for fnet, fanc, ftip in reanchor.fallback_stubs:
+        port_stubs_out.append(MaterializedPortStub(net=fnet, direction="inout", anchor=fanc, tip=ftip, is_fallback=True))
+
+    # 7. Normalize markers & implicit bulk ties
+    markers_out: list[MaterializedMarker] = []
+    for mk in getattr(plan, "markers", ()) or ():
+        snet = _snet(mk.net)
+        anc = _scale_pt(mk.anchor[0], mk.anchor[1], scale, y_sign)
+        tip = _scale_pt(mk.tip[0], mk.tip[1], scale, y_sign)
+        nat_anc = shift_lookup_by_net.get(snet, {}).get(anc, anc)
+        dx, dy = tip[0] - anc[0], tip[1] - anc[1]
+        nat_tip = (snap_to_grid(nat_anc[0] + dx, snap_grid), snap_to_grid(nat_anc[1] + dy, snap_grid))
+        markers_out.append(MaterializedMarker(net=snet, role=mk.role, anchor=nat_anc, tip=nat_tip))
+
+    bulk_ties_out: list[MaterializedBulkTie] = []
+    for tie in getattr(plan, "implicit_ties", ()) or ():
+        pl = pl_by_ref.get(tie.ref)
+        if pl is None:
+            continue
+        pos = pl.pin_world.get(tie.pin)
+        if pos is None:
+            continue
+        snet = _snet(tie.net)
+        role = "power" if (tie.net in power_rails or tie.net.lower().startswith("vdd")) else (
+            "ground" if (tie.net in ground_rails or tie.net.lower() in {"vss", "gnd", "sub", "0"}) else "ground"
+        )
+        bulk_ties_out.append(MaterializedBulkTie(ref=tie.ref, pin=tie.pin, net=snet, pos=pos, role=role))
+
+    # 8. Compute FidelityMetrics
+    wired_pts: set[tuple[float, float]] = set()
+    for w in reanchor.wires:
+        wired_pts.add((w.x1, w.y1))
+        wired_pts.add((w.x2, w.y2))
+    stub_pts = {s.anchor for s in port_stubs_out}
+    isolated_cnt = 0
+    for pl in placements_list:
+        p_pts = set(pl.pin_world.values())
+        if (p_pts & stub_pts) and not (p_pts & wired_pts):
+            isolated_cnt += 1
+
+    preserved_ratio = (
+        round(reanchor.preserved_net_count / reanchor.total_input_net_count, 4)
+        if reanchor.total_input_net_count > 0
+        else 1.0
+    )
+    metrics = FidelityMetrics(
+        upstream_wire_preserved_ratio=preserved_ratio,
+        subckt_pin_mismatch_count=subckt_mismatch_cnt,
+        added_jog_count=reanchor.added_jog_count,
+        reanchor_fallback_count=reanchor.reanchor_fallback_count,
+        transposed_pin_pair_count=len(transposed_pairs),
+        footprint_nudge_count=nudge_cnt,
+        isolated_device_count=isolated_cnt,
+    )
+    return MaterializedSheetPlan(
+        module_name=mod.name,
+        eda_name=profile.eda_name,
+        scale=scale,
+        major_grid=major_grid,
+        snap_grid=snap_grid,
+        placements=tuple(placements_list),
+        wires=reanchor.wires,
+        port_stubs=tuple(port_stubs_out),
+        rails=tuple(rails_out),
+        markers=tuple(markers_out),
+        bulk_ties=tuple(bulk_ties_out),
+        net_name_map=net_name_map,
+        source_geom_digest=getattr(plan, "source_geom_digest", "") or "",
+        cktir_version=cktir_version,
+        metrics=metrics,
+        warnings=reanchor.warnings,
+    )

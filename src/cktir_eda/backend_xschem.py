@@ -442,7 +442,7 @@ class XschemBackend:
     def materialize(
         self, design: Design, out_dir: Path, *, geometry_plan: Mapping[str, ModuleGeometryPlan] | None = None,
         geometry_source: Path | None = None, pdk: str | None = None, fold_arrays: bool | None = None,
-        inline_single_device_wrappers: bool = True,
+        inline_single_device_wrappers: bool = True, pure_fidelity: bool = False,
     ) -> list[Path]:
         if not design.ok:
             raise ValueError("Cannot materialize Xschem files for invalid design.")
@@ -466,7 +466,10 @@ class XschemBackend:
             _has_folded_plan_anchors(m, geometry_plan.get(m.name) if geometry_plan else None)
             for m in design.modules.values()
         )
-        sub_upstreams, sym_scale = extract_subcircuit_symbol_geometry(geometry_plan), resolve_xschem_plan_scale(geometry_plan)
+        if pure_fidelity and not geometry_plan:
+            raise ValueError("pure_fidelity=True requires an upstream geometry_plan or geometry_source.")
+        sub_upstreams = extract_subcircuit_symbol_geometry(geometry_plan)
+        sym_scale = 3.0 if pure_fidelity else resolve_xschem_plan_scale(geometry_plan)
         sub_pin_offsets: dict[str, dict[str, tuple[float, float]]] = {}
         for mod in design.modules.values():
             if mod.name != design.root.name:
@@ -478,18 +481,20 @@ class XschemBackend:
 
         collected_stubs: dict[str, str] = {}
         root_code = render_code_blocks(design, pdk=eff_pdk)
+        from .xschem_fidelity import render_xschem_fidelity_sch
         for mod in design.modules.values():
-            sch_path = out_dir / f"{mod.name}.sch"
-            sch_text = self.render_xschem_sch(
-                mod,
-                geometry_plan=geometry_plan.get(mod.name) if geometry_plan else None,
-                sub_pin_offsets=sub_pin_offsets,
-                pdk=eff_pdk,
-                code_blocks=root_code if mod.name == design.root.name else None,
-                collected_stubs=collected_stubs,
-                fold_arrays=fold_arrays,
-                sub_modules=design.modules,
-            )
+            sch_path, mod_gp = out_dir / f"{mod.name}.sch", (geometry_plan.get(mod.name) if geometry_plan else None)
+            if pure_fidelity and mod_gp is not None:
+                sch_text, _ = render_xschem_fidelity_sch(
+                    mod, mod_gp, pdk=eff_pdk, sub_pin_offsets=sub_pin_offsets,
+                    code_blocks=root_code if mod.name == design.root.name else None, collected_stubs=collected_stubs,
+                )
+            else:
+                sch_text = self.render_xschem_sch(
+                    mod, geometry_plan=mod_gp, sub_pin_offsets=sub_pin_offsets, pdk=eff_pdk,
+                    code_blocks=root_code if mod.name == design.root.name else None,
+                    collected_stubs=collected_stubs, fold_arrays=fold_arrays, sub_modules=design.modules,
+                )
             sch_path.write_text(sch_text, encoding="utf-8")
             written.append(sch_path)
 

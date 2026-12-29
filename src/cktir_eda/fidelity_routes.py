@@ -1,0 +1,302 @@
+"""EDA-agnostic 3-stage wire route preservation, transposed side-pair handling, and local audited fallback."""
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+
+from .fidelity_types import MaterializedPlacement, MaterializedWire, snap_to_grid
+
+__all__ = [
+    "ReanchorResult",
+    "TransposedPinPair",
+    "detect_transposed_side_pairs",
+    "merge_and_reanchor_net_routes",
+]
+
+
+@dataclass(frozen=True)
+class TransposedPinPair:
+    """Two pins on the same side of a symbol whose native order is reversed relative to upstream."""
+
+    ref: str
+    pin_a: str
+    pin_b: str
+    side_axis: str  # 'X' (vertical edge, pins vary in Y) or 'Y' (horizontal edge, pins vary in X)
+    out_sign: int
+    up_a: tuple[float, float]
+    up_b: tuple[float, float]
+    nat_a: tuple[float, float]
+    nat_b: tuple[float, float]
+
+
+@dataclass(frozen=True)
+class ReanchorResult:
+    """Result of 3-stage route re-anchoring across all nets."""
+
+    wires: tuple[MaterializedWire, ...]
+    fallback_stubs: tuple[tuple[str, tuple[float, float], tuple[float, float]], ...]
+    added_jog_count: int
+    reanchor_fallback_count: int
+    preserved_net_count: int
+    total_input_net_count: int
+    warnings: tuple[str, ...]
+
+
+def detect_transposed_side_pairs(
+    placements: Sequence[MaterializedPlacement],
+    upstream_pins_by_ref: Mapping[str, Mapping[str, tuple[float, float]]],
+) -> list[TransposedPinPair]:
+    """Detect same-side native pin order reversals (e.g., CP/CN or +/-) that naive shifting would short."""
+    pairs: list[TransposedPinPair] = []
+    for pl in placements:
+        up_map = upstream_pins_by_ref.get(pl.ref)
+        if not up_map:
+            continue
+        common = [pn for pn in pl.pin_world if pn in up_map]
+        if len(common) < 2:
+            continue
+        for i in range(len(common)):
+            for j in range(i + 1, len(common)):
+                pa, pb = common[i], common[j]
+                uxa, uya = up_map[pa]
+                uxb, uyb = up_map[pb]
+                nxa, nya = pl.pin_world[pa]
+                nxb, nyb = pl.pin_world[pb]
+                # Vertical edge: same X on upstream and native, opposite Y order
+                if abs(uxa - uxb) <= 1e-3 and abs(nxa - nxb) <= 1e-3 and (uya - uyb) * (nya - nyb) < -1e-3:
+                    out_s = -1 if nxa < pl.x else 1
+                    pairs.append(TransposedPinPair(pl.ref, pa, pb, "X", out_s, (uxa, uya), (uxb, uyb), (nxa, nya), (nxb, nyb)))
+                # Horizontal edge: same Y on upstream and native, opposite X order
+                elif abs(uya - uyb) <= 1e-3 and abs(nya - nyb) <= 1e-3 and (uxa - uxb) * (nxa - nxb) < -1e-3:
+                    out_s = -1 if nya < pl.y else 1
+                    pairs.append(TransposedPinPair(pl.ref, pa, pb, "Y", out_s, (uxa, uya), (uxb, uyb), (nxa, nya), (nxb, nyb)))
+    return pairs
+
+
+def _norm_seg(x1: float, y1: float, x2: float, y2: float) -> tuple[float, float, float, float]:
+    p1, p2 = (round(x1, 4), round(y1, 4)), (round(x2, 4), round(y2, 4))
+    return (p1[0], p1[1], p2[0], p2[1]) if p1 <= p2 else (p2[0], p2[1], p1[0], p1[1])
+
+
+def _merge_collinear(
+    segs: list[tuple[float, float, float, float]],
+    protected: set[tuple[float, float]],
+) -> list[tuple[float, float, float, float]]:
+    """Stage 1: merge redundant degree-2 collinear splits at unprotected interior vertices."""
+    cur = list(dict.fromkeys(_norm_seg(*s) for s in segs if (s[0], s[1]) != (s[2], s[3])))
+    changed = True
+    while changed:
+        changed = False
+        adj: dict[tuple[float, float], list[int]] = defaultdict(list)
+        for idx, (x1, y1, x2, y2) in enumerate(cur):
+            adj[(x1, y1)].append(idx)
+            adj[(x2, y2)].append(idx)
+        for pt, idxs in adj.items():
+            if len(idxs) != 2 or pt in protected:
+                continue
+            i, j = idxs
+            s1, s2 = cur[i], cur[j]
+            h1, h2 = abs(s1[1] - s1[3]) <= 1e-4, abs(s2[1] - s2[3]) <= 1e-4
+            v1, v2 = abs(s1[0] - s1[2]) <= 1e-4, abs(s2[0] - s2[2]) <= 1e-4
+            if not ((h1 and h2) or (v1 and v2)):
+                continue
+            o1 = (s1[2], s1[3]) if (s1[0], s1[1]) == pt else (s1[0], s1[1])
+            o2 = (s2[2], s2[3]) if (s2[0], s2[1]) == pt else (s2[0], s2[1])
+            merged = _norm_seg(o1[0], o1[1], o2[0], o2[1])
+            cur = [s for k, s in enumerate(cur) if k not in (i, j)]
+            if (merged[0], merged[1]) != (merged[2], merged[3]):
+                cur.append(merged)
+            changed = True
+            break
+    return cur
+
+
+def _collapse_foldbacks(
+    segs: list[tuple[float, float, float, float]],
+) -> list[tuple[float, float, float, float]]:
+    """Stage 3: collapse 180-degree collinear hairpins caused by outward pin expansion."""
+    cur = list(dict.fromkeys(_norm_seg(*s) for s in segs if (s[0], s[1]) != (s[2], s[3])))
+    changed = True
+    while changed:
+        changed = False
+        adj: dict[tuple[float, float], list[int]] = defaultdict(list)
+        for idx, (x1, y1, x2, y2) in enumerate(cur):
+            adj[(x1, y1)].append(idx)
+            adj[(x2, y2)].append(idx)
+        for pt, idxs in adj.items():
+            if len(idxs) != 2:
+                continue
+            i, j = idxs
+            s1, s2 = cur[i], cur[j]
+            o1 = (s1[2], s1[3]) if (s1[0], s1[1]) == pt else (s1[0], s1[1])
+            o2 = (s2[2], s2[3]) if (s2[0], s2[1]) == pt else (s2[0], s2[1])
+            v1 = (o1[0] - pt[0], o1[1] - pt[1])
+            v2 = (o2[0] - pt[0], o2[1] - pt[1])
+            # Same direction from pt (dot > 0 and collinear) => 180-degree foldback
+            is_h = abs(v1[1]) <= 1e-4 and abs(v2[1]) <= 1e-4 and v1[0] * v2[0] > 1e-6
+            is_v = abs(v1[0]) <= 1e-4 and abs(v2[0]) <= 1e-4 and v1[1] * v2[1] > 1e-6
+            if is_h or is_v:
+                cur = [s for k, s in enumerate(cur) if k not in (i, j)]
+                if o1 != o2:
+                    cur.append(_norm_seg(o1[0], o1[1], o2[0], o2[1]))
+                changed = True
+                break
+    return cur
+
+
+def _seg_hits_foreign_pin(
+    seg: tuple[float, float, float, float],
+    net: str,
+    all_pin_nets: Mapping[tuple[float, float], set[str]],
+) -> bool:
+    x1, y1, x2, y2 = seg
+    lo_x, hi_x = min(x1, x2), max(x1, x2)
+    lo_y, hi_y = min(y1, y2), max(y1, y2)
+    is_h = abs(y1 - y2) <= 1e-4
+    for (px, py), pnets in all_pin_nets.items():
+        if net in pnets:
+            continue
+        if is_h and abs(py - y1) <= 1e-4 and lo_x - 1e-4 <= px <= hi_x + 1e-4:
+            return True
+        if not is_h and abs(px - x1) <= 1e-4 and lo_y - 1e-4 <= py <= hi_y + 1e-4:
+            return True
+    return False
+
+
+def _emit_transposed_swap(
+    pair: TransposedPinPair,
+    snap_grid: float,
+    track_step: float,
+) -> dict[tuple[float, float], list[tuple[float, float, float, float]]]:
+    """Emit clean two-track local swap segments for a same-side transposed pin pair."""
+    step = max(track_step, snap_grid, 10.0)
+    t1 = step
+    t2 = step * 2.0
+    if pair.side_axis == "X":
+        # Pins on vertical edge; retract horizontally by out_sign * t1 / t2
+        x_a = snap_to_grid(pair.nat_a[0] + pair.out_sign * t1, snap_grid)
+        x_b = snap_to_grid(pair.nat_b[0] + pair.out_sign * t2, snap_grid)
+        segs_a = [
+            (pair.nat_a[0], pair.nat_a[1], x_a, pair.nat_a[1]),
+            (x_a, pair.nat_a[1], x_a, pair.up_a[1]),
+            (x_a, pair.up_a[1], pair.up_a[0], pair.up_a[1]),
+        ]
+        segs_b = [
+            (pair.nat_b[0], pair.nat_b[1], x_b, pair.nat_b[1]),
+            (x_b, pair.nat_b[1], x_b, pair.up_b[1]),
+            (x_b, pair.up_b[1], pair.up_b[0], pair.up_b[1]),
+        ]
+    else:
+        y_a = snap_to_grid(pair.nat_a[1] + pair.out_sign * t1, snap_grid)
+        y_b = snap_to_grid(pair.nat_b[1] + pair.out_sign * t2, snap_grid)
+        segs_a = [
+            (pair.nat_a[0], pair.nat_a[1], pair.nat_a[0], y_a),
+            (pair.nat_a[0], y_a, pair.up_a[0], y_a),
+            (pair.up_a[0], y_a, pair.up_a[0], pair.up_a[1]),
+        ]
+        segs_b = [
+            (pair.nat_b[0], pair.nat_b[1], pair.nat_b[0], y_b),
+            (pair.nat_b[0], y_b, pair.up_b[0], y_b),
+            (pair.up_b[0], y_b, pair.up_b[0], pair.up_b[1]),
+        ]
+    return {
+        pair.up_a: [s for s in segs_a if (s[0], s[1]) != (s[2], s[3])],
+        pair.up_b: [s for s in segs_b if (s[0], s[1]) != (s[2], s[3])],
+    }
+
+
+def merge_and_reanchor_net_routes(
+    net_segments: Mapping[str, Sequence[tuple[float, float, float, float]]],
+    pin_shifts_by_net: Mapping[str, Sequence[tuple[tuple[float, float], tuple[float, float]]]],
+    *,
+    protected_pts_by_net: Mapping[str, set[tuple[float, float]]] | None = None,
+    all_pin_nets: Mapping[tuple[float, float], set[str]] | None = None,
+    rail_nets: set[str] | frozenset[str] = frozenset(),
+    transposed_pairs: Sequence[TransposedPinPair] = (),
+    snap_grid: float = 10.0,
+) -> ReanchorResult:
+    """Apply 3-stage net-preserving route re-anchoring across all nets."""
+    transposed_swap_map: dict[tuple[float, float], list[tuple[float, float, float, float]]] = {}
+    for pair in transposed_pairs:
+        transposed_swap_map.update(_emit_transposed_swap(pair, snap_grid, snap_grid))
+
+    wires_out: list[MaterializedWire] = []
+    fallback_stubs: list[tuple[str, tuple[float, float], tuple[float, float]]] = []
+    warnings: list[str] = []
+    added_jogs = 0
+    fallback_cnt = 0
+    preserved_nets = 0
+    total_nets = 0
+
+    for net, raw_segs in sorted(net_segments.items()):
+        if not raw_segs:
+            continue
+        total_nets += 1
+        shifts_map: dict[tuple[float, float], tuple[float, float]] = {}
+        for up_xy, nat_xy in pin_shifts_by_net.get(net, ()):
+            u_pt = (round(up_xy[0], 4), round(up_xy[1], 4))
+            n_pt = (round(nat_xy[0], 4), round(nat_xy[1], 4))
+            if u_pt not in transposed_swap_map:
+                shifts_map[u_pt] = n_pt
+
+        prot = set(protected_pts_by_net.get(net, set())) if protected_pts_by_net else set()
+        prot.update(shifts_map.keys())
+        prot.update(transposed_swap_map.keys())
+
+        # Stage 1: Collinear merge
+        segs = _merge_collinear(list(raw_segs), prot)
+
+        # Stage 2: Pin-shift re-anchoring (respecting was_horiz) + transposed swaps
+        reanchored: list[tuple[float, float, float, float]] = []
+        extra_swaps: list[tuple[float, float, float, float]] = []
+        used_swaps: set[tuple[float, float]] = set()
+        for x1, y1, x2, y2 in segs:
+            was_horiz = abs(y1 - y2) <= 1e-4
+            p1, p2 = (x1, y1), (x2, y2)
+            if p1 in transposed_swap_map and p1 not in used_swaps:
+                extra_swaps.extend(transposed_swap_map[p1])
+                used_swaps.add(p1)
+            if p2 in transposed_swap_map and p2 not in used_swaps:
+                extra_swaps.extend(transposed_swap_map[p2])
+                used_swaps.add(p2)
+            np1 = shifts_map.get(p1, p1)
+            np2 = shifts_map.get(p2, p2)
+            if np1 == np2:
+                continue
+            if abs(np1[0] - np2[0]) <= 1e-4 or abs(np1[1] - np2[1]) <= 1e-4:
+                reanchored.append(_norm_seg(np1[0], np1[1], np2[0], np2[1]))
+            else:
+                # Insert single orthogonal elbow respecting original segment's dominant orientation
+                elbow = (np2[0], np1[1]) if was_horiz else (np1[0], np2[1])
+                reanchored.append(_norm_seg(np1[0], np1[1], elbow[0], elbow[1]))
+                reanchored.append(_norm_seg(elbow[0], elbow[1], np2[0], np2[1]))
+                added_jogs += 1
+        reanchored.extend(_norm_seg(*s) for s in extra_swaps)
+
+        # Stage 3: Foldback collapse
+        collapsed = _collapse_foldbacks(reanchored)
+
+        # Local audited fallback: only drop a single segment if it shorts a foreign-net pin
+        kept_any = False
+        pin_map = all_pin_nets or {}
+        for seg in collapsed:
+            if pin_map and _seg_hits_foreign_pin(seg, net, pin_map):
+                fallback_cnt += 1
+                warnings.append(f"Local fallback on net '{net}': re-anchored segment {seg} touches foreign pin.")
+                fallback_stubs.append((net, (seg[0], seg[1]), (seg[2], seg[3])))
+                continue
+            wires_out.append(MaterializedWire(seg[0], seg[1], seg[2], seg[3], net=net, is_rail=net in rail_nets))
+            kept_any = True
+        if kept_any:
+            preserved_nets += 1
+
+    return ReanchorResult(
+        wires=tuple(wires_out),
+        fallback_stubs=tuple(fallback_stubs),
+        added_jog_count=added_jogs,
+        reanchor_fallback_count=fallback_cnt,
+        preserved_net_count=preserved_nets,
+        total_input_net_count=total_nets,
+        warnings=tuple(warnings),
+    )
