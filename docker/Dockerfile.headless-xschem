@@ -46,7 +46,7 @@ RUN git clone --depth 1 https://github.com/StefanSchippers/xschem_sky130.git /bu
     && cp -a sky130_fd_pr sky130_stdcells xschemrc /opt/cktir-xschem/share/pdk/sky130A/libs.tech/xschem/
 
 # Relocatable wrapper: resolves XSCHEM_SHAREDIR and PDK_ROOT relative to bundle root,
-# and automatically launches under xvfb-run when DISPLAY is unset.
+# and automatically enables headless -x mode when DISPLAY is unset (no Xvfb needed).
 RUN mv /opt/cktir-xschem/bin/xschem /opt/cktir-xschem/bin/xschem.real \
     && cat <<'EOF' > /opt/cktir-xschem/bin/xschem
 #!/usr/bin/env sh
@@ -54,8 +54,8 @@ set -eu
 ROOT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 export XSCHEM_SHAREDIR="${XSCHEM_SHAREDIR:-$ROOT_DIR/share/xschem}"
 export PDK_ROOT="${PDK_ROOT:-$ROOT_DIR/share/pdk}"
-if [ -z "${DISPLAY:-}" ] && command -v xvfb-run >/dev/null 2>&1; then
-  exec xvfb-run -a -s "-screen 0 1920x1080x24" "$ROOT_DIR/bin/xschem.real" "$@"
+if [ -z "${DISPLAY:-}" ]; then
+  exec "$ROOT_DIR/bin/xschem.real" -x "$@"
 fi
 exec "$ROOT_DIR/bin/xschem.real" "$@"
 EOF
@@ -83,8 +83,6 @@ RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
       python3 \
       tcl8.6 \
       tk8.6 \
-      xauth \
-      xvfb \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /opt/cktir-xschem /opt/cktir-xschem

@@ -36,7 +36,7 @@ if [ "$INSTALL_DEPS" -eq 1 ]; then
   sudo apt-get update -qq
   sudo apt-get install -y -qq --no-install-recommends \
     ca-certificates ghostscript libcairo2 libtcl8.6 libtk8.6 \
-    libx11-6 libxpm4 libxrender1 poppler-utils tcl8.6 tk8.6 xauth xvfb
+    libx11-6 libxpm4 libxrender1 poppler-utils tcl8.6 tk8.6
 fi
 
 URL="https://github.com/${REPO}/releases/download/${TAG}/${ASSET}"

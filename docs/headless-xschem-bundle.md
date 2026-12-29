@@ -5,7 +5,7 @@
 1. **Relocatable Debian 12 x86_64 Tarball (`cktir-headless-xschem-debian12-x86_64.tar.gz`)** — for Docker-less cloud sandboxes.
 2. **GHCR Docker Image (`ghcr.io/why250/cktir-eda-headless:latest`)** — for GitHub Actions CI and local Docker hosts.
 
-Both artifacts contain the exact same compiled `xschem` binary (`3.4.7` default), a relocatable `bin/xschem` wrapper (auto-setting `XSCHEM_SHAREDIR`, `PDK_ROOT`, and wrapping with `xvfb-run` when `DISPLAY` is unset), and lightweight `xschem_sky130` symbol libraries (`sky130_fd_pr`, `sky130_stdcells`, `xschemrc`).
+Both artifacts contain the exact same compiled `xschem` binary (`3.4.7` default), a relocatable `bin/xschem` wrapper (auto-setting `XSCHEM_SHAREDIR`, `PDK_ROOT`, and enabling native `-x` headless mode when `DISPLAY` is unset — zero Xvfb needed), and lightweight `xschem_sky130` symbol libraries (`sky130_fd_pr`, `sky130_stdcells`, `xschemrc`).
 
 > **Scope Boundary:** This bundle intentionally omits multi-GB SKY130 SPICE simulation models. Use it for fast headless `xschem -n -s -q` netlist extraction, `1-WL SVS` parity checks, and `xschem print svg/pdf` -> PNG visual inspection. Full `ngspice-47 .op` PDK transistor simulation remains on the live host / full PDK container (`Gate G5`).
 

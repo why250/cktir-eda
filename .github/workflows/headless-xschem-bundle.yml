@@ -113,7 +113,7 @@ jobs:
           C {devices/iopin.sym} 20 90 0 0 {name=p3 lab=s}
           C {devices/iopin.sym} 80 0 0 0 {name=p4 lab=b}
           EOF
-          docker run --rm -v /tmp/xschem-ci-smoke:/work -w /work \
+          timeout 60 docker run --rm -v /tmp/xschem-ci-smoke:/work -w /work \
             "${{ steps.meta.outputs.image }}:latest" \
             bash -euo pipefail -c '
               xschem --version
