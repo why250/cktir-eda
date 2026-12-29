@@ -50,7 +50,7 @@ def _norm_design_for_xschem_svs(design: Design, *, native_lvs: bool = False) -> 
 
 
 _BARE_PORT_SYMS: frozenset[str] = frozenset({"ipin.sym", "opin.sym", "iopin.sym"})
-_NET_LABEL_SYMS: frozenset[str] = frozenset({"lab_pin.sym", "lab_wire.sym", "vdd.sym", "gnd.sym"})
+_NET_LABEL_SYMS: frozenset[str] = frozenset({"lab_pin.sym", "lab_wire.sym", "vdd.sym", "gnd.sym", "cktir_vdd.sym", "cktir_gnd.sym"})
 _SKIP_META_SYMS: frozenset[str] = frozenset({
     "code.sym", "code_shown.sym", "simulator_commands.sym", "simulator_commands_shown.sym",
     "title.sym", "launcher.sym", "noconn.sym", "annotate_fet_params.sym",

@@ -100,3 +100,59 @@ def test_verifier_cli_accepts_geom_json_geometry_source(tmp_path: Path) -> None:
     ])
     assert args.geometry_source == geom
     assert args.enforce_readability is True
+
+
+def test_signal_stub_ratio_and_collision_count_with_rail_syms(tmp_path: Path) -> None:
+    from cktir_eda.xschem_sym import render_xschem_rail_sym
+
+    vdd_sym = render_xschem_rail_sym("vdd")
+    gnd_sym = render_xschem_rail_sym("gnd")
+    assert "global=" not in vdd_sym and "global=" not in gnd_sym
+    assert "type=label" in vdd_sym and "type=label" in gnd_sym
+
+    (tmp_path / "blk.sch").write_text(
+        "\n".join([
+            "v {xschem version=3.4.5 file_version=1.2}",
+            "N 100 100 200 100 {lab=sig}",
+            "N 100 200 100 220 {lab=vss}",
+            "C {cktir_gnd.sym} 100 220 0 0 {name=l_1 lab=vss}",
+            "N 150 80 150 100 {lab=other}",  # T-junction short onto sig interior
+        ]) + "\n",
+        encoding="utf-8",
+    )
+    sheet = analyze_xschem_sheet(tmp_path / "blk.sch")
+    assert sheet["total_wires"] == 3
+    assert sheet["power_stub_wires"] == 1
+    assert sheet["signal_stub_wires"] == 0
+    assert sheet["signal_stub_ratio"] == 0.0
+    assert sheet["collision_count"] == 1
+    issues = check_readability_thresholds(sheet, use_signal_stub_ratio=True)
+    assert any("collision_count=1" in m for m in issues)
+    assert not any("signal_stub_ratio" in m for m in issues)
+
+    (tmp_path / "cross_ok.sch").write_text(
+        "\n".join([
+            "v {xschem version=3.4.5 file_version=1.2}",
+            "N 100 100 200 100 {lab=sig}",
+            "N 150 80 150 120 {lab=other}",  # pure crossing, no endpoint on foreign segment
+        ]) + "\n",
+        encoding="utf-8",
+    )
+    assert analyze_xschem_sheet(tmp_path / "cross_ok.sch")["collision_count"] == 0
+
+    (tmp_path / "iso.sch").write_text(
+        "\n".join([
+            "v {xschem version=3.4.5 file_version=1.2}",
+            "C {sky130_fd_pr/pfet_01v8.sym} 200 200 0 0 {name=Miso}",
+            "N 220 170 220 150 {lab=outp_b}",
+            "C {devices/lab_pin.sym} 220 150 0 0 {name=l_1 lab=outp_b}",
+            "N 220 230 220 250 {lab=vdd}",
+            "C {cktir_vdd.sym} 220 250 0 0 {name=l_2 lab=vdd}",
+        ]) + "\n",
+        encoding="utf-8",
+    )
+    iso_res = analyze_xschem_sheet(tmp_path / "iso.sch")
+    assert iso_res["isolated_device_count"] == 1
+    assert iso_res["isolated_devices"] == ["Miso"]
+    iso_issues = check_readability_thresholds(iso_res, use_signal_stub_ratio=True)
+    assert any("isolated_device_count=1" in m for m in iso_issues)

@@ -1,6 +1,7 @@
 """Clean-room Xschem wire scaling, ink-bounds obstacle avoidance, and outward port/stub layout."""
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from statistics import median
@@ -17,6 +18,10 @@ __all__ = [
 
 _EPS = 1e-6
 _PORT_SYMS = {"in": "devices/ipin.sym", "out": "devices/opin.sym", "inout": "devices/iopin.sym"}
+_TRUE_RAIL_RE = re.compile(
+    r"^(?:(?:a|d|i|o|io|core|ana|dig|hv|lv|rf|pll)?(?:v(?:dd|cc|pwr|ss|ee|bb)|gnd|sub|bulk)(?:[a-z0-9_]*)|0)$",
+    re.IGNORECASE,
+)
 _PinIndex = Mapping[int, Sequence[tuple[int, set[str]]]]
 
 
@@ -189,6 +194,31 @@ def _route_orthogonal_clear(
         clean = _dedup_segs([(tx, y_lo, tx, y_hi), *((px, py, tx, py) for px, py in pts if px != tx)])
         if clean and not any(_seg_blocked(a, b, c, d, net, boxes, pts_by_x, pts_by_y, all_segs) for a, b, c, d in clean):
             return clean
+    # MST pairwise fallback for multi-pin nets when a single global trunk hits obstacles/stubs.
+    if len(pts) >= 3:
+        connected: list[tuple[int, int]] = [pts[0]]
+        remaining = list(pts[1:])
+        tree_segs: list[tuple[int, int, int, int]] = []
+        local_segs: list[tuple[int, int, int, int, str]] = list(all_segs)
+        while remaining:
+            best_pair: tuple[tuple[int, int], tuple[int, int]] | None = None
+            best_dist = float("inf")
+            for u in connected:
+                for v in remaining:
+                    d = abs(u[0] - v[0]) + abs(u[1] - v[1])
+                    if d < best_dist:
+                        best_dist = d
+                        best_pair = (u, v)
+            assert best_pair is not None
+            u, v = best_pair
+            leg = _route_orthogonal_clear([u, v], net, boxes, step, pts_by_x, pts_by_y, local_segs)
+            if not leg:
+                return None
+            tree_segs.extend(leg)
+            local_segs.extend((*seg, net) for seg in leg)
+            connected.append(v)
+            remaining.remove(v)
+        return _dedup_segs(tree_segs) or None
     return None
 
 
@@ -233,6 +263,14 @@ def plan_xschem_ports_and_wires(
     plan_step = float(getattr(geometry_plan, "grid_step", grid_step) or grid_step) if geometry_plan is not None else grid_step
     scale = (grid_step / plan_step) if 0.0 < plan_step < grid_step else 1.0
     eff_max_span = max_wire_span * scale
+    # Never drop approved upstream non-rail signal wires (e.g. outp_b/outn_b, vp/vn) to stubs.
+    upstream_signal_nets = (
+        {str(n) for n, segs in plan_wires.items() if segs and not _TRUE_RAIL_RE.match(str(n))}
+        if isinstance(plan_wires, Mapping)
+        else set()
+    )
+    stub_nets -= upstream_signal_nets
+    tier1_nets |= upstream_signal_nets
 
     pt_nets: dict[tuple[int, int], set[str]] = {}
     for n, entries in pin_coords.items():
