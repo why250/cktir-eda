@@ -1,0 +1,92 @@
+name: G5 SKY130 ngspice Parity Sign-Off
+
+on:
+  workflow_dispatch:
+    inputs:
+      blocks:
+        description: "Comma-separated SerDes block names to verify"
+        required: true
+        default: "tcoil_5g,ctle_5g,lf_5g,cp_v5,pfd_5g,slicer_5g,lc_vco_5g"
+        type: string
+      corner:
+        description: "SKY130 ngspice process corner"
+        required: true
+        default: "tt"
+        type: choice
+        options:
+          - tt
+          - ss
+          - ff
+          - sf
+          - fs
+      sim_tier:
+        description: "Simulation parity tier"
+        required: true
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - op
+          - ac
+          - tran
+
+jobs:
+  sky130-ngspice-parity:
+    name: g5-sky130-sim (${{ inputs.corner }}, ${{ inputs.sim_tier }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: cktir-eda
+      - uses: actions/checkout@v4
+        with:
+          repository: why250/cktir
+          ref: main
+          path: cktir
+      - uses: actions/checkout@v4
+        with:
+          repository: why250/cktir-flow
+          ref: main
+          path: cktir-flow
+      - uses: actions/checkout@v4
+        with:
+          repository: why250/serdes_sky130
+          ref: main
+          path: serdes_sky130
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Install Python dependencies
+        run: |
+          uv pip install --system -e ./cktir
+          uv pip install --system --no-deps -e ./cktir-flow
+          uv pip install --system --no-deps -e ./cktir-eda
+      - name: Pull IIC-OSIC-Tools container (Xschem + ngspice + sky130A)
+        run: docker pull docker.io/hpretl/iic-osic-tools:latest
+      - name: Run paired Golden vs. Xschem SKY130 ngspice parity
+        env:
+          BLOCKS: ${{ inputs.blocks }}
+          SIM_BLOCKS: ${{ inputs.blocks }}
+          CORNER: ${{ inputs.corner }}
+          SIM_TIER: ${{ inputs.sim_tier }}
+          RUNTIME: docker
+          SERDES_REPO: ${{ github.workspace }}/serdes_sky130
+          OUT_DIR: ${{ github.workspace }}/g5-sky130-sim-signoff
+          REPORT_JSON: ${{ github.workspace }}/g5-sky130-sim-signoff/g5_ngspice_parity_report.json
+        run: bash cktir-eda/scripts/run_g5_sky130_signoff.sh
+      - name: Upload G5 parity report and ngspice logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: g5-sky130-ngspice-parity-${{ inputs.corner }}-${{ inputs.sim_tier }}
+          path: |
+            g5-sky130-sim-signoff/g5_ngspice_parity_report.json
+            g5-sky130-sim-signoff/**/*.log
+            g5-sky130-sim-signoff/**/*.dat
+            g5-sky130-sim-signoff/**/*.svg
+            g5-sky130-sim-signoff/**/*.xschem.spice
+          retention-days: 30
