@@ -498,3 +498,42 @@ def test_subcircuit_sch_omits_redundant_mod_param_override_while_keeping_hoisted
     assert "wn=1.0" in child_sym
     assert ".param wn=1.0" not in child_sch
     assert ".param p_ad_1=" in child_sch
+
+
+def test_subckt_sym_preserves_inout_signal_pin_dir_matching_sch_iopin() -> None:
+    from cktir.model import Module, Port
+
+    from cktir_eda.xschem_sym import render_xschem_sym, xschem_sym_pin_dirs
+    from cktir_eda.xschem_sym_upstream import UpstreamSubcircuitGeometry, render_xschem_sym_from_upstream
+
+    mod = Module(
+        name="cml_latch",
+        ports={
+            "dp": Port("dp", "in"),
+            "qp": Port("qp", "inout"),
+            "qn": Port("qn", "inout"),
+            "vdd": Port("vdd", "inout"),
+            "vss": Port("vss", "inout"),
+        },
+        devices={},
+        instances={},
+    )
+    dirs = xschem_sym_pin_dirs(mod)
+    assert dirs["dp"] == "in"
+    assert dirs["qp"] == "inout"
+    assert dirs["qn"] == "inout"
+
+    sym_std, _ = render_xschem_sym(mod)
+    assert "{name=qp dir=inout}" in sym_std
+    assert "{name=qn dir=inout}" in sym_std
+
+    up_geom = UpstreamSubcircuitGeometry(
+        module_name="cml_latch",
+        local_pins={"dp": (-40.0, 0.0), "qp": (40.0, -10.0), "qn": (40.0, 10.0), "vdd": (0.0, -40.0), "vss": (0.0, 40.0)},
+        pin_sides={"dp": "left", "qp": "right", "qn": "right", "vdd": "top", "vss": "bottom"},
+        local_keepout=(-35.0, -35.0, 35.0, 35.0),
+    )
+    sym_up, _ = render_xschem_sym_from_upstream(mod, up_geom)
+    assert "{name=dp dir=in}" in sym_up
+    assert "{name=qp dir=inout}" in sym_up
+    assert "{name=qn dir=inout}" in sym_up
