@@ -146,16 +146,34 @@ def translate_module_fidelity(
         )
 
     # 2. Primitive devices: D4 orientation (with convex_normal tie-breaking) + decoupled XY zero-jog origin
+    mutual_idx = 0
     for ref, dev in mod.devices.items():
-        if dev.kind == "mutual" and not dev.pins:
-            continue
         gp = plan.placements.get(ref)
+        if gp is None and dev.kind == "mutual" and not dev.pins:
+            native = profile.resolve_device_symbol(ref, dev)
+            ox = snap_grid(mutual_idx * 120.0, major_grid)
+            oy = snap_grid(-80.0, major_grid)
+            mutual_idx += 1
+            placements_list.append(
+                MaterializedPlacement(
+                    ref=ref,
+                    sym_path=native.sym_path,
+                    x=ox,
+                    y=oy,
+                    orient="R0",
+                    is_instance=False,
+                    pin_world={},
+                    body_world=transform_bbox(native.body_bbox, ox, oy, "R0"),
+                    attrs=native.attrs,
+                )
+            )
+            continue
         if gp is None:
             raise ValueError(f"Module '{mod.name}' missing upstream placement for device '{ref}'.")
         native = profile.resolve_device_symbol(ref, dev)
         orient = select_best_d4_orient(gp, native, scale=scale, y_axis_sign=y_sign)
         t_offs = {pn: apply_d4(dx, dy, orient) for pn, (dx, dy) in native.pin_offsets.items()}
-        up_pins = {pn: _scale_pt(px, py, scale, y_sign) for pn, (px, py) in gp.pins}
+        up_pins = {pn: _scale_pt(px, py, scale, y_sign) for pn, (px, py) in (getattr(gp, "pins", ()) or ())}
         dev_apps = {pn: approaches[(ref, pn)] for pn in up_pins if (ref, pn) in approaches}
         ox, oy = solve_optimal_device_origin(
             _scale_pt(gp.x, gp.y, scale, y_sign),

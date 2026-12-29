@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 
 import pytest
+from _xschem_test_geom import make_module_geometry_plan
 from cktir.model import Design, Device, Instance, Module, Port
 
 from cktir_eda import (
@@ -230,6 +231,7 @@ def test_eda_agnostic_mock_profile_net_sanitization_and_y_flip() -> None:
 def test_xschem_fidelity_end_to_end_materialize_provenance_and_svs(tmp_path: Path) -> None:
     design = _hierarchical_design()
     plans = load_icproj_geometry_plans(_rich_geom_payload(), design=design)
+    plans["rx_ind_pdk"] = make_module_geometry_plan(design.modules["rx_ind_pdk"])
 
     # Pure-fidelity mode fails fast when geometry is missing
     with pytest.raises(ValueError, match="requires an upstream geometry_plan"):

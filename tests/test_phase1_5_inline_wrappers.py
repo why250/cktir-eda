@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from _xschem_test_geom import make_design_geometry_plans
 from cktir.model import Design, Device, Instance, Module, Port
 from cktir.svs import check_svs
 
@@ -120,7 +121,17 @@ def test_inline_single_device_wrappers_collapses_wrappers_and_preserves_svs() ->
 def test_xschem_backend_materialize_inlines_wrappers_by_default(tmp_path: Path) -> None:
     design = _build_ctle_wrapper_design()
     out_dir = tmp_path / "xschem_inlined"
-    XschemBackend().materialize(design, out_dir, pdk="sky130")
+    inlined_design, renames = inline_single_device_wrappers(design)
+    gp = make_design_geometry_plans(inlined_design, pdk="sky130")
+    # Map inlined device keys back to pre-inline wrapper refs so materialize() exercises remap_inlined_geometry_plans
+    inv_map = {new_ref: old_ref for old_ref, new_ref in renames.get(design.root.name, {}).items()}
+    from dataclasses import replace as _dc_replace
+    root_gp = gp[design.root.name]
+    gp[design.root.name] = _dc_replace(
+        root_gp,
+        placements={inv_map.get(k, k): _dc_replace(v, ref=inv_map.get(k, k)) for k, v in root_gp.placements.items()},
+    )
+    XschemBackend().materialize(design, out_dir, geometry_plan=gp, pdk="sky130")
 
     assert not (out_dir / "serdes_nfet_lvt.sym").exists()
     assert not (out_dir / "serdes_nfet_lvt.sch").exists()
@@ -132,8 +143,9 @@ def test_xschem_backend_materialize_inlines_wrappers_by_default(tmp_path: Path) 
     assert "serdes_nfet_lvt.sym" not in sch_txt
     assert "name=Mip" in sch_txt
     assert "name=XX" not in sch_txt
-    # Braced floor expression is Tcl-escaped cleanly via fmt_xschem_attr
-    assert r'ad="\{floor((nfin+1)/2)*(win/nfin)*0.29\}"' in sch_txt
+    # Braced floor expression is hoisted into CKTIR_MOD_PARAMS and referenced cleanly on symbol
+    assert "name=CKTIR_MOD_PARAMS" in sch_txt
+    assert "floor((nfin+1)/2)*(win/nfin)*0.29" in sch_txt
 
     # Roundtrip extraction SVS against original un-inlined design must stay EQUIVALENT
     ext = verify_xschem_extraction(design, out_dir / "mini_ctle.sch", tmp_path / "svs", allow_port_rename=True)
@@ -149,9 +161,17 @@ def test_materialize_loads_geometry_source_before_inlining_wrappers(tmp_path: Pa
         {"ref": ref, "placement": {"x": 160 + i * 120, "y": 200, "rotation": 0, "mirror": "none"}}
         for i, ref in enumerate([*root.devices, *root.instances])
     ]
+    tgate = design.modules["ctle5g_tgate_s"]
+    tgate_entries = [
+        {"ref": ref, "placement": {"x": 160 + i * 120, "y": 200, "rotation": 0, "mirror": "none"}}
+        for i, ref in enumerate([*tgate.devices, *tgate.instances])
+    ]
     icproj = {
         "schemaVersion": "2.0",
-        "documents": [{"name": root.name, "instances": inst_entries, "wires": []}],
+        "documents": [
+            {"name": root.name, "instances": inst_entries, "wires": []},
+            {"name": tgate.name, "instances": tgate_entries, "wires": []},
+        ],
     }
     src_path = tmp_path / f"{root.name}.icproj.json"
     src_path.write_text(json.dumps(icproj), encoding="utf-8")

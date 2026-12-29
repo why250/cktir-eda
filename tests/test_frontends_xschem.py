@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from _xschem_test_geom import make_design_geometry_plans
 from cktir.frontend import FrontendPlugin
 from cktir.parser import load_design
 from cktir.svs import check_svs
@@ -61,7 +62,7 @@ def test_xschem_flat_ota_and_extensions_roundtrip(tmp_path: Path) -> None:
     assert design.ok
 
     mat_dir = tmp_path / "xschem_out"
-    XschemBackend().materialize(design, mat_dir)
+    XschemBackend().materialize(design, mat_dir, geometry_plan=make_design_geometry_plans(design))
     sch_text = (mat_dir / f"{design.root.name}.sch").read_text(encoding="utf-8")
     assert "custom_pdk/nfet_custom.sym" in sch_text
     assert "spice_tag=matched_pair" in sch_text
@@ -87,7 +88,7 @@ def test_xschem_hierarchical_sar_adc_and_serdes_roundtrip(tmp_path: Path) -> Non
         design = load_design(src_path)
         assert design.ok
         mat_dir = tmp_path / f"{label}_mat"
-        XschemBackend().materialize(design, mat_dir)
+        XschemBackend().materialize(design, mat_dir, geometry_plan=make_design_geometry_plans(design))
         reimp_files = fe.import_project(mat_dir / f"{design.root.name}.sch", tmp_path / f"{label}_reimp")
         assert len(reimp_files) == len(design.modules)
         reimp = load_design(reimp_files[0])

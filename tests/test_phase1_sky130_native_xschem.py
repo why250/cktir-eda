@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from _xschem_test_geom import make_design_geometry_plans
 from cktir.model import Design, Device, Module, Port
 from cktir.svs import check_svs
 
@@ -145,7 +146,7 @@ def test_sky130_micron_roundtrip_svs_both_direct_and_verify(tmp_path: Path) -> N
         },
     )
     design = Design(root=mod, modules={"sky_stage": mod})
-    files = XschemBackend().materialize(design, tmp_path, pdk="sky130")
+    files = XschemBackend().materialize(design, tmp_path, geometry_plan=make_design_geometry_plans(design, pdk="sky130"), pdk="sky130")
     sch = (tmp_path / "sky_stage.sch").read_text(encoding="utf-8")
     assert "name=M1" in sch and "name=XM1" not in sch
     assert "W=2" in sch and "L=0.15" in sch
@@ -177,7 +178,7 @@ def test_two_char_sky130_spiceprefix_refs_and_pnp_bsrc_roundtrip(tmp_path: Path)
         },
     )
     design = Design(root=mod, modules={"serdes_monitor_bsrc": mod})
-    XschemBackend().materialize(design, tmp_path, pdk="sky130")
+    XschemBackend().materialize(design, tmp_path, geometry_plan=make_design_geometry_plans(design, pdk="sky130"), pdk="sky130")
     sch_path = tmp_path / "serdes_monitor_bsrc.sch"
     sch = sch_path.read_text(encoding="utf-8")
     assert "name=r " in sch and "name=Xr " not in sch

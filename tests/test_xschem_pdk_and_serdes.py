@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from _xschem_test_geom import make_design_geometry_plans
 from cktir.import_spice import import_spice_file
 from cktir.model import Design, Device, Instance, Module, Port
 from cktir.parser import load_design, parse_design_dict
@@ -60,7 +61,7 @@ def test_e1_render_xschem_sym_and_pin_parsing(tmp_path: Path) -> None:
 
 def test_e1_hierarchical_materialize_and_extraction_svs(tmp_path: Path) -> None:
     d = _hier_design()
-    written = XschemBackend().materialize(d, tmp_path)
+    written = XschemBackend().materialize(d, tmp_path, geometry_plan=make_design_geometry_plans(d))
     names = {p.name for p in written}
     assert {"BUF_TOP.spice", "BUF_TOP.sch", "INV_CELL.sch", "INV_CELL.sym", "xschemrc"}.issubset(names)
 
@@ -107,7 +108,7 @@ def test_e2_ksb_primitives_emit_dedicated_stubs_and_roundtrip(tmp_path: Path) ->
         },
     )
     d = Design(root=mod, modules={"SERDES_PRIMS": mod})
-    written = XschemBackend().materialize(d, tmp_path)
+    written = XschemBackend().materialize(d, tmp_path, geometry_plan=make_design_geometry_plans(d))
     names = {p.name for p in written}
     assert {"cktir_bsrc.sym", "cktir_vswitch.sym", "cktir_mutual.sym"}.issubset(names)
     sch_text = (tmp_path / "SERDES_PRIMS.sch").read_text(encoding="utf-8")
@@ -129,7 +130,7 @@ def test_e3_xschemrc_and_code_shown_blocks(tmp_path: Path) -> None:
     d = parse_design_dict(doc)
     assert d.ok
     assert infer_pdk(d) == "sky130"
-    written = XschemBackend().materialize(d, tmp_path)
+    written = XschemBackend().materialize(d, tmp_path, geometry_plan=make_design_geometry_plans(d))
     rc_path = tmp_path / "xschemrc"
     assert rc_path in written
     rc_text = rc_path.read_text(encoding="utf-8")
@@ -173,7 +174,7 @@ XC1 VCTRL VSS sky130_fd_pr__cap_mim_m3_1 w=10u l=10u mf=4
     assert design.ok
 
     xschem_dir = tmp_path / "xschem_proj"
-    written = XschemBackend().materialize(design, xschem_dir)
+    written = XschemBackend().materialize(design, xschem_dir, geometry_plan=make_design_geometry_plans(design))
     names = {p.name for p in written}
     assert {"PLL_LF_TOP.sch", "CP_CORE.sch", "CP_CORE.sym", "xschemrc", "PLL_LF_TOP.spice"}.issubset(names)
 
@@ -256,7 +257,7 @@ def test_xschem_preserves_hierarchical_param_bindings_and_extra_spice_params(tmp
     )
     design = Design(root=top, modules={top.name: top, child.name: child})
     out_dir = tmp_path / "xschem"
-    XschemBackend().materialize(design, out_dir)
+    XschemBackend().materialize(design, out_dir, geometry_plan=make_design_geometry_plans(design))
     res = verify_xschem_extraction(design, out_dir / "SERDES_PARAM_TOP.sch", tmp_path / "svs", allow_port_rename=True)
     assert res.equivalent, res
 
@@ -298,7 +299,7 @@ def test_xschem_tall_stacked_subcircuit_instances_do_not_overlap(tmp_path: Path)
     )
     design = Design(root=top, modules={top.name: top, child.name: child, small.name: small})
     out_dir = tmp_path / "xschem"
-    XschemBackend().materialize(design, out_dir)
+    XschemBackend().materialize(design, out_dir, geometry_plan=make_design_geometry_plans(design))
     res = verify_xschem_extraction(design, out_dir / "STACKED_TOP.sch", tmp_path / "svs", allow_port_rename=True)
     assert res.equivalent, res
 
@@ -336,7 +337,7 @@ def test_xschem_native_348rc_compatibility_features(tmp_path: Path) -> None:
     )
     d = Design(root=top, modules={"NATIVE_COMPAT_TOP": top, "PARAM_SUB": sub})
     out = tmp_path / "proj"
-    XschemBackend().materialize(d, out, pdk="sky130")
+    XschemBackend().materialize(d, out, geometry_plan=make_design_geometry_plans(d, pdk="sky130"), pdk="sky130")
 
     rc_text = (out / "xschemrc").read_text(encoding="utf-8")
     assert "${XSCHEM_SHAREDIR}/xschem_library/devices" in rc_text

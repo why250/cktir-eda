@@ -104,10 +104,10 @@ def select_best_d4_orient(
     allowed = native.allowed_orients or ("R0",)
     if len(allowed) == 1:
         return allowed[0]
-    up_pins = {pn: ((px - p.x) * scale, (py - p.y) * scale * y_axis_sign) for pn, (px, py) in p.pins}
+    up_pins = {pn: ((px - p.x) * scale, (py - p.y) * scale * y_axis_sign) for pn, (px, py) in (getattr(p, 'pins', ()) or ())}
     up_ci = {k.lower(): v for k, v in up_pins.items()}
     pref = p.orient.upper() if p.orient else "R0"
-    up_cn = p.convex_normal
+    up_cn = getattr(p, "convex_normal", None)
     if up_cn is not None:
         up_cn = (up_cn[0], up_cn[1] * y_axis_sign)
 

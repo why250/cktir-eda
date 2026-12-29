@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import pytest
+from _xschem_test_geom import make_design_geometry_plans
 from cktir import check_svs, load_design
 from cktir.parser import parse_design_dict
 
@@ -108,7 +109,7 @@ def _bandgap_ref_dict() -> dict:
 def test_xschem_degauging_roundtrip_svs_and_coordinate_free_plan(tmp_path: Path, factory) -> None:
     design = parse_design_dict(factory())
     mat_dir = tmp_path / "xschem_mat"
-    XschemBackend().materialize(design, mat_dir)
+    XschemBackend().materialize(design, mat_dir, geometry_plan=make_design_geometry_plans(design))
     sch_path = mat_dir / f"{design.root.name}.sch"
     sch_text = sch_path.read_text(encoding="utf-8")
     # Inject human-authored canvas annotation + title-block boilerplate
@@ -252,7 +253,7 @@ def test_degauged_plan_roundtrips_through_cktir_flow_end_to_end(tmp_path: Path, 
 
     design = parse_design_dict(factory())
     mat_dir = tmp_path / "mat"
-    XschemBackend().materialize(design, mat_dir)
+    XschemBackend().materialize(design, mat_dir, geometry_plan=make_design_geometry_plans(design))
     sch_path = mat_dir / f"{design.root.name}.sch"
 
     out_dir = tmp_path / "reimport"
