@@ -103,13 +103,15 @@ jobs:
           V {}
           S {}
           E {}
-          N 0 -30 0 -90 {lab=d}
+          N 20 -30 20 -90 {lab=d}
           N -20 0 -80 0 {lab=g}
-          N 0 30 0 90 {lab=s}
+          N 20 30 20 90 {lab=s}
+          N 20 0 80 0 {lab=b}
           C {sky130_fd_pr/nfet_01v8.sym} 0 0 0 0 {name=M1 L=0.15 W=1 nf=1 mult=1 model=nfet_01v8 spiceprefix=X}
-          C {devices/lab_pin.sym} 0 -90 0 0 {name=p1 sig_type=std_logic lab=d}
-          C {devices/lab_pin.sym} -80 0 0 0 {name=p2 sig_type=std_logic lab=g}
-          C {devices/lab_pin.sym} 0 90 0 0 {name=p3 sig_type=std_logic lab=s}
+          C {devices/ipin.sym} -80 0 0 0 {name=p1 lab=g}
+          C {devices/opin.sym} 20 -90 0 0 {name=p2 lab=d}
+          C {devices/iopin.sym} 20 90 0 0 {name=p3 lab=s}
+          C {devices/iopin.sym} 80 0 0 0 {name=p4 lab=b}
           EOF
           docker run --rm -v /tmp/xschem-ci-smoke:/work -w /work \
             "${{ steps.meta.outputs.image }}:latest" \
@@ -117,7 +119,7 @@ jobs:
               xschem --version
               xschem -n -s -q --rcfile xschemrc -o . -N smoke.spice smoke.sch
               test -s smoke.spice
-              grep -q "sky130_fd_pr__nfet_01v8" smoke.spice
+              grep -q "XM1 d g s b sky130_fd_pr__nfet_01v8" smoke.spice
               xschem --rcfile xschemrc -q --command "xschem set dark_colorscheme 0; xschem zoom_full center; xschem print svg smoke.svg 1200 800; xschem print pdf smoke.pdf; exit" smoke.sch
               test -s smoke.svg
               test -s smoke.pdf
