@@ -372,6 +372,41 @@ def translate_module_fidelity(
         )
         bulk_ties_out.append(MaterializedBulkTie(ref=tie.ref, pin=tie.pin, net=snet, pos=pos, role=role))
 
+    # 7b. Ensure no device bulk pin (B/SUB) is left completely unconnected (prevents Xschem undriven #netN rc=10).
+    connected_pts: set[tuple[float, float]] = set()
+    for w in reanchor.wires:
+        connected_pts.add((w.x1, w.y1))
+        connected_pts.add((w.x2, w.y2))
+    for st in port_stubs_out:
+        connected_pts.add(st.anchor)
+        connected_pts.add(st.tip)
+    for bt in bulk_ties_out:
+        connected_pts.add(bt.pos)
+    for mk in markers_out:
+        connected_pts.add(mk.anchor)
+    for pl in placements_list:
+        if pl.is_instance:
+            continue
+        pin_nets = ref_pin_nets.get(pl.ref, {})
+        for pn in ("B", "SUB"):
+            pos = pl.pin_world.get(pn)
+            raw_net = pin_nets.get(pn)
+            if pos is None or not raw_net:
+                continue
+            if pos in connected_pts:
+                continue
+            if any(w.net == _snet(raw_net) and _pt_on_ortho_seg(pos[0], pos[1], (w.x1, w.y1, w.x2, w.y2)) for w in reanchor.wires):
+                continue
+            snet = _snet(raw_net)
+            low_n = raw_net.lower()
+            if raw_net in power_rails or low_n.startswith("vdd"):
+                bulk_ties_out.append(MaterializedBulkTie(ref=pl.ref, pin=pn, net=snet, pos=pos, role="power"))
+            elif raw_net in ground_rails or low_n in {"vss", "gnd", "sub", "0"}:
+                bulk_ties_out.append(MaterializedBulkTie(ref=pl.ref, pin=pn, net=snet, pos=pos, role="ground"))
+            else:
+                port_stubs_out.append(MaterializedPortStub(net=snet, direction="inout", anchor=pos, tip=pos, is_fallback=True))
+            connected_pts.add(pos)
+
     # 8. Compute FidelityMetrics
     wired_pts: set[tuple[float, float]] = set()
     for w in reanchor.wires:
