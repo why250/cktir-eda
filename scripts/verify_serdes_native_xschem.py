@@ -30,6 +30,16 @@ from cktir.svs import check_svs
 from cktir_eda.backend_xschem import XschemBackend, verify_xschem_extraction
 from cktir_eda.fidelity_types import FidelityMetrics
 from cktir_eda.icproj_geometry import load_icproj_geometry_plans
+from cktir_eda.ngspice_dynamic_parity import (
+    build_paired_ac_benches,
+    build_paired_tran_benches,
+    compare_ac_parity,
+    compare_tran_parity,
+    measure_tran_waveform,
+    parse_ngspice_ac_table,
+    parse_ngspice_tran_table,
+    select_parity_tier,
+)
 from cktir_eda.ngspice_parity import (
     build_op_testbench,
     build_paired_op_benches,
@@ -275,6 +285,166 @@ def _run_paired_ngspice_op(
     return res.ok, res.to_dict()
 
 
+def _run_paired_ngspice_ac(
+    proj_dir: Path,
+    top_name: str,
+    design: Design,
+    ext_net: Path,
+    *,
+    runtime: str,
+    image: str,
+    ssh_target: str | None,
+    pdk_root: str,
+    remote_dir: str | None,
+) -> tuple[bool, dict[str, object]]:
+    """Run paired Golden SPICE vs. Xschem-extracted SPICE AC frequency-sweep parity via ngspice."""
+    golden_net = proj_dir / f"{top_name}.spice"
+    if not golden_net.exists():
+        return False, {"tier": "ac", "ok": False, "summary": f"missing golden netlist: {golden_net.name}", "mismatches": []}
+    paired = build_paired_ac_benches(
+        top_name,
+        golden_net.read_text(encoding="utf-8"),
+        ext_net.read_text(encoding="utf-8"),
+        pdk_root=pdk_root,
+        fallback_ports=list(design.root.ports.keys()),
+    )
+    g_tb, e_tb = f"{top_name}.golden.ac_tb.sp", f"{top_name}.extracted.ac_tb.sp"
+    g_log, e_log = f"{top_name}.golden.ac.log", f"{top_name}.extracted.ac.log"
+    (proj_dir / g_tb).write_text(paired.golden_bench, encoding="utf-8")
+    (proj_dir / e_tb).write_text(paired.extracted_bench, encoding="utf-8")
+
+    sim_cmd = (
+        f"export SPICE_USERINIT_DIR={shlex.quote(pdk_root.rstrip('/') + '/sky130A/libs.tech/ngspice')}\n"
+        f"ngspice -b -o {shlex.quote(g_log)} {shlex.quote(g_tb)} || true\n"
+        f"ngspice -b -o {shlex.quote(e_log)} {shlex.quote(e_tb)} || true"
+    )
+    _run_in_eda_env(
+        proj_dir,
+        sim_cmd,
+        runtime=runtime,
+        image=image,
+        ssh_target=ssh_target,
+        pdk_root=pdk_root,
+        pull_files=(g_log, e_log, paired.golden_table, paired.extracted_table),
+        remote_dir=f"{remote_dir}_ac" if remote_dir else None,
+        keep_remote=False,
+    )
+    g_dat = (proj_dir / paired.golden_table).read_text(encoding="utf-8", errors="replace") if (proj_dir / paired.golden_table).exists() else ""
+    e_dat = (proj_dir / paired.extracted_table).read_text(encoding="utf-8", errors="replace") if (proj_dir / paired.extracted_table).exists() else ""
+    res = compare_ac_parity(parse_ngspice_ac_table(g_dat), parse_ngspice_ac_table(e_dat))
+    out = res.to_dict()
+    out["input_port"] = paired.input_port
+    out["output_port"] = paired.output_port
+    return res.ok, out
+
+
+def _run_paired_ngspice_tran_once(
+    proj_dir: Path,
+    top_name: str,
+    design: Design,
+    ext_net: Path,
+    *,
+    runtime: str,
+    image: str,
+    ssh_target: str | None,
+    pdk_root: str,
+    remote_dir: str | None,
+    subckt_param_overrides: dict[str, dict[str, str]] | None = None,
+    tag: str = "tran",
+) -> tuple[bool, dict[str, object]]:
+    """Run one paired Golden vs. Xschem-extracted transient waveform parity pass via ngspice."""
+    golden_net = proj_dir / f"{top_name}.spice"
+    if not golden_net.exists():
+        return False, {"tier": "tran", "ok": False, "summary": f"missing golden netlist: {golden_net.name}", "mismatches": []}
+    paired = build_paired_tran_benches(
+        top_name,
+        golden_net.read_text(encoding="utf-8"),
+        ext_net.read_text(encoding="utf-8"),
+        pdk_root=pdk_root,
+        fallback_ports=list(design.root.ports.keys()),
+        subckt_param_overrides=subckt_param_overrides,
+        tag=tag,
+    )
+    g_tb, e_tb = f"{top_name}.golden.{tag}_tb.sp", f"{top_name}.extracted.{tag}_tb.sp"
+    g_log, e_log = f"{top_name}.golden.{tag}.log", f"{top_name}.extracted.{tag}.log"
+    (proj_dir / g_tb).write_text(paired.golden_bench, encoding="utf-8")
+    (proj_dir / e_tb).write_text(paired.extracted_bench, encoding="utf-8")
+
+    sim_cmd = (
+        f"export SPICE_USERINIT_DIR={shlex.quote(pdk_root.rstrip('/') + '/sky130A/libs.tech/ngspice')}\n"
+        f"ngspice -b -o {shlex.quote(g_log)} {shlex.quote(g_tb)} || true\n"
+        f"ngspice -b -o {shlex.quote(e_log)} {shlex.quote(e_tb)} || true"
+    )
+    _run_in_eda_env(
+        proj_dir,
+        sim_cmd,
+        runtime=runtime,
+        image=image,
+        ssh_target=ssh_target,
+        pdk_root=pdk_root,
+        pull_files=(g_log, e_log, paired.golden_table, paired.extracted_table),
+        remote_dir=f"{remote_dir}_{tag}" if remote_dir else None,
+        keep_remote=False,
+    )
+    g_dat = (proj_dir / paired.golden_table).read_text(encoding="utf-8", errors="replace") if (proj_dir / paired.golden_table).exists() else ""
+    e_dat = (proj_dir / paired.extracted_table).read_text(encoding="utf-8", errors="replace") if (proj_dir / paired.extracted_table).exists() else ""
+    g_t, g_ser = parse_ngspice_tran_table(g_dat, paired.output_ports)
+    e_t, e_ser = parse_ngspice_tran_table(e_dat, paired.output_ports)
+    g_metrics = {s: measure_tran_waveform(g_t, g_ser[s], signal=s) for s in paired.output_ports if g_ser[s]}
+    e_metrics = {s: measure_tran_waveform(e_t, e_ser[s], signal=s) for s in paired.output_ports if e_ser[s]}
+    res = compare_tran_parity(g_metrics, e_metrics)
+    out = res.to_dict()
+    out["clock_ports"] = list(paired.clock_ports)
+    out["output_ports"] = list(paired.output_ports)
+    return res.ok, out
+
+
+def _run_paired_ngspice_parity(
+    block_name: str,
+    proj_dir: Path,
+    top_name: str,
+    design: Design,
+    ext_net: Path,
+    *,
+    sim_tier: str = "auto",
+    runtime: str,
+    image: str,
+    ssh_target: str | None,
+    pdk_root: str,
+    remote_dir: str | None,
+) -> tuple[bool, dict[str, object]]:
+    """Dispatch Gate G5 paired ngspice parity across op, ac, or tran (+ subckt param-override) tiers."""
+    tier = select_parity_tier(block_name, top_name) if sim_tier == "auto" else sim_tier
+    if tier == "ac":
+        return _run_paired_ngspice_ac(
+            proj_dir, top_name, design, ext_net,
+            runtime=runtime, image=image, ssh_target=ssh_target, pdk_root=pdk_root, remote_dir=remote_dir,
+        )
+    if tier == "tran":
+        nom_ok, nom_res = _run_paired_ngspice_tran_once(
+            proj_dir, top_name, design, ext_net,
+            runtime=runtime, image=image, ssh_target=ssh_target, pdk_root=pdk_root, remote_dir=remote_dir,
+            tag="tran",
+        )
+        if "vco5g_oct_cml_latch_5g" in design.modules or top_name.lower() == "vco5g_oct_div2_quad":
+            ov_ok, ov_res = _run_paired_ngspice_tran_once(
+                proj_dir, top_name, design, ext_net,
+                runtime=runtime, image=image, ssh_target=ssh_target, pdk_root=pdk_root, remote_dir=remote_dir,
+                subckt_param_overrides={"vco5g_oct_cml_latch_5g": {"wd": "20", "rlen": "6.4"}},
+                tag="tran_override",
+            )
+            nom_res["param_override"] = ov_res
+            nom_ok = nom_ok and ov_ok
+            nom_res["ok"] = nom_ok
+        return nom_ok, nom_res
+    op_ok, op_res = _run_paired_ngspice_op(
+        proj_dir, top_name, design, ext_net,
+        runtime=runtime, image=image, ssh_target=ssh_target, pdk_root=pdk_root, remote_dir=remote_dir,
+    )
+    op_res.setdefault("tier", "op")
+    return op_ok, op_res
+
+
 def check_xschem_drilldown_integrity(proj_dir: Path, top_name: str) -> list[str]:
     """Static G5 check: every referenced local <sub.sym> exists and has a matching <sub.sch> for e-key drill-down."""
     comp_re = re.compile(r"^C\s+\{([^}]+)\}")
@@ -469,6 +639,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--serdes-repo", type=Path, default=Path("../serdes_sky130"), help="Path to why250/serdes_sky130 clone.")
     ap.add_argument("--blocks", default="all", help="Comma-separated block names or 'all'.")
     ap.add_argument("--sim-blocks", default=",".join(DEFAULT_SIM_BLOCKS), help="Comma-separated blocks for ngspice-47 parity.")
+    ap.add_argument("--sim-tier", choices=["auto", "op", "ac", "tran"], default="auto", help="Simulation parity tier: auto (plan-tiered op/ac/tran), op, ac, or tran.")
     ap.add_argument("--runtime", choices=["native", "docker", "podman"], default=None, help="Execution runtime override.")
     ap.add_argument("--image", default=DEFAULT_IMAGE, help="Container image for iic-osic-tools.")
     ap.add_argument("--ssh-target", default=os.environ.get("CKTIR_OPEN_EDA_SSH"), help="Optional SSH host (defaults to $CKTIR_OPEN_EDA_SSH).")
@@ -621,8 +792,9 @@ def main(argv: list[str] | None = None) -> int:
                 sim_ok: bool | None = None
                 sim_parity: dict[str, object] | None = None
                 if (block_name.lower() in sim_set or mname.lower() in sim_set) and ext_net.exists() and res.returncode == 0:
-                    sim_ok, sim_parity = _run_paired_ngspice_op(
-                        m_proj, mname, sub_design, ext_net,
+                    sim_ok, sim_parity = _run_paired_ngspice_parity(
+                        block_name, m_proj, mname, sub_design, ext_net,
+                        sim_tier=args.sim_tier,
                         runtime=runtime, image=args.image, ssh_target=args.ssh_target,
                         pdk_root=args.pdk_root, remote_dir=rdir,
                     )
@@ -743,8 +915,9 @@ def main(argv: list[str] | None = None) -> int:
         sim_ok: bool | None = None
         sim_parity: dict[str, object] | None = None
         if (block_name.lower() in sim_set or top_name.lower() in sim_set) and ext_net.exists() and res.returncode == 0:
-            sim_ok, sim_parity = _run_paired_ngspice_op(
-                proj_dir, top_name, design, ext_net,
+            sim_ok, sim_parity = _run_paired_ngspice_parity(
+                block_name, proj_dir, top_name, design, ext_net,
+                sim_tier=args.sim_tier,
                 runtime=runtime, image=args.image, ssh_target=args.ssh_target,
                 pdk_root=args.pdk_root, remote_dir=rdir,
             )
