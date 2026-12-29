@@ -1,0 +1,96 @@
+# `cktir-eda` Pure-Fidelity Geometry Bridge Charter
+
+- **Status:** Accepted (Architecture Locked on `2026-12-29`)
+- **PR Class:** `Docs` (follow-up implementation PRs `PR-1` through `PR-5` are `Milestone` / `Patch` PRs)
+- **Repository:** `why250/cktir-eda`
+- **Tri-Repo Baselines:**
+  - `why250/cktir`: `main@cbfc8e6` (`v6.0.0`)
+  - `why250/cktir-flow`: `main@15b3c90` (`v0.30.0`, Post-M18 Maintenance Mode + 19 approved SKY130 SerDes lockfiles)
+  - `why250/cktir-eda`: `main@b845da5` (`#57` merged — Milestone 2 live Xschem PNG baseline archived)
+- **Scope:** Bridge layer translating approved coordinate-bearing `ModuleGeometryPlan v2` (`*.geom.json` from `cktir-flow` or equivalent upstream geometry) into native editable EDA schematics (primary target: **Xschem**; reusable across **KiCad** / **LTspice**).
+- **Code Evidence Anchors:** `src/cktir_eda/backend_xschem.py:XschemBackend.render_xschem_sch`, `src/cktir_eda/backend_xschem.py:XschemBackend.materialize`, `src/cktir_eda/icproj_geometry.py:load_icproj_geometry_plans`, `src/cktir_eda/xschem_sym.py:render_xschem_sym`, `src/cktir_eda/xschem_layout.py:plan_xschem_ports_and_wires`, `src/cktir_eda/xschem_pdk.py:_GENERIC_PIN_OFFSETS`, `src/cktir_eda/xschem_readability.py:analyze_xschem_sheet`.
+- **Reference Inspiration:** Clean-room architectural adaptation of SchIR OS's `geometry_binding` triad (`infer_pin_approach_axes` + `solve_optimal_device_origin` + `merge_and_reanchor_net_routes`), extended with upstream-driven subcircuit symbol synthesis and direct semantic-attachment mapping.
+
+---
+
+## 1. Purpose & Core Contract: Geometry-Required Pure-Fidelity Translator
+
+> **`cktir-eda` is strictly a high-fidelity geometry translator — never a schematic layout engine.**
+
+Live `XSCHEM V3.4.8RC` PNG inspection (`docs/reports/m2-live-xschem-g5-verification.md`) proved that mixing heuristic auto-layout/re-routing with upstream `.geom.json` translation causes structural visual degradation (shattered signal spines, stretched empty canvases, mismatched subcircuit boxes, floating port rails, and colliding PDK formula labels).
+
+Accordingly, `cktir-eda` locks the following **hard architectural boundary**:
+
+1. **Mandatory Upstream Geometry (No Auto-Layout Fallback):** `XschemBackend.materialize()` and `render_xschem_sch()` **require** an approved upstream geometry plan (`geometry_plan` / `geometry_source`). Importing a raw SPICE/CktIR netlist into Xschem without upstream geometry has no human-readability value and must **fail fast** with an actionable `ValueError` directing the user to generate an upstream schematic first (`cktir-flow` or `analog-canvas`).
+2. **Single Source of Visual Truth (SSOT):** The upstream `.geom.json` (`elements`, `wires`, `rails`, `stubs`, `markers`, `implicit_ties`, `keepout`, `pins`, `orient`) is authoritative — never a loose hint.
+3. **Degradation = Bridge Bug:** Any visual degradation between an approved upstream SVG/PNG and the native Xschem `.sch` output (broken wires, isolated devices, extra doglegs, colliding labels, shattered rails, misoriented subcircuits) is a **fidelity bug in `cktir-eda`**, never a reason to re-run placement or global routing inside `cktir-eda`.
+
+---
+
+## 2. Seven Architectural Laws (Charter)
+
+### Law 1 · Single Pure-Fidelity Pipeline (`xschem_fidelity.py`) & Removal of Heuristic Auto-Layout
+- Replace the tangled `xschem_layout.py` heuristic hybrid with a dedicated, self-contained **`src/cktir_eda/xschem_fidelity.py`** pure-fidelity translation module.
+- **Delete** heuristic Xschem auto-layout fallback code (`expand_xschem_plan_ink_spacing`, `compact_geometry_plan_columns`, blind `_compute_grid_positions` placement, whole-sheet `_route_orthogonal_clear` / MST fallback, and detached boundary port-rail generators) once the pure-fidelity translator is live.
+- Legacy raw-netlist unit tests and `plugin-check` fixtures will supply minimal valid `ModuleGeometryPlan v2` fixtures rather than keeping dead auto-layout paths alive.
+
+### Law 2 · 100% Native PDK Symbols (`sky130_fd_pr/*.sym`) + Fixed `3x` Uniform Global Scale
+- **100% Native PDK Symbols:** Render primitives strictly with native PDK symbols (`sky130_fd_pr/*.sym`, `devices/*.sym`) — zero custom display-wrapper `.sym` hacks for primitives.
+- **Fixed `3x` Uniform Scale:** Map upstream `10Z^2` coordinates (`cktir-flow` `sketch`) to Xschem's `10`-unit pin half-grid / `20`-unit major grid using a **fixed `3x` uniform global scale** (preserving exact `1:1` perceived aspect ratio and D4 orientation symmetry).
+- **Why `3x` instead of `2x`:** Native `sky130_fd_pr/*.sym` files embed fixed multi-line PDK annotations (`@name`, `@model`, `nf=`, `m x W/L`, `LVT`, `id=`, `gm=`). Uniform `3x` scaling gives native PDK symbols ~50% more inter-device breathing room than `2x` without distorting column symmetry or aspect ratio.
+
+### Law 3 · Exact Subcircuit `.sym` Synthesis from Upstream Geometry (`xschem_sym.py`)
+- Local subcircuit `.sym` files are generated by `cktir-eda` itself (`xschem_sym.py`). Never re-invent arbitrary rectangular boxes or pin orders when upstream geometry provides `elements[].keepout`, `elements[].pins`, and `elements[].pin_sides`.
+- **Synthesize subcircuit `.sym` geometry directly from the `3x`-scaled upstream `keepout` and `pins`**, and **honor subcircuit instance `orient`** (`R0`, `R90`, `R180`, `R270`, `MX`, `MY`, `MXR90`, `MYR90`) in `C {sub.sym} x y rot mir` instead of hardcoding `0 0`.
+- **Result:** Subcircuit pin coordinates match `3x`-scaled upstream wires with **0 offset error and 0 jogs by construction**.
+
+### Law 4 · Pin-Approach Inference & Decoupled XY Zero-Jog Primitive Origin Solving
+Because native PDK primitive symbols (`sky130_fd_pr/nfet_*.sym`, `res_high_po_*.sym`, `cap_mim_*.sym`) have fixed pin offsets (`(±20, ±30)`, `(0, ±30)`) that differ non-proportionally from `3x`-scaled `10Z^2` pins (`(±60, ±60)`), naïve center-to-center placement breaks collinearity.
+
+Adopt the clean-room two-step origin solver for primitive devices:
+1. **`infer_pin_approach_axes`**: From the first segment of each upstream wire attached to a pin, record `(axis, out_sign, first_seg_len)` where `axis` is `'H'` (horizontal entry/exit) or `'V'` (vertical entry/exit).
+2. **`solve_optimal_device_origin`**: Solve `ox` and `oy` **independently** over exact pin-alignment candidates on Xschem's legal grid (`20Z^2` preferred, `10Z^2` allowed where required by native pin half-grid), scored lexicographically by:
+   1. `jog_cnt` (newly introduced bends; X locks `'V'` conduction pins such as MOS `D/S` and vertical `R/C/L`; Y locks `'H'` pins such as MOS `G` and horizontal passives);
+   2. `cond_jog_err` (conduction-channel pin alignment error);
+   3. `total_jog_err` (sum of transverse pin alignment errors);
+   4. `overshoot_err` (heavy penalty when symbol expansion along the exit axis exceeds `first_seg_len`, preventing foldbacks);
+   5. `off_major_cnt` / `node_off_grid` (grid legality);
+   6. `stretch_err` / `center_err` (minimum displacement tie-breakers).
+
+### Law 5 · Three-Stage Route Preservation (`merge_and_reanchor_net_routes`)
+Never discard an entire net's upstream wires because a native primitive pin shifted by `10`–`30` units. Apply a 3-stage net-preserving pipeline to all upstream `wires` and continuous `rails`:
+1. **Collinear Merge:** Merge redundant degree-2 collinear splits at unprotected interior vertices (never merge across T-junctions, ports, or pins).
+2. **Pin-Shift Re-Anchoring:** Given `pin_shifts: [(upstream_scaled_xy, native_actual_xy)]`, rewrite wire endpoints directly onto native symbol pins. If a residual 2D shift remains, insert a single orthogonal elbow respecting the original segment's dominant orientation (`was_horiz`).
+3. **Foldback Collapse:** Collapse any 180° collinear hairpin caused by outward pin expansion crossing an adjacent bend.
+
+**Fallback Policy (Local & Audited):** Only if a specific re-anchored segment still causes a **real foreign-net short or strict symbol-body crossing** after local re-anchoring may that **single local connection** degrade to a stub — never discard the whole net silently. Every fallback must emit a structured warning and be counted by the fidelity gate.
+
+### Law 6 · Direct 1:1 Mapping of Upstream Semantic Attachments (`stubs`, `rails`, `markers`, `implicit_ties`)
+Consume every visual primitive already computed in `.geom.json` verbatim instead of re-guessing them in Xschem:
+- **`stubs` -> Direct Port Symbols:** Place `devices/ipin.sym` / `opin.sym` / `iopin.sym` directly at the `3x`-scaled upstream stub tip (with matching leader wire), **eliminating detached floating boundary port rails and duplicate inner `lab_pin` clutter**.
+- **`rails` -> Continuous Power/Ground Rails:** Emit continuous `N` rail wires from `lock.rails` plus a single clean `vdd`/`gnd` symbol per rail (do not shatter rails into per-transistor mushrooms).
+- **`markers` -> Compact Local Rail Symbols:** Place a compact `vdd`/`gnd` symbol directly at each upstream `markers[]` anchor (e.g., subcircuit power/ground pins).
+- **`implicit_ties` -> Clean Local Bulk Ties:** Connect MOS bulk `B` pins listed in `implicit_ties` via a compact local `vdd`/`gnd` tie directly at the bulk pin without polluting signal routing channels.
+
+### Law 7 · Canvas Text Hygiene (`.param` Hoisting) & Anti-False-Victory Fidelity Gates
+- **Concise Native PDK Labels:** Preserve 100% of electrical truth (`w`, `l`, `nf`, `ad/as/pd/ps` `floor(...)`, `res_high_po`/`cap_mim` dimensions) so `xschem -n -s -q`, `1-WL SVS`, and `ngspice-47 .op` stay bit-for-bit equivalent, while hoisting long derived SPICE expressions into `.param` definitions (in `CKTIR_MOD_PARAMS`) or non-rendered attributes so native `sky130_fd_pr/*.sym` canvas text stays short (`name`, `W/L/nf`, concise `R`/`C` parameter name) and never spans across neighboring devices or wires.
+- **Anti-False-Victory Fidelity Gates:** In addition to electrical & structural gates (`1-WL SVS`, `ngspice-47 .op`, `collision_count == 0`, `wrapper_box_count == 0`), enforce quantitative translation-fidelity metrics in `xschem_readability.py` and CI/live verification:
+
+| Metric | Definition | Target |
+|---|---|---|
+| `upstream_wire_preserved_ratio` | Fraction of upstream `plan_wires` nets preserved via re-anchoring (zero whole-net drops) | `>= 0.95` |
+| `subckt_pin_mismatch_count` | Count of subcircuit instance pins deviating from `3x`-scaled upstream coordinates | `0` |
+| `added_jog_count` | Extra orthogonal bends introduced relative to the upstream plan | Minimize (`-> 0`) |
+| `reanchor_fallback_count` | Count of local segments degraded to stubs due to real short/box crossing | Tracked & audited (`-> 0`) |
+| `label_collision_count` | Estimated canvas text bbox overlaps against foreign wires, bodies, or labels | `0` |
+| `isolated_device_count` | Devices with signal stubs but zero continuous wires | `0` |
+
+---
+
+## 3. Clean-Room Implementation Roadmap (5 Scoped PRs)
+
+1. **PR-1 (`icproj_geometry.py` + `xschem_sym.py`):** Extend `.geom.json` v2 loader to preserve rich upstream geometry (`keepout`, `pins`, `pin_sides`, `stubs`, `rails`, `markers`, `implicit_ties`); synthesize local subcircuit `.sym` files directly from `3x`-scaled upstream `keepout`/`pins` and honor subcircuit `orient` (`rot`/`mir`).
+2. **PR-2 (`xschem_fidelity.py`):** Implement the standalone Pure-Fidelity Xschem Translator (`3x` uniform scale, `infer_pin_approach_axes`, `solve_optimal_device_origin`, `merge_and_reanchor_net_routes`, direct `stubs`/`rails`/`markers`/`implicit_ties` mapping) and wire `upstream_wire_preserved_ratio`, `subckt_pin_mismatch_count`, `added_jog_count`, and `reanchor_fallback_count`.
+3. **PR-3 (`xschem_pdk.py` + `xschem_inline.py` `.param` hoisting):** Hoist long derived SPICE formulas (`ad/as/pd/ps` `floor(...)`, `res_high_po`/`cap_mim` expressions) into concise `.param` bindings / non-rendered attributes so native `sky130_fd_pr/*.sym` labels stay readable on canvas while preserving `1-WL SVS` and `ngspice-47 .op` parity.
+4. **PR-4 (Retire Xschem Heuristic Auto-Layout):** Enforce mandatory upstream geometry in `XschemBackend.materialize()` / `render_xschem_sch()` (fail fast with actionable `ValueError` when missing), remove dead Xschem heuristic auto-layout code (`expand_xschem_plan_ink_spacing`, `compact_geometry_plan_columns`, blind grid placer/router, floating boundary port rails), and migrate legacy tests to supply minimal `ModuleGeometryPlan v2` fixtures.
+5. **PR-5 (`xschem_readability.py` + Live 12/12 Gate G5 Sign-Off):** Add `label_collision_count` and fidelity metrics to `verify_serdes_native_xschem.py`, re-run native `XSCHEM V3.4.8RC` + `ngspice-47 .op` + headless PNG visual sign-off across all `12/12` `serdes_sky130` blocks, and close Gate `G5`.
