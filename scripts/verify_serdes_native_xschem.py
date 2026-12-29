@@ -131,6 +131,7 @@ def _run_in_eda_env(
     script_bytes = (bash_script.replace("\r\n", "\n").rstrip("\n") + "\n").encode("utf-8")
     if runtime == "native":
         env = os.environ.copy()
+        env.pop("BASH_ENV", None)
         env.setdefault("PDK_ROOT", pdk_root)
         return subprocess.run(["bash"], input=script_bytes, cwd=proj_dir, env=env, capture_output=True, check=False)
 

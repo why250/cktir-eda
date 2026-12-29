@@ -1,0 +1,98 @@
+# syntax=docker/dockerfile:1.7
+# Lightweight headless Xschem + SKY130 symbol bundle for cktir-eda CI and local verification.
+# Builds both:
+#   1) ghcr.io/why250/cktir-eda-headless (runtime image, ~250-350 MB vs ~10+ GB iic-osic-tools)
+#   2) /opt/cktir-xschem relocatable tarball for Docker-less cloud sandboxes (~1-2 MB compressed)
+
+ARG DEBIAN_IMAGE=debian:12-slim
+ARG XSCHEM_REF=3.4.7
+ARG XSCHEM_SKY130_REF=2bfd7d654e12492d47986b78e68bb770e633b5da
+
+FROM ${DEBIAN_IMAGE} AS builder
+
+ARG XSCHEM_REF
+ARG XSCHEM_SKY130_REF
+
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
+      bison \
+      ca-certificates \
+      flex \
+      gcc \
+      git \
+      libcairo2-dev \
+      libx11-dev \
+      libxpm-dev \
+      libxrender-dev \
+      make \
+      tcl-dev \
+      tk-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /build
+
+RUN git clone --depth 1 --branch "${XSCHEM_REF}" https://github.com/StefanSchippers/xschem.git /build/xschem \
+    && cd /build/xschem \
+    && ./configure --prefix=/opt/cktir-xschem \
+    && make -j"$(nproc)" \
+    && make install \
+    && rm -rf /opt/cktir-xschem/share/doc /opt/cktir-xschem/share/man
+
+# Lightweight SKY130 Xschem symbol libraries only (no multi-GB SPICE model decks).
+RUN git clone --depth 1 https://github.com/StefanSchippers/xschem_sky130.git /build/xschem_sky130 \
+    && cd /build/xschem_sky130 \
+    && git fetch --depth 1 origin "${XSCHEM_SKY130_REF}" || true \
+    && git checkout --detach "${XSCHEM_SKY130_REF}" || true \
+    && mkdir -p /opt/cktir-xschem/share/pdk/sky130A/libs.tech/xschem \
+    && cp -a sky130_fd_pr sky130_stdcells xschemrc /opt/cktir-xschem/share/pdk/sky130A/libs.tech/xschem/
+
+# Relocatable wrapper: resolves XSCHEM_SHAREDIR and PDK_ROOT relative to bundle root,
+# and automatically enables headless -x mode when DISPLAY is unset (no Xvfb needed).
+RUN mv /opt/cktir-xschem/bin/xschem /opt/cktir-xschem/bin/xschem.real \
+    && cat <<'EOF' > /opt/cktir-xschem/bin/xschem
+#!/usr/bin/env sh
+set -eu
+ROOT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+export XSCHEM_SHAREDIR="${XSCHEM_SHAREDIR:-$ROOT_DIR/share/xschem}"
+export PDK_ROOT="${PDK_ROOT:-$ROOT_DIR/share/pdk}"
+if [ -z "${DISPLAY:-}" ]; then
+  exec "$ROOT_DIR/bin/xschem.real" -x -r "$@"
+fi
+exec "$ROOT_DIR/bin/xschem.real" "$@"
+EOF
+RUN chmod +x /opt/cktir-xschem/bin/xschem \
+    && printf 'xschem_ref=%s\nxschem_sky130_ref=%s\n' "${XSCHEM_REF}" "${XSCHEM_SKY130_REF}" \
+       > /opt/cktir-xschem/BUNDLE_VERSION
+
+FROM ${DEBIAN_IMAGE} AS runtime
+
+LABEL org.opencontainers.image.source="https://github.com/why250/cktir-eda" \
+      org.opencontainers.image.description="Lightweight headless Xschem + SKY130 symbol bundle for cktir-eda verification" \
+      org.opencontainers.image.licenses="Apache-2.0"
+
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
+      ca-certificates \
+      ghostscript \
+      libcairo2 \
+      libtcl8.6 \
+      libtk8.6 \
+      libx11-6 \
+      libxpm4 \
+      libxrender1 \
+      ngspice \
+      poppler-utils \
+      python3 \
+      tcl8.6 \
+      tk8.6 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=builder /opt/cktir-xschem /opt/cktir-xschem
+
+# Match default PDK_ROOT=/foss/pdks expected by scripts/verify_serdes_native_xschem.py.
+RUN mkdir -p /foss && ln -s /opt/cktir-xschem/share/pdk /foss/pdks
+
+ENV PATH="/opt/cktir-xschem/bin:${PATH}" \
+    PDK_ROOT="/foss/pdks" \
+    XSCHEM_SHAREDIR="/opt/cktir-xschem/share/xschem"
+
+WORKDIR /work
+CMD ["xschem", "--version"]
