@@ -329,12 +329,29 @@ class XschemSymbolProfile:
         )
 
 
-def _port_rot_mir(anchor: tuple[float, float], tip: tuple[float, float]) -> tuple[int, int]:
-    """Orient Xschem pin symbols so their text extends outward away from the attached wire."""
+_LEFT_TEXT_PIN_SYMS = frozenset({"devices/ipin.sym", "devices/lab_pin.sym"})
+
+
+def _port_rot_mir(
+    anchor: tuple[float, float],
+    tip: tuple[float, float],
+    sym: str = "devices/opin.sym",
+) -> tuple[int, int]:
+    """Orient Xschem pin symbols so their text extends outward away from the attached wire.
+
+    In Xschem's native devices/*.sym library at (rot=0, mir=0):
+      - ipin.sym and lab_pin.sym right-align @lab at negative X (text extends LEFT).
+      - opin.sym and iopin.sym left-align @lab at positive X (text extends RIGHT).
+    """
     dx, dy = tip[0] - anchor[0], tip[1] - anchor[1]
+    left_default = sym in _LEFT_TEXT_PIN_SYMS
     if abs(dx) >= abs(dy):
-        return (0, 1) if dx < 0 else (0, 0)
-    return (3, 0) if dy < 0 else (1, 0)
+        want_left = dx < 0
+        return (0, 0) if (want_left == left_default) else (0, 1)
+    want_up = dy < 0
+    if left_default:
+        return (1, 0) if want_up else (3, 0)
+    return (3, 0) if want_up else (1, 0)
 
 
 def _rail_sym_for(net: str, role: str, collected_stubs: dict[str, str] | None) -> str:
@@ -428,14 +445,16 @@ def render_xschem_fidelity_sch(
         ax, ay = int(round(stub.anchor[0])), int(round(stub.anchor[1]))
         tx, ty = int(round(stub.tip[0])), int(round(stub.tip[1]))
         p_idx += 1
-        rot, mir = _port_rot_mir(stub.anchor, stub.tip)
         if stub.net in sanitized_ports and stub.net not in emitted_ports and not stub.is_fallback:
             pdir = sanitized_ports[stub.net].direction
             sym = _PORT_SYMS.get(pdir, "devices/iopin.sym")
+            rot, mir = _port_rot_mir(stub.anchor, stub.tip, sym)
             emitted_ports.add(stub.net)
             lines.append(f"C {{{sym}}} {tx} {ty} {rot} {mir} {{name=p{p_idx} lab={stub.net}}}")
         else:
-            lines.append(f"C {{devices/lab_pin.sym}} {tx} {ty} {rot} {mir} {{name=l{p_idx} lab={stub.net}}}")
+            sym = "devices/lab_pin.sym"
+            rot, mir = _port_rot_mir(stub.anchor, stub.tip, sym)
+            lines.append(f"C {{{sym}}} {tx} {ty} {rot} {mir} {{name=l{p_idx} lab={stub.net}}}")
 
     # 4. Continuous rails (1 clean rail symbol per rail; also emit port symbol if rail is a module port)
     rail_idx = 0
@@ -450,7 +469,8 @@ def render_xschem_fidelity_sch(
             sym = _PORT_SYMS.get(pdir, "devices/iopin.sym")
             emitted_ports.add(rail.net)
             ex = int(round(rail.x_span[0]))
-            lines.append(f"C {{{sym}}} {ex} {ry} 0 1 {{name=p{p_idx} lab={rail.net}}}")
+            r_rot, r_mir = _port_rot_mir((rail.x_span[1], ry), (ex, ry), sym)
+            lines.append(f"C {{{sym}}} {ex} {ry} {r_rot} {r_mir} {{name=p{p_idx} lab={rail.net}}}")
 
     # 5. Compact local markers
     for mk in sheet.markers:

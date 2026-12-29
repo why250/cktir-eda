@@ -126,11 +126,17 @@ def _estimate_pin_label_box(
     if sym in {"cktir_vdd.sym", "cktir_gnd.sym"}:
         dy = -16.0 if sym == "cktir_vdd.sym" else 16.0
         return (x - w / 2.0, y + dy - h / 2.0, x + w / 2.0, y + dy + h / 2.0)
+    left_default = sym in {"devices/ipin.sym", "devices/lab_pin.sym"}
     if rot == 1:
+        if left_default:
+            return (x - h / 2.0, y - 6.0 - w, x + h / 2.0, y - 6.0)
         return (x - h / 2.0, y + 6.0, x + h / 2.0, y + 6.0 + w)
     if rot == 3:
+        if left_default:
+            return (x - h / 2.0, y + 6.0, x + h / 2.0, y + 6.0 + w)
         return (x - h / 2.0, y - 6.0 - w, x + h / 2.0, y - 6.0)
-    is_left = (rot == 2 and flip == 0) or (rot == 0 and flip == 1)
+    base_left = (rot == 2 and flip == 0) or (rot == 0 and flip == 1)
+    is_left = (not base_left) if left_default else base_left
     if is_left:
         return (x - 6.0 - w, y - h / 2.0, x - 6.0, y + h / 2.0)
     return (x + 6.0, y - h / 2.0, x + 6.0 + w, y + h / 2.0)

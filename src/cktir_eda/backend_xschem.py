@@ -374,7 +374,7 @@ class XschemBackend:
                 geometry_plan=geometry_plan[mod.name],
                 sub_pin_offsets=sub_pin_offsets,
                 pdk=eff_pdk,
-                code_blocks=root_code if mod.name == design.root.name else None,
+                code_blocks=root_code if mod.name == design.root.name else [],
                 collected_stubs=collected_stubs,
                 fold_arrays=fold_arrays,
                 sub_modules=design.modules,
