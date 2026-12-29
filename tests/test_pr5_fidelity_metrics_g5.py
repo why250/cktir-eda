@@ -193,3 +193,30 @@ def test_verifier_cli_supports_pr5_offline_audit_flags() -> None:
     assert args.offline_audit is True
     assert args.lockfile_modules_only is True
     assert args.enforce_readability is True
+
+
+def test_t_junction_split_and_foreign_wire_short_guard() -> None:
+    from cktir_eda.fidelity_routes import merge_and_reanchor_net_routes
+
+    # Trunk (100, 0)-(100, 200) tapped by branch (0, 100)-(100, 100); top pin shifts 100->120.
+    # Stage 0 must split trunk at (100, 100) so the branch remains attached at (100, 100).
+    res = merge_and_reanchor_net_routes(
+        net_segments={"xub": [(100.0, 0.0, 100.0, 200.0), (0.0, 100.0, 100.0, 100.0)]},
+        pin_shifts_by_net={"xub": [((100.0, 0.0), (120.0, 0.0)), ((100.0, 200.0), (120.0, 200.0))]},
+    )
+    pts = {(w.x1, w.y1) for w in res.wires} | {(w.x2, w.y2) for w in res.wires}
+    assert (100.0, 100.0) in pts
+    assert (120.0, 0.0) in pts
+    assert (120.0, 200.0) in pts
+
+    # Foreign-wire T-junction short must be dropped to fallback_stubs instead of shorting nets
+    res_short = merge_and_reanchor_net_routes(
+        net_segments={
+            "sn": [(100.0, 0.0, 100.0, 200.0)],
+            "sp": [(0.0, 100.0, 100.0, 100.0)],
+        },
+        pin_shifts_by_net={},
+    )
+    assert res_short.reanchor_fallback_count == 1
+    assert len(res_short.fallback_stubs) == 1
+    assert all(w.net == "sn" for w in res_short.wires)

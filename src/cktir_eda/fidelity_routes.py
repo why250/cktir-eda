@@ -79,6 +79,52 @@ def _norm_seg(x1: float, y1: float, x2: float, y2: float) -> tuple[float, float,
     return (p1[0], p1[1], p2[0], p2[1]) if p1 <= p2 else (p2[0], p2[1], p1[0], p1[1])
 
 
+
+def _split_at_junctions(
+    segs: list[tuple[float, float, float, float]],
+    extra_pts: set[tuple[float, float]],
+) -> tuple[list[tuple[float, float, float, float]], set[tuple[float, float]]]:
+    """Split segments at perpendicular same-net T-junctions or protected pin vertices in their interior."""
+    h_endpts: set[tuple[float, float]] = set(extra_pts)
+    v_endpts: set[tuple[float, float]] = set(extra_pts)
+    for x1, y1, x2, y2 in segs:
+        p1, p2 = (round(x1, 4), round(y1, 4)), (round(x2, 4), round(y2, 4))
+        if abs(y1 - y2) <= 1e-4:
+            h_endpts.add(p1)
+            h_endpts.add(p2)
+        elif abs(x1 - x2) <= 1e-4:
+            v_endpts.add(p1)
+            v_endpts.add(p2)
+    out: list[tuple[float, float, float, float]] = []
+    junctions: set[tuple[float, float]] = set()
+    for x1, y1, x2, y2 in segs:
+        if abs(y1 - y2) <= 1e-4:
+            lo, hi = min(x1, x2), max(x1, x2)
+            mids = sorted(px for px, py in v_endpts if abs(py - y1) <= 1e-4 and lo + 1e-4 < px < hi - 1e-4)
+            if mids:
+                for mx in mids:
+                    junctions.add((mx, round(y1, 4)))
+                xs = [lo, *mids, hi]
+                for a, b in zip(xs, xs[1:], strict=False):
+                    out.append(_norm_seg(a, y1, b, y1))
+            else:
+                out.append(_norm_seg(x1, y1, x2, y2))
+        elif abs(x1 - x2) <= 1e-4:
+            lo, hi = min(y1, y2), max(y1, y2)
+            mids = sorted(py for px, py in h_endpts if abs(px - x1) <= 1e-4 and lo + 1e-4 < py < hi - 1e-4)
+            if mids:
+                for my in mids:
+                    junctions.add((round(x1, 4), my))
+                ys = [lo, *mids, hi]
+                for a, b in zip(ys, ys[1:], strict=False):
+                    out.append(_norm_seg(x1, a, x1, b))
+            else:
+                out.append(_norm_seg(x1, y1, x2, y2))
+        else:
+            out.append(_norm_seg(x1, y1, x2, y2))
+    return list(dict.fromkeys(out)), junctions
+
+
 def _merge_collinear(
     segs: list[tuple[float, float, float, float]],
     protected: set[tuple[float, float]],
@@ -187,6 +233,36 @@ def _split_same_net_crossings(
     return list(dict.fromkeys(out))
 
 
+
+def _pt_on_ortho_seg(px: float, py: float, s: tuple[float, float, float, float]) -> bool:
+    x1, y1, x2, y2 = s
+    if abs(y1 - y2) <= 1e-4:
+        return abs(py - y1) <= 1e-4 and min(x1, x2) - 1e-4 <= px <= max(x1, x2) + 1e-4
+    if abs(x1 - x2) <= 1e-4:
+        return abs(px - x1) <= 1e-4 and min(y1, y2) - 1e-4 <= py <= max(y1, y2) + 1e-4
+    return False
+
+
+def _segs_short_collide(
+    a: tuple[float, float, float, float],
+    b: tuple[float, float, float, float],
+) -> bool:
+    """Return True if two orthogonal segments create an electrical short in Xschem (collinear overlap or T/L touch)."""
+    ax1, ay1, ax2, ay2 = a
+    bx1, by1, bx2, by2 = b
+    ah, bh = abs(ay1 - ay2) <= 1e-4, abs(by1 - by2) <= 1e-4
+    if ah and bh:
+        return abs(ay1 - by1) <= 1e-4 and max(min(ax1, ax2), min(bx1, bx2)) <= min(max(ax1, ax2), max(bx1, bx2)) + 1e-4
+    if not ah and not bh:
+        return abs(ax1 - bx1) <= 1e-4 and max(min(ay1, ay2), min(by1, by2)) <= min(max(ay1, ay2), max(by1, by2)) + 1e-4
+    return (
+        _pt_on_ortho_seg(ax1, ay1, b)
+        or _pt_on_ortho_seg(ax2, ay2, b)
+        or _pt_on_ortho_seg(bx1, by1, a)
+        or _pt_on_ortho_seg(bx2, by2, a)
+    )
+
+
 def _seg_hits_foreign_pin(
     seg: tuple[float, float, float, float],
     net: str,
@@ -286,8 +362,12 @@ def merge_and_reanchor_net_routes(
         prot.update(shifts_map.keys())
         prot.update(transposed_swap_map.keys())
 
-        # Stage 1: Collinear merge
-        segs = _merge_collinear(list(raw_segs), prot)
+        # Stage 0: Split at all T-junction endpoints & pin vertices so pin shifts never detach a T-branch
+        split_raw, junc_pts = _split_at_junctions(list(raw_segs), prot)
+        prot.update(junc_pts)
+
+        # Stage 1: Collinear merge (preserves all protected pins and T-junctions)
+        segs = _merge_collinear(split_raw, prot)
 
         # Stage 2: Pin-shift re-anchoring (respecting was_horiz) + transposed swaps
         reanchored: list[tuple[float, float, float, float]] = []
@@ -319,13 +399,21 @@ def merge_and_reanchor_net_routes(
         # Stage 3: Foldback collapse (preserving protected native pin endpoints) + same-net crossing splits
         collapsed = _split_same_net_crossings(_collapse_foldbacks(reanchored, protected=prot))
 
-        # Local audited fallback: only drop a single segment if it shorts a foreign-net pin
+        # Local audited fallback: drop any single segment that shorts a foreign-net pin or foreign wire
         kept_any = False
         pin_map = all_pin_nets or {}
         for seg in collapsed:
             if pin_map and _seg_hits_foreign_pin(seg, net, pin_map):
                 fallback_cnt += 1
                 warnings.append(f"Local fallback on net '{net}': re-anchored segment {seg} touches foreign pin.")
+                fallback_stubs.append((net, (seg[0], seg[1]), (seg[2], seg[3])))
+                continue
+            if any(
+                w.net != net and _segs_short_collide(seg, (w.x1, w.y1, w.x2, w.y2))
+                for w in wires_out
+            ):
+                fallback_cnt += 1
+                warnings.append(f"Local fallback on net '{net}': re-anchored segment {seg} shorts foreign wire.")
                 fallback_stubs.append((net, (seg[0], seg[1]), (seg[2], seg[3])))
                 continue
             wires_out.append(MaterializedWire(seg[0], seg[1], seg[2], seg[3], net=net, is_rail=net in rail_nets))
