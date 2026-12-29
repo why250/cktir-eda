@@ -195,7 +195,7 @@ def test_transposed_side_pairs_and_three_stage_reanchor_with_foldback_collapse()
     res = merge_and_reanchor_net_routes(
         {
             "n1": [(0.0, 0.0, 40.0, 0.0), (40.0, 0.0, 100.0, 0.0)],
-            "n_fold": [(0.0, 0.0, 60.0, 0.0), (60.0, 0.0, 20.0, 0.0)],
+            "n_fold": [(0.0, 40.0, 60.0, 40.0), (60.0, 40.0, 20.0, 40.0)],
         },
         {},
     )

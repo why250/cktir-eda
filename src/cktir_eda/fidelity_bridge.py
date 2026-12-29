@@ -22,6 +22,7 @@ from .fidelity_origin import (
 from .fidelity_routes import (
     ReanchorResult,
     TransposedPinPair,
+    _pt_on_ortho_seg,
     detect_transposed_side_pairs,
     merge_and_reanchor_net_routes,
 )
@@ -151,8 +152,8 @@ def translate_module_fidelity(
         gp = plan.placements.get(ref)
         if gp is None and dev.kind == "mutual" and not dev.pins:
             native = profile.resolve_device_symbol(ref, dev)
-            ox = snap_grid(mutual_idx * 120.0, major_grid)
-            oy = snap_grid(-80.0, major_grid)
+            ox = snap_to_grid(mutual_idx * 120.0, major_grid)
+            oy = snap_to_grid(-80.0, major_grid)
             mutual_idx += 1
             placements_list.append(
                 MaterializedPlacement(
@@ -287,8 +288,18 @@ def translate_module_fidelity(
         transposed_pairs=transposed_pairs,
         snap_grid=snap_grid,
     )
+    seen_fb: set[tuple[str, tuple[float, float]]] = set()
     for fnet, fanc, ftip in reanchor.fallback_stubs:
-        port_stubs_out.append(MaterializedPortStub(net=fnet, direction="inout", anchor=fanc, tip=ftip, is_fallback=True))
+        for fpt in (fanc, ftip):
+            if (fnet, fpt) in seen_fb:
+                continue
+            # Never drop a fallback lab_pin onto a foreign pin or foreign wire (would short nets)
+            if any(fn != fnet for fn in all_pin_nets.get(fpt, ())):
+                continue
+            if any(w.net != fnet and _pt_on_ortho_seg(fpt[0], fpt[1], (w.x1, w.y1, w.x2, w.y2)) for w in reanchor.wires):
+                continue
+            seen_fb.add((fnet, fpt))
+            port_stubs_out.append(MaterializedPortStub(net=fnet, direction="inout", anchor=fpt, tip=fpt, is_fallback=True))
 
     # 7. Normalize markers & implicit bulk ties
     markers_out: list[MaterializedMarker] = []
