@@ -43,6 +43,13 @@ from .backend_xschem import (
     verify_eda_roundtrip_svs,
 )
 from .backends_eda import KiCadBackend, LTspiceBackend
+from .fidelity_bridge import (
+    EdaSymbolProfile,
+    FidelityMetrics,
+    MaterializedSheetPlan,
+    NativeSymbolMetrics,
+    translate_module_fidelity,
+)
 from .frontend_kicad import KiCadFrontend
 from .frontend_ltspice import LTspiceFrontend
 from .frontend_xschem import XschemFrontend
@@ -65,6 +72,7 @@ from .layout_constraints import (
     validate_align_constraints,
 )
 from .xschem_extract import verify_xschem_extraction
+from .xschem_fidelity import XschemSymbolProfile, render_xschem_fidelity_sch
 from .xschem_layout import XschemObstacleBox, XschemPinPlacement, plan_xschem_ports_and_wires
 from .xschem_pdk import XschemSymbolSpec, infer_pdk, resolve_xschem_device_symbol, resolve_xschem_symbol
 from .xschem_project import render_code_blocks, write_xschemrc
@@ -106,6 +114,13 @@ __all__ = [
     "XschemObstacleBox",
     "XschemPinPlacement",
     "XschemSymbolSpec",
+    "EdaSymbolProfile",
+    "FidelityMetrics",
+    "MaterializedSheetPlan",
+    "NativeSymbolMetrics",
+    "XschemSymbolProfile",
+    "render_xschem_fidelity_sch",
+    "translate_module_fidelity",
     "__version__",
     "_build_neighbor_target_anchors",
     "_place_with_d4_anchors",
