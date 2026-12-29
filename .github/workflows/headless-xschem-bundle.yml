@@ -122,9 +122,10 @@ jobs:
               xschem -n -s -q --rcfile xschemrc -o . -N smoke.spice smoke.sch </dev/null
               test -s smoke.spice
               grep -q "XM1 d g s b sky130_fd_pr__nfet_01v8" smoke.spice
-              echo "=== 3. headless SVG & PDF -> PNG ==="
+              echo "=== 3. headless SVG & PS -> PDF -> PNG ==="
               xschem -q --rcfile xschemrc --svg --plotfile smoke.svg smoke.sch </dev/null
-              xschem -q --rcfile xschemrc --pdf --plotfile smoke.pdf smoke.sch </dev/null
+              xschem -q --rcfile xschemrc -p --plotfile smoke.ps smoke.sch </dev/null
+              ps2pdf smoke.ps smoke.pdf
               test -s smoke.svg
               test -s smoke.pdf
               pdftoppm -png -r 150 -singlefile smoke.pdf smoke
