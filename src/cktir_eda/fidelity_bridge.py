@@ -24,6 +24,8 @@ from .fidelity_routes import (
     ReanchorResult,
     TransposedPinPair,
     _pt_on_ortho_seg,
+    _seg_hits_foreign_pin,
+    _segs_short_collide,
     detect_transposed_side_pairs,
     merge_and_reanchor_net_routes,
 )
@@ -306,6 +308,46 @@ def translate_module_fidelity(
         transposed_pairs=transposed_pairs,
         snap_grid=snap_grid,
     )
+    # Validate non-fallback port stubs against foreign pins, re-anchored wires, and other stubs
+    validated_stubs: list[MaterializedPortStub] = []
+    accepted_stub_segs: list[tuple[str, tuple[float, float, float, float]]] = []
+
+    def _stub_seg_conflicts(snet: str, seg: tuple[float, float, float, float]) -> bool:
+        if all_pin_nets and _seg_hits_foreign_pin(seg, snet, all_pin_nets):
+            return True
+        if any(w.net != snet and _segs_short_collide(seg, (w.x1, w.y1, w.x2, w.y2)) for w in reanchor.wires):
+            return True
+        return any(on != snet and _segs_short_collide(seg, oseg) for on, oseg in accepted_stub_segs)
+
+    for st in port_stubs_out:
+        ax, ay = st.anchor
+        tx, ty = st.tip
+        if (ax, ay) == (tx, ty) or not _stub_seg_conflicts(st.net, (ax, ay, tx, ty)):
+            validated_stubs.append(st)
+            if (ax, ay) != (tx, ty):
+                accepted_stub_segs.append((st.net, (ax, ay, tx, ty)))
+            continue
+        step = max(abs(tx - ax), abs(ty - ay), major_grid)
+        chosen: tuple[float, float] | None = None
+        for cdx, cdy in ((step, 0.0), (-step, 0.0), (0.0, -step), (0.0, step)):
+            cand = (snap_to_grid(ax + cdx, snap_grid), snap_to_grid(ay + cdy, snap_grid))
+            if cand != (ax, ay) and not _stub_seg_conflicts(st.net, (ax, ay, cand[0], cand[1])):
+                chosen = cand
+                break
+        if chosen is None:
+            chosen = (ax, ay)
+        validated_stubs.append(
+            MaterializedPortStub(
+                net=st.net,
+                direction=st.direction,
+                anchor=st.anchor,
+                tip=chosen,
+                is_fallback=st.is_fallback,
+            )
+        )
+        if chosen != (ax, ay):
+            accepted_stub_segs.append((st.net, (ax, ay, chosen[0], chosen[1])))
+    port_stubs_out = validated_stubs
     seen_fb: set[tuple[str, tuple[float, float]]] = set()
     for fnet, fanc, ftip in reanchor.fallback_stubs:
         for fpt in (fanc, ftip):
