@@ -113,14 +113,18 @@ jobs:
           C {devices/iopin.sym} 20 90 0 0 {name=p3 lab=s}
           C {devices/iopin.sym} 80 0 0 0 {name=p4 lab=b}
           EOF
-          timeout 60 docker run --rm -v /tmp/xschem-ci-smoke:/work -w /work \
+          timeout -k 5 60 docker run --rm --init -v /tmp/xschem-ci-smoke:/work -w /work \
             "${{ steps.meta.outputs.image }}:latest" \
             bash -euo pipefail -c '
+              echo "=== 1. xschem --version ==="
               xschem --version
-              xschem -n -s -q --rcfile xschemrc -o . -N smoke.spice smoke.sch
+              echo "=== 2. headless SPICE netlist ==="
+              xschem -n -s -q --rcfile xschemrc -o . -N smoke.spice smoke.sch </dev/null
               test -s smoke.spice
               grep -q "XM1 d g s b sky130_fd_pr__nfet_01v8" smoke.spice
-              xschem --rcfile xschemrc -q --command "xschem set dark_colorscheme 0; xschem zoom_full center; xschem print svg smoke.svg 1200 800; xschem print pdf smoke.pdf; exit" smoke.sch
+              echo "=== 3. headless SVG & PDF -> PNG ==="
+              xschem -q --rcfile xschemrc --svg --plotfile smoke.svg smoke.sch </dev/null
+              xschem -q --rcfile xschemrc --pdf --plotfile smoke.pdf smoke.sch </dev/null
               test -s smoke.svg
               test -s smoke.pdf
               pdftoppm -png -r 150 -singlefile smoke.pdf smoke

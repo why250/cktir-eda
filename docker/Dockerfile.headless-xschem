@@ -55,7 +55,7 @@ ROOT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 export XSCHEM_SHAREDIR="${XSCHEM_SHAREDIR:-$ROOT_DIR/share/xschem}"
 export PDK_ROOT="${PDK_ROOT:-$ROOT_DIR/share/pdk}"
 if [ -z "${DISPLAY:-}" ]; then
-  exec "$ROOT_DIR/bin/xschem.real" -x "$@"
+  exec "$ROOT_DIR/bin/xschem.real" -x -r "$@"
 fi
 exec "$ROOT_DIR/bin/xschem.real" "$@"
 EOF
