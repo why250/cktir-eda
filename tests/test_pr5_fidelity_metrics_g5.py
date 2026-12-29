@@ -388,3 +388,113 @@ def test_hoisted_param_block_uses_real_newlines() -> None:
     assert block is not None
     assert "\\n" not in block
     assert ".param p_val_1='csub*c_scale'\n.param p_val_2='0.5*rs*rm_scale'" in block
+
+
+def test_port_rot_mir_respects_left_vs_right_default_pin_symbols() -> None:
+    from cktir_eda.xschem_fidelity import _port_rot_mir
+
+    # Left-default symbols (ipin.sym, lab_pin.sym): text extends LEFT at (0, 0)
+    for sym in ("devices/ipin.sym", "devices/lab_pin.sym"):
+        assert _port_rot_mir((100.0, 100.0), (80.0, 100.0), sym) == (0, 0)   # left stub -> extend left
+        assert _port_rot_mir((100.0, 100.0), (120.0, 100.0), sym) == (0, 1)  # right stub -> flip to extend right
+        assert _port_rot_mir((100.0, 100.0), (100.0, 80.0), sym) == (1, 0)   # up stub -> rotate up
+        assert _port_rot_mir((100.0, 100.0), (100.0, 120.0), sym) == (3, 0)  # down stub -> rotate down
+
+    # Right-default symbols (opin.sym, iopin.sym): text extends RIGHT at (0, 0)
+    for sym in ("devices/opin.sym", "devices/iopin.sym"):
+        assert _port_rot_mir((100.0, 100.0), (80.0, 100.0), sym) == (0, 1)   # left stub -> flip to extend left
+        assert _port_rot_mir((100.0, 100.0), (120.0, 100.0), sym) == (0, 0)  # right stub -> extend right
+        assert _port_rot_mir((100.0, 100.0), (100.0, 80.0), sym) == (3, 0)   # up stub -> rotate up
+        assert _port_rot_mir((100.0, 100.0), (100.0, 120.0), sym) == (1, 0)  # down stub -> rotate down
+
+
+def test_estimate_pin_label_box_matches_ipin_and_lab_pin_polarity() -> None:
+    from cktir_eda.xschem_readability import _estimate_pin_label_box
+
+    # At (rot=0, flip=0), lab_pin extends LEFT (x1 < 100) while opin extends RIGHT (x0 > 100)
+    lx0, _, lx1, _ = _estimate_pin_label_box("devices/lab_pin.sym", 100.0, 100.0, 0, 0, "cp_en_b")
+    ox0, _, ox1, _ = _estimate_pin_label_box("devices/opin.sym", 100.0, 100.0, 0, 0, "cp_en_b")
+    assert lx1 < 100.0 and lx0 < lx1
+    assert ox0 > 100.0 and ox0 < ox1
+
+    # At (rot=1, flip=0), ipin extends UP (y1 < 100) while opin extends DOWN (y0 > 100)
+    _, iy0, _, iy1 = _estimate_pin_label_box("devices/ipin.sym", 100.0, 100.0, 1, 0, "clk")
+    _, oy0, _, oy1 = _estimate_pin_label_box("devices/opin.sym", 100.0, 100.0, 1, 0, "clk")
+    assert iy1 < 100.0 and iy0 < iy1
+    assert oy0 > 100.0 and oy0 < oy1
+
+
+def test_subcircuit_sch_omits_redundant_mod_param_override_while_keeping_hoisted_exprs(tmp_path: Path) -> None:
+    from cktir.model import Design, Device, Instance, Module, Port
+
+    from cktir_eda._eda_routing import ModuleGeometryPlan, PlacedSymbolPlan
+    from cktir_eda.backend_xschem import XschemBackend
+
+    child = Module(
+        name="leaf_stage",
+        ports={
+            "a": Port("a", "in"),
+            "y": Port("y", "out"),
+            "vdd": Port("vdd", "inout"),
+            "vss": Port("vss", "inout"),
+        },
+        params={"wn": "1.0"},
+        devices={
+            "Mn": Device(
+                "Mn",
+                "nmos",
+                "sky130_fd_pr__nfet_01v8",
+                {"D": "y", "G": "a", "S": "vss", "B": "vss"},
+                params={
+                    "w": "{wn}",
+                    "l": "0.15",
+                    "nf": "2",
+                    "ad": "{floor((2+1)/2)*(wn/2)*0.29}",
+                },
+            ),
+        },
+        instances={},
+    )
+    top = Module(
+        name="top_stage",
+        ports={
+            "in": Port("in", "in"),
+            "out": Port("out", "out"),
+            "vdd": Port("vdd", "inout"),
+            "vss": Port("vss", "inout"),
+        },
+        params={},
+        devices={},
+        instances={
+            "X1": Instance(
+                "X1",
+                "leaf_stage",
+                {"a": "in", "y": "out", "vdd": "vdd", "vss": "vss"},
+                param_bindings={"wn": "4.0"},
+            ),
+        },
+    )
+    design = Design(root=top, modules={"top_stage": top, "leaf_stage": child})
+    gplans = {
+        "leaf_stage": ModuleGeometryPlan(
+            module_name="leaf_stage",
+            grid_step=10.0,
+            placements={"Mn": PlacedSymbolPlan(ref="Mn", kind="nmos", x=100.0, y=100.0, orient="R0")},
+        ),
+        "top_stage": ModuleGeometryPlan(
+            module_name="top_stage",
+            grid_step=10.0,
+            placements={
+                "X1": PlacedSymbolPlan(
+                    ref="X1", kind="subckt", x=100.0, y=100.0, orient="R0", is_instance=True, module_name="leaf_stage"
+                )
+            },
+        ),
+    }
+
+    XschemBackend().materialize(design, tmp_path, geometry_plan=gplans, pdk="sky130", inline_single_device_wrappers=False)
+    child_sch = (tmp_path / "leaf_stage.sch").read_text(encoding="utf-8")
+    child_sym = (tmp_path / "leaf_stage.sym").read_text(encoding="utf-8")
+    assert "wn=1.0" in child_sym
+    assert ".param wn=1.0" not in child_sch
+    assert ".param p_ad_1=" in child_sch
