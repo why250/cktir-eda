@@ -15,6 +15,11 @@ from pathlib import Path
 from cktir.model import Module, Port
 from cktir.motifs import classify_rails
 
+from .xschem_sym_upstream import (
+    UpstreamSubcircuitGeometry,
+    render_xschem_sym_from_upstream,
+)
+
 _PIN_BOX_RE = re.compile(
     r"^B\s+5\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+\{(.*)\}\s*$"
 )
@@ -374,8 +379,11 @@ def xschem_sym_pin_dirs(mod: Module, *, fold_buses: bool = False) -> dict[str, s
 
 def render_xschem_sym(
     mod: Module, *, grid_step: float = 20.0, fold_buses: bool = False,
+    upstream_geom: UpstreamSubcircuitGeometry | None = None, scale: float = 3.0,
 ) -> tuple[str, dict[str, tuple[float, float]]]:
     """Generate a deterministic Xschem .sym file for a subcircuit Module and its exact pin offsets."""
+    if upstream_geom is not None:
+        return render_xschem_sym_from_upstream(mod, upstream_geom, scale=scale, grid_step=min(grid_step, 10.0), fold_buses=fold_buses)
     if fold_buses:
         mod = fold_module_port_buses(mod)
     layout = classify_xschem_pins(mod)

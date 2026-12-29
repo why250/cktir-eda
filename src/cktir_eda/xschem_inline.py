@@ -218,7 +218,21 @@ def remap_inlined_geometry_plans(
                 bare = k[5:] if k.startswith("inst:") else k
                 target_k = ren.get(bare, k)
                 new_pl[target_k] = replace(v, ref=target_k) if hasattr(v, "ref") else v
-            remapped[mname] = replace(gp, placements=new_pl)
+            updates: dict[str, object] = {"placements": new_pl}
+            rails = getattr(gp, "rails", None)
+            if rails:
+                updates["rails"] = tuple(
+                    replace(r, taps=tuple((ren.get(ref, ref), pin) for ref, pin in r.taps))
+                    if hasattr(r, "taps") else r
+                    for r in rails
+                )
+            ties = getattr(gp, "implicit_ties", None)
+            if ties:
+                updates["implicit_ties"] = tuple(
+                    replace(t, ref=ren.get(t.ref, t.ref)) if hasattr(t, "ref") else t
+                    for t in ties
+                )
+            remapped[mname] = replace(gp, **updates)
         else:
             remapped[mname] = gp
     return remapped
