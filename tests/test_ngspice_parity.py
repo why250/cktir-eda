@@ -27,6 +27,7 @@ from cktir_eda.ngspice_parity import (
     build_paired_op_benches,
     compare_op_parity,
     extract_subckt_ports,
+    normalize_spice_for_bench,
     parse_ngspice_op_metrics,
 )
 
@@ -127,6 +128,28 @@ def test_compare_op_parity_rejects_errors_and_missing_signals() -> None:
 def test_build_op_testbench_rejects_empty_ports() -> None:
     with pytest.raises(ValueError, match="No ports found"):
         build_op_testbench("missing_mod", "R1 a b 1k")
+
+
+def test_normalize_spice_for_bench_promotes_sky130_subckt_devices_to_x() -> None:
+    raw = """* comment mip outn inp sp vss sky130_fd_pr__nfet_01v8_lvt
+.subckt demo inp outp vdd vss
+mip outp inp vss vss sky130_fd_pr__nfet_01v8_lvt w=19.2 l=0.15 nf=8
+Rload vdd outp vss sky130_fd_pr__res_high_po_2p85 l=2.83
+C1 outp vss sky130_fd_pr__cap_mim_m3_1 w=6 l=6
+XM_already outp inp vss vss sky130_fd_pr__nfet_01v8 w=1 l=0.18
+D1 outp vss sky130_fd_pr__diode_pw2nd_05v5
+Rideal outp vss 1k
+.ends
+"""
+    norm = normalize_spice_for_bench(raw)
+    assert "* comment mip outn inp sp vss sky130_fd_pr__nfet_01v8_lvt" in norm
+    assert "\nXmip outp inp vss vss sky130_fd_pr__nfet_01v8_lvt" in norm
+    assert "\nXRload vdd outp vss sky130_fd_pr__res_high_po_2p85" in norm
+    assert "\nXC1 outp vss sky130_fd_pr__cap_mim_m3_1" in norm
+    assert "\nXM_already outp inp vss vss sky130_fd_pr__nfet_01v8" in norm
+    assert "\nXXM_already" not in norm
+    assert "\nD1 outp vss sky130_fd_pr__diode_pw2nd_05v5" in norm
+    assert "\nRideal outp vss 1k" in norm
 
 
 @pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice binary not installed")
