@@ -245,6 +245,7 @@ def _run_paired_ngspice_op(
     ssh_target: str | None,
     pdk_root: str,
     remote_dir: str | None,
+    corner: str = "tt",
 ) -> tuple[bool, dict[str, object]]:
     """Run paired Golden SPICE vs. Xschem-extracted SPICE DC .op parity via ngspice."""
     golden_net = proj_dir / f"{top_name}.spice"
@@ -255,6 +256,7 @@ def _run_paired_ngspice_op(
         golden_net.read_text(encoding="utf-8"),
         ext_net.read_text(encoding="utf-8"),
         pdk_root=pdk_root,
+        corner=corner,
         fallback_ports=list(design.root.ports.keys()),
     )
     g_tb, e_tb = f"{top_name}.golden.op_tb.sp", f"{top_name}.extracted.op_tb.sp"
@@ -296,6 +298,7 @@ def _run_paired_ngspice_ac(
     ssh_target: str | None,
     pdk_root: str,
     remote_dir: str | None,
+    corner: str = "tt",
 ) -> tuple[bool, dict[str, object]]:
     """Run paired Golden SPICE vs. Xschem-extracted SPICE AC frequency-sweep parity via ngspice."""
     golden_net = proj_dir / f"{top_name}.spice"
@@ -306,6 +309,7 @@ def _run_paired_ngspice_ac(
         golden_net.read_text(encoding="utf-8"),
         ext_net.read_text(encoding="utf-8"),
         pdk_root=pdk_root,
+        corner=corner,
         fallback_ports=list(design.root.ports.keys()),
     )
     g_tb, e_tb = f"{top_name}.golden.ac_tb.sp", f"{top_name}.extracted.ac_tb.sp"
@@ -349,6 +353,7 @@ def _run_paired_ngspice_tran_once(
     ssh_target: str | None,
     pdk_root: str,
     remote_dir: str | None,
+    corner: str = "tt",
     subckt_param_overrides: dict[str, dict[str, str]] | None = None,
     tag: str = "tran",
 ) -> tuple[bool, dict[str, object]]:
@@ -361,6 +366,7 @@ def _run_paired_ngspice_tran_once(
         golden_net.read_text(encoding="utf-8"),
         ext_net.read_text(encoding="utf-8"),
         pdk_root=pdk_root,
+        corner=corner,
         fallback_ports=list(design.root.ports.keys()),
         subckt_param_overrides=subckt_param_overrides,
         tag=tag,
@@ -407,6 +413,7 @@ def _run_paired_ngspice_parity(
     ext_net: Path,
     *,
     sim_tier: str = "auto",
+    corner: str = "tt",
     runtime: str,
     image: str,
     ssh_target: str | None,
@@ -418,18 +425,19 @@ def _run_paired_ngspice_parity(
     if tier == "ac":
         return _run_paired_ngspice_ac(
             proj_dir, top_name, design, ext_net,
-            runtime=runtime, image=image, ssh_target=ssh_target, pdk_root=pdk_root, remote_dir=remote_dir,
+            runtime=runtime, image=image, ssh_target=ssh_target, pdk_root=pdk_root, remote_dir=remote_dir, corner=corner,
         )
     if tier == "tran":
         nom_ok, nom_res = _run_paired_ngspice_tran_once(
             proj_dir, top_name, design, ext_net,
             runtime=runtime, image=image, ssh_target=ssh_target, pdk_root=pdk_root, remote_dir=remote_dir,
-            tag="tran",
+            corner=corner, tag="tran",
         )
         if "vco5g_oct_cml_latch_5g" in design.modules or top_name.lower() == "vco5g_oct_div2_quad":
             ov_ok, ov_res = _run_paired_ngspice_tran_once(
                 proj_dir, top_name, design, ext_net,
                 runtime=runtime, image=image, ssh_target=ssh_target, pdk_root=pdk_root, remote_dir=remote_dir,
+                corner=corner,
                 subckt_param_overrides={"vco5g_oct_cml_latch_5g": {"wd": "20", "rlen": "6.4"}},
                 tag="tran_override",
             )
@@ -439,7 +447,7 @@ def _run_paired_ngspice_parity(
         return nom_ok, nom_res
     op_ok, op_res = _run_paired_ngspice_op(
         proj_dir, top_name, design, ext_net,
-        runtime=runtime, image=image, ssh_target=ssh_target, pdk_root=pdk_root, remote_dir=remote_dir,
+        runtime=runtime, image=image, ssh_target=ssh_target, pdk_root=pdk_root, remote_dir=remote_dir, corner=corner,
     )
     op_res.setdefault("tier", "op")
     return op_ok, op_res
@@ -640,6 +648,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--blocks", default="all", help="Comma-separated block names or 'all'.")
     ap.add_argument("--sim-blocks", default=",".join(DEFAULT_SIM_BLOCKS), help="Comma-separated blocks for ngspice-47 parity.")
     ap.add_argument("--sim-tier", choices=["auto", "op", "ac", "tran"], default="auto", help="Simulation parity tier: auto (plan-tiered op/ac/tran), op, ac, or tran.")
+    ap.add_argument("--corner", default="tt", help="SKY130 ngspice corner (e.g. tt, ss, ff, sf, fs).")
+    ap.add_argument("--report-json", type=Path, default=None, help="Optional path to write structured JSON parity report.")
     ap.add_argument("--runtime", choices=["native", "docker", "podman"], default=None, help="Execution runtime override.")
     ap.add_argument("--image", default=DEFAULT_IMAGE, help="Container image for iic-osic-tools.")
     ap.add_argument("--ssh-target", default=os.environ.get("CKTIR_OPEN_EDA_SSH"), help="Optional SSH host (defaults to $CKTIR_OPEN_EDA_SSH).")
@@ -794,7 +804,7 @@ def main(argv: list[str] | None = None) -> int:
                 if (block_name.lower() in sim_set or mname.lower() in sim_set) and ext_net.exists() and res.returncode == 0:
                     sim_ok, sim_parity = _run_paired_ngspice_parity(
                         block_name, m_proj, mname, sub_design, ext_net,
-                        sim_tier=args.sim_tier,
+                        sim_tier=args.sim_tier, corner=args.corner,
                         runtime=runtime, image=args.image, ssh_target=args.ssh_target,
                         pdk_root=args.pdk_root, remote_dir=rdir,
                     )
@@ -917,7 +927,7 @@ def main(argv: list[str] | None = None) -> int:
         if (block_name.lower() in sim_set or top_name.lower() in sim_set) and ext_net.exists() and res.returncode == 0:
             sim_ok, sim_parity = _run_paired_ngspice_parity(
                 block_name, proj_dir, top_name, design, ext_net,
-                sim_tier=args.sim_tier,
+                sim_tier=args.sim_tier, corner=args.corner,
                 runtime=runtime, image=args.image, ssh_target=args.ssh_target,
                 pdk_root=args.pdk_root, remote_dir=rdir,
             )
@@ -967,8 +977,19 @@ def main(argv: list[str] | None = None) -> int:
             "ok": ok,
         })
 
-    summary = {"runtime": runtime, "total": len(report), "passed": len(report) - failures, "results": report}
-    print(json.dumps(summary, indent=2))
+    summary = {
+        "runtime": runtime,
+        "corner": args.corner,
+        "sim_tier": args.sim_tier,
+        "total": len(report),
+        "passed": len(report) - failures,
+        "results": report,
+    }
+    payload = json.dumps(summary, indent=2)
+    if args.report_json is not None:
+        args.report_json.parent.mkdir(parents=True, exist_ok=True)
+        args.report_json.write_text(payload + "\n", encoding="utf-8")
+    print(payload)
     return 0 if failures == 0 else 1
 
 
