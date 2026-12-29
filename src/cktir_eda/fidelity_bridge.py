@@ -13,6 +13,7 @@ from cktir.motifs import classify_rails
 
 from ._eda_routing import ModuleGeometryPlan
 from .fidelity_origin import (
+    align_coaxial_parallel_groups,
     infer_pin_approach_axes,
     nudge_overlapping_footprints,
     select_best_d4_orient,
@@ -147,6 +148,8 @@ def translate_module_fidelity(
         )
 
     # 2. Primitive devices: D4 orientation (with convex_normal tie-breaking) + decoupled XY zero-jog origin
+    upstream_origins: dict[str, tuple[float, float]] = {}
+    native_bodies: dict[str, tuple[float, float, float, float]] = {}
     mutual_idx = 0
     for ref, dev in mod.devices.items():
         gp = plan.placements.get(ref)
@@ -176,14 +179,17 @@ def translate_module_fidelity(
         t_offs = {pn: apply_d4(dx, dy, orient) for pn, (dx, dy) in native.pin_offsets.items()}
         up_pins = {pn: _scale_pt(px, py, scale, y_sign) for pn, (px, py) in (getattr(gp, "pins", ()) or ())}
         dev_apps = {pn: approaches[(ref, pn)] for pn in up_pins if (ref, pn) in approaches}
+        up_origin = _scale_pt(gp.x, gp.y, scale, y_sign)
         ox, oy = solve_optimal_device_origin(
-            _scale_pt(gp.x, gp.y, scale, y_sign),
+            up_origin,
             up_pins,
             t_offs,
             dev_apps,
             major_grid=major_grid,
             snap_grid=snap_grid,
         )
+        upstream_origins[ref] = up_origin
+        native_bodies[ref] = native.body_bbox
         pin_world = {pn: (round(ox + dx, 4), round(oy + dy, 4)) for pn, (dx, dy) in t_offs.items()}
         upstream_pins_by_ref[ref] = up_pins
         ref_pin_nets[ref] = {pn: _snet(net) for pn, net in dev.pins.items()}
@@ -200,6 +206,11 @@ def translate_module_fidelity(
                 attrs=native.attrs,
             )
         )
+
+    # 2b. Coaxial parallel 2-pin device alignment (keeps bridge/shunt pairs centered together)
+    placements_list = align_coaxial_parallel_groups(
+        placements_list, ref_pin_nets, upstream_origins, native_bodies, major_grid=major_grid,
+    )
 
     # 3. Overlap-only footprint nudge (0-op on normal circuits)
     placements_list, nudge_cnt = nudge_overlapping_footprints(

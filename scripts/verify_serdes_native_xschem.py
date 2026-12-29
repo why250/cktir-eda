@@ -286,6 +286,38 @@ def build_g5_svg_tcl(svg_name: str, *, width: int = 1600, height: int = 1000) ->
     return f"xschem zoom_full center; xschem print svg {{{svg_name}}} {width} {height}; exit"
 
 
+def _g5_svg_cmds(sch_name: str, svg_name: str, *, dark_svg: bool = False) -> list[str]:
+    """Return shell commands exporting a G5 SVG (white-background light mode by default)."""
+    tcl = build_g5_svg_tcl(svg_name)
+    if dark_svg:
+        return [f"xschem --rcfile xschemrc -q --command {shlex.quote(tcl)} {shlex.quote(sch_name)}"]
+    return [
+        "cp xschemrc .xschemrc_g5_light && printf '\\nset dark_colorscheme 0\\n' >> .xschemrc_g5_light",
+        f"xschem --rcfile .xschemrc_g5_light -q --command {shlex.quote(tcl)} {shlex.quote(sch_name)}",
+        "rm -f .xschemrc_g5_light",
+    ]
+
+
+def _boost_light_svg_strokes(svg_path: Path, *, scale: float = 2.4, min_width: float = 0.85, max_width: float = 1.6) -> None:
+    """Thicken Xschem light-mode SVG CSS stroke widths for readable full-sheet previews."""
+    if not svg_path.is_file():
+        return
+    txt = svg_path.read_text(encoding="utf-8", errors="ignore")
+    rule_re = re.compile(r"(\.l(\d+)\s*\{[^}]*?stroke-width:\s*)([0-9]*\.?[0-9]+)(;)")
+
+    def _repl(m: re.Match[str]) -> str:
+        layer = int(m.group(2))
+        if layer == 0:
+            return m.group(0)
+        w = float(m.group(3))
+        nw = min(max_width, max(min_width, w * scale))
+        return f"{m.group(1)}{nw:.3f}{m.group(4)}"
+
+    new_txt = rule_re.sub(_repl, txt)
+    if new_txt != txt:
+        svg_path.write_text(new_txt, encoding="utf-8")
+
+
 def _detect_runtime(preferred: str | None) -> str:
     if preferred:
         return preferred
@@ -416,6 +448,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--pdk-root", default=os.environ.get("PDK_ROOT", "/foss/pdks"), help="PDK_ROOT path inside runtime.")
     ap.add_argument("--out-dir", type=Path, default=None, help="Optional persistent local output directory.")
     ap.add_argument("--skip-g5-svg", action="store_true", help="Skip headless G5 static SVG & unbound-symbol check.")
+    ap.add_argument("--dark-svg", action="store_true", help="Export G5 SVGs with Xschem's dark colorscheme (default: white light mode).")
     ap.add_argument("--no-flow-geometry", action="store_true", help="Skip upstream cktir-flow ModuleGeometryPlan v2 compilation.")
     ap.add_argument("--geometry-source", type=Path, default=None, help="Approved upstream .geom.json (cktir-flow), .icproj.json (analog-canvas), eda-source-v3 file, or directory.")
     ap.add_argument("--no-inline-wrappers", action="store_true", help="Disable single-device wrapper subcircuit inlining (for A/B baseline).")
@@ -507,6 +540,97 @@ def main(argv: list[str] | None = None) -> int:
             report.append(rec)
             continue
 
+        if not args.offline_audit and args.lockfile_modules_only and gplans and any(m not in gplans for m in eff_design.modules):
+            for mname in sorted(gplans.keys()):
+                if mname not in eff_design.modules:
+                    continue
+                mod = eff_design.modules[mname]
+                sub_mods = {mname: mod}
+                queue = [mname]
+                all_have_geom = True
+                while queue:
+                    cur = queue.pop(0)
+                    for inst in eff_design.modules[cur].instances.values():
+                        sub_name = getattr(inst, "subcircuit", getattr(inst, "module_name", ""))
+                        if sub_name in eff_design.modules and sub_name not in sub_mods:
+                            sub_mods[sub_name] = eff_design.modules[sub_name]
+                            queue.append(sub_name)
+                            if sub_name not in gplans:
+                                all_have_geom = False
+                if not all_have_geom:
+                    continue
+                sub_design = _dc_replace(eff_design, root=mod, modules=sub_mods)
+                m_proj = proj_dir / mname
+                m_reimp = reimp_dir / mname
+                m_fid: dict[str, FidelityMetrics] = {}
+                backend.materialize(
+                    sub_design, m_proj, geometry_plan=gplans, pdk="sky130",
+                    inline_single_device_wrappers=False, metrics_out=m_fid,
+                )
+                net_name, svg_name = f"{mname}.xschem.spice", f"{mname}.g5.svg"
+                cmds = [f"xschem -n -s -q --rcfile xschemrc -o . -N {shlex.quote(net_name)} {shlex.quote(mname + '.sch')}"]
+                pull = [net_name]
+                if not args.skip_g5_svg:
+                    cmds.extend(_g5_svg_cmds(f"{mname}.sch", svg_name, dark_svg=args.dark_svg))
+                    pull.append(svg_name)
+                rdir = f"{args.remote_keep_dir.rstrip('/')}/{block_name}_{mname}" if args.remote_keep_dir else None
+                res = _run_in_eda_env(
+                    m_proj, "\n".join(cmds), runtime=runtime, image=args.image, ssh_target=args.ssh_target,
+                    pdk_root=args.pdk_root, pull_files=tuple(pull), remote_dir=rdir, keep_remote=bool(args.remote_keep_dir),
+                )
+                out_txt = (res.stdout or b"").decode("utf-8", errors="replace") + "\n" + (res.stderr or b"").decode("utf-8", errors="replace")
+                ext_net = m_proj / net_name
+                svs_ok, svs_summary = False, "missing extracted netlist"
+                if ext_net.exists() and res.returncode == 0:
+                    reimp_in = bdir / f"{mname}.reimp_src.spice"
+                    ext_txt = ext_net.read_text(encoding="utf-8").replace("**.subckt ", ".subckt ").replace("**.ends", ".ends").replace("\n*+ ", "\n+ ")
+                    reimp_in.write_text(ext_txt, encoding="utf-8")
+                    reimp_files = import_spice_file(reimp_in, m_reimp)
+                    reimp_target = next((f for f in reimp_files if f.name.lower() == f"{mname.lower()}.ckt.json"), reimp_files[0])
+                    reimp_design = load_design(reimp_target)
+                    svs = check_svs(_norm_design_for_xschem_svs(sub_design, native_lvs=True), _norm_design_for_xschem_svs(reimp_design, native_lvs=True), allow_port_rename=True)
+                    svs_ok, svs_summary = svs.equivalent, svs.summary
+                drill_errs = check_xschem_drilldown_integrity(m_proj, mname)
+                g5_issues = list(drill_errs)
+                if res.returncode != 0:
+                    g5_issues.append(f"xschem rc={res.returncode}")
+                if "symbol not found" in out_txt.lower():
+                    g5_issues.append("xschem reported unbound symbol(s)")
+                g5_svg_ok: bool | None = None
+                if not args.skip_g5_svg:
+                    svg_path = m_proj / svg_name
+                    if not args.dark_svg:
+                        _boost_light_svg_strokes(svg_path)
+                    if not svg_path.exists() or svg_path.stat().st_size <= 4096:
+                        g5_issues.append(f"blank or missing SVG: {svg_name}")
+                    elif svg_path.read_text(encoding="utf-8", errors="ignore").count("<path") + svg_path.read_text(encoding="utf-8", errors="ignore").count("<line") < 20:
+                        g5_issues.append(f"sparse SVG geometry (<20 primitives): {svg_name}")
+                    g5_svg_ok = not any("SVG" in e or "unbound" in e for e in g5_issues)
+                readability = analyze_xschem_project(m_proj, mname, design=sub_design, fidelity_metrics=m_fid)
+                readability_issues = (
+                    check_readability_thresholds(
+                        readability,
+                        fallback_auto_sketch=False,
+                        max_label_collisions=0,
+                        min_upstream_wire_preserved_ratio=0.95,
+                        max_subckt_pin_mismatch=0,
+                    )
+                    if args.enforce_readability
+                    else []
+                )
+                ok = svs_ok and (not g5_issues) and (not readability_issues)
+                if not ok:
+                    failures += 1
+                report.append({
+                    "block": block_name, "top_module": mname, "mode": "live_lockfile_module",
+                    "xschem_rc": res.returncode, "svs_equivalent": svs_ok, "svs_summary": svs_summary,
+                    "ngspice_ok": None, "g5_drilldown_ok": len(drill_errs) == 0, "g5_svg_ok": g5_svg_ok,
+                    "g5_issues": g5_issues, "fallback_auto_sketch": False,
+                    "readability": {k: v for k, v in readability.items() if k != "sheets"},
+                    "readability_issues": readability_issues, "ok": ok,
+                })
+            continue
+
         fidelity_by_mod: dict[str, FidelityMetrics] = {}
         mat_kwargs: dict[str, object] = {
             "geometry_plan": gplans,
@@ -557,8 +681,7 @@ def main(argv: list[str] | None = None) -> int:
         cmds = [f"xschem -n -s -q --rcfile xschemrc -o . -N {shlex.quote(net_name)} {shlex.quote(top_name + '.sch')}"]
         pull = [net_name]
         if not args.skip_g5_svg:
-            tcl = build_g5_svg_tcl(svg_name)
-            cmds.append(f"xschem --rcfile xschemrc -q --command {shlex.quote(tcl)} {shlex.quote(top_name + '.sch')}")
+            cmds.extend(_g5_svg_cmds(f"{top_name}.sch", svg_name, dark_svg=args.dark_svg))
             pull.append(svg_name)
 
         rdir = f"{args.remote_keep_dir.rstrip('/')}/{block_name}" if args.remote_keep_dir else None
@@ -607,6 +730,8 @@ def main(argv: list[str] | None = None) -> int:
         g5_svg_ok: bool | None = None
         if not args.skip_g5_svg:
             svg_path = proj_dir / svg_name
+            if not args.dark_svg:
+                _boost_light_svg_strokes(svg_path)
             if not svg_path.exists() or svg_path.stat().st_size <= 4096:
                 g5_issues.append(f"blank or missing SVG: {svg_name}")
             elif svg_path.read_text(encoding="utf-8", errors="ignore").count("<path") + svg_path.read_text(encoding="utf-8", errors="ignore").count("<line") < 20:

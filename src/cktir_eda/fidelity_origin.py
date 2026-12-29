@@ -15,6 +15,7 @@ from .fidelity_types import (
 
 __all__ = [
     "CONDUCTION_PINS",
+    "align_coaxial_parallel_groups",
     "infer_pin_approach_axes",
     "nudge_overlapping_footprints",
     "select_best_d4_orient",
@@ -169,12 +170,13 @@ def solve_optimal_device_origin(
             cands.add(snap_to_grid(raw, major_grid))
             cands.add(snap_to_grid(raw, snap_grid))
 
-        best_key: tuple[int, float, float, float, int, float] | None = None
+        best_key: tuple[float, float, int, float, float, int, float] | None = None
         best_val = snap_to_grid(up_o, major_grid)
         for cand in sorted(cands):
             jog_cnt = 0
             cond_jog_err = 0.0
             total_jog_err = 0.0
+            max_pin_err = 0.0
             overshoot_err = 0.0
             for pn, upt, noff, app in matched:
                 nat_pos = cand + (noff[0] if is_x else noff[1])
@@ -185,6 +187,8 @@ def solve_optimal_device_origin(
                     if err > 1e-3:
                         jog_cnt += 1
                     total_jog_err += err
+                    if err > max_pin_err:
+                        max_pin_err = err
                     if pn.upper() in conduction_pins:
                         cond_jog_err += err
                 elif app is not None and app.axis == exit_axis:
@@ -196,10 +200,13 @@ def solve_optimal_device_origin(
                     total_jog_err += err * 0.25
             off_major = 0 if is_on_grid(cand, major_grid) else 1
             center_err = abs(cand - up_o)
+            # Symmetric centering: minimize total error & worst-pin asymmetry before jog_cnt
+            # so a shorter native span stays centered instead of snapping one end to 0 and doubling the other.
             key = (
+                round(total_jog_err, 4),
+                round(max_pin_err, 4),
                 jog_cnt,
                 round(cond_jog_err, 4),
-                round(total_jog_err, 4),
                 round(overshoot_err, 4),
                 off_major,
                 round(center_err, 4),
@@ -210,6 +217,72 @@ def solve_optimal_device_origin(
         return best_val
 
     return _solve_axis(True), _solve_axis(False)
+
+
+def align_coaxial_parallel_groups(
+    placements: Sequence[MaterializedPlacement],
+    ref_pin_nets: Mapping[str, Mapping[str, str]],
+    upstream_origins: Mapping[str, tuple[float, float]],
+    native_bodies: Mapping[str, tuple[float, float, float, float]],
+    *,
+    major_grid: float,
+) -> list[MaterializedPlacement]:
+    """Keep coaxial parallel 2-pin device groups aligned on their shared upstream center axis."""
+    items = list(placements)
+    idx_by_ref = {pl.ref: idx for idx, pl in enumerate(items)}
+    # Group horizontal pairs by (net_pair, upstream_x) and vertical pairs by (net_pair, upstream_y)
+    groups_x: dict[tuple[frozenset[str], float], list[str]] = {}
+    groups_y: dict[tuple[frozenset[str], float], list[str]] = {}
+    for pl in items:
+        if pl.is_instance:
+            continue
+        p_nets = ref_pin_nets.get(pl.ref, {})
+        cond_items = [(pn, pl.pin_world[pn], p_nets[pn]) for pn in pl.pin_world if pn in p_nets and pn.upper() in CONDUCTION_PINS]
+        if len(cond_items) != 2:
+            continue
+        cond_nets = {item[2] for item in cond_items}
+        if len(cond_nets) != 2:
+            continue
+        up_o = upstream_origins.get(pl.ref)
+        if up_o is None:
+            continue
+        pt0, pt1 = cond_items[0][1], cond_items[1][1]
+        net_key = frozenset(cond_nets)
+        if abs(pt0[1] - pt1[1]) <= 1e-3:
+            groups_x.setdefault((net_key, round(up_o[0], 2)), []).append(pl.ref)
+        elif abs(pt0[0] - pt1[0]) <= 1e-3:
+            groups_y.setdefault((net_key, round(up_o[1], 2)), []).append(pl.ref)
+
+    def _apply_axis(groups: dict[tuple[frozenset[str], float], list[str]], is_x: bool) -> None:
+        for (_, shared_up), refs in groups.items():
+            if len(refs) < 2:
+                continue
+            target = snap_to_grid(shared_up, major_grid)
+            for ref in refs:
+                idx = idx_by_ref[ref]
+                pl = items[idx]
+                cur = pl.x if is_x else pl.y
+                if abs(target - cur) <= 1e-3:
+                    continue
+                dx = (target - cur) if is_x else 0.0
+                dy = 0.0 if is_x else (target - cur)
+                nx, ny = round(pl.x + dx, 4), round(pl.y + dy, 4)
+                new_pins = {pn: (round(px + dx, 4), round(py + dy, 4)) for pn, (px, py) in pl.pin_world.items()}
+                body = native_bodies.get(ref)
+                new_box = (
+                    transform_bbox(body, nx, ny, pl.orient)
+                    if body is not None
+                    else (round(pl.body_world[0] + dx, 4), round(pl.body_world[1] + dy, 4), round(pl.body_world[2] + dx, 4), round(pl.body_world[3] + dy, 4))
+                )
+                items[idx] = MaterializedPlacement(
+                    ref=pl.ref, sym_path=pl.sym_path, x=nx, y=ny, orient=pl.orient,
+                    is_instance=pl.is_instance, pin_world=new_pins, body_world=new_box,
+                    attrs=pl.attrs, nudged=pl.nudged,
+                )
+
+    _apply_axis(groups_x, True)
+    _apply_axis(groups_y, False)
+    return items
 
 
 def _bboxes_overlap(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> bool:

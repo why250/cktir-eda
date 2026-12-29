@@ -220,3 +220,171 @@ def test_t_junction_split_and_foreign_wire_short_guard() -> None:
     assert res_short.reanchor_fallback_count == 1
     assert len(res_short.fallback_stubs) == 1
     assert all(w.net == "sn" for w in res_short.wires)
+
+
+def test_bulk_tie_leader_and_code_block_relocation(tmp_path: Path) -> None:
+    from cktir.model import Design, Device, Module, Port
+
+    from cktir_eda.xschem_fidelity import render_xschem_fidelity_sch
+    from cktir_eda.xschem_project import render_code_blocks
+    from cktir_eda.xschem_readability import analyze_xschem_sheet
+
+    mod = Module(
+        name="bulk_code_check",
+        ports={
+            "in": Port(name="in", direction="in"),
+            "out": Port(name="out", direction="out"),
+            "vdd": Port(name="vdd", direction="inout"),
+            "vss": Port(name="vss", direction="inout"),
+        },
+        devices={
+            "Mp": Device(
+                ref="Mp", kind="pmos", variant="std",
+                pins={"D": "out", "G": "in", "S": "vdd", "B": "vdd"},
+                params={"md": "sky130_fd_pr__pfet_01v8", "w": "2u", "l": "0.15u"},
+            ),
+            "K_ab": Device(
+                ref="K_ab", kind="mutual", variant="std", pins={},
+                params={"l1": "La", "l2": "Lb"}, value="0.5",
+            ),
+        },
+        instances={},
+    )
+    design = Design(root=mod, modules={"bulk_code_check": mod})
+    gplan = make_design_geometry_plans(design)["bulk_code_check"]
+    # Move K_ab right onto default CKTIR_LIBS (-200, -100) region
+    from dataclasses import replace as _dc_replace
+
+    gplan.placements["K_ab"] = _dc_replace(gplan.placements["K_ab"], x=0.0, y=-26.67)
+    gplan = _dc_replace(
+        gplan,
+        implicit_ties=(*gplan.implicit_ties, type("_Tie", (), {"ref": "Mp", "pin": "B", "net": "vdd"})()),
+    )
+    # 1. Even with competing horizontal stub l4, compact L-bend routes b1 safely upward clear of Mp & l4
+    code_blocks = render_code_blocks(design, pdk="sky130")
+    sch_fb, _ = render_xschem_fidelity_sch(mod, gplan, pdk="sky130", code_blocks=code_blocks)
+    assert "C {cktir_vdd.sym} 410 330 0 0 {name=b1 lab=vdd}" in sch_fb
+
+    # CKTIR_LIBS must be placed strictly above K_ab (y <= -180)
+    k_y = next(int(ln.split()[3]) for ln in sch_fb.splitlines() if "name=K_ab" in ln)
+    lib_y = next(int(ln.split()[3]) for ln in sch_fb.splitlines() if "name=CKTIR_LIBS" in ln)
+    assert lib_y <= k_y - 80
+
+    # 2. Without competing bulk stub, bulk tie uses a compact L-bend clearing Mp body and model text
+    gplan_clear = _dc_replace(
+        gplan,
+        stubs=tuple(s for s in gplan.stubs if not (s.net == "vdd" and abs(s.anchor[1] - 120.0) < 1.0)),
+    )
+    sch_text, _ = render_xschem_fidelity_sch(mod, gplan_clear, pdk="sky130", code_blocks=code_blocks)
+    sch_path = tmp_path / "bulk_code_check.sch"
+    sch_path.write_text(sch_text, encoding="utf-8")
+    assert "N 390 360 410 360 {lab=vdd}" in sch_text
+    assert "N 410 360 410 330 {lab=vdd}" in sch_text
+    assert "C {cktir_vdd.sym} 410 330 0 0 {name=b1 lab=vdd}" in sch_text
+    sh = analyze_xschem_sheet(sch_path)
+    assert not any("b1(vdd)->Mp" in c for c in sh["label_collisions"])
+
+
+def test_port_rot_mir_points_outward_away_from_wire() -> None:
+    from cktir_eda.xschem_fidelity import _port_rot_mir
+
+    assert _port_rot_mir((100.0, 100.0), (40.0, 100.0)) == (0, 1)
+    assert _port_rot_mir((100.0, 100.0), (160.0, 100.0)) == (0, 0)
+    assert _port_rot_mir((100.0, 100.0), (100.0, 40.0)) == (3, 0)
+    assert _port_rot_mir((100.0, 100.0), (100.0, 160.0)) == (1, 0)
+
+
+def test_rotated_passive_label_box_avoids_horizontal_port_false_positive() -> None:
+    from cktir_eda.xschem_readability import estimate_label_collisions
+
+    cnt, items = estimate_label_collisions([
+        ("devices/res.sym", 1980, 510, 3, 0, 'name=Rsb2 value="10" tc1=3.2e-3'),
+        ("devices/iopin.sym", 2130, 510, 0, 1, "name=p2 lab=pb"),
+    ])
+    assert cnt == 0
+    assert items == []
+
+
+def test_symmetric_origin_keeps_coaxial_parallel_caps_aligned() -> None:
+    from cktir_eda.fidelity_origin import solve_optimal_device_origin
+    from cktir_eda.fidelity_types import PinApproach
+
+    # Cab_par: upstream pins P=1020, N=1140 (center 1080), vertical trunks (lock_axis=V),
+    # native capa.sym span is 60 (P=-30, N=+30). Must stay centered at 1080 (30/30), NOT shift to 1050 (0/60).
+    ox, oy = solve_optimal_device_origin(
+        (1080.0, 210.0),
+        {"P": (1020.0, 210.0), "N": (1140.0, 210.0)},
+        {"P": (-30.0, 0.0), "N": (30.0, 0.0)},
+        {"P": PinApproach("V", 1, 180.0), "N": PinApproach("V", 1, 180.0)},
+        major_grid=20.0,
+        snap_grid=10.0,
+    )
+    assert ox == 1080.0
+    assert oy == 200.0
+
+
+def test_horizontal_mosfet_preserves_d4_r90_r270_orient() -> None:
+    from cktir.model import Device, Module, Port
+
+    from cktir_eda._eda_routing import PlacedSymbolPlan
+    from cktir_eda.fidelity_origin import select_best_d4_orient
+    from cktir_eda.xschem_fidelity import XschemSymbolProfile
+
+    mod = Module(
+        name="tg_orient",
+        ports={"a": Port("a", "inout"), "b": Port("b", "inout"), "g": Port("g", "in"), "vss": Port("vss", "inout")},
+        devices={
+            "Mtg_n": Device(
+                ref="Mtg_n", kind="nmos", variant="std",
+                pins={"D": "a", "G": "g", "S": "b", "B": "vss"},
+                params={"md": "sky130_fd_pr__nfet_01v8_lvt", "w": "2u", "l": "0.15u"},
+            ),
+        },
+        instances={},
+    )
+    prof = XschemSymbolProfile(mod, pdk="sky130")
+    native = prof.resolve_device_symbol("Mtg_n", mod.devices["Mtg_n"])
+    gp = PlacedSymbolPlan(
+        ref="Mtg_n", x=610.0, y=310.0, orient="R90", kind="nmos", is_instance=False,
+        pins=(("D", (590.0, 300.0)), ("G", (610.0, 330.0)), ("S", (630.0, 300.0))),
+    )
+    orient = select_best_d4_orient(gp, native, scale=3.0)
+    assert orient in {"R90", "R270", "MXR90", "MYR90"}
+
+
+def test_align_coaxial_parallel_groups_covers_4pin_mos_transmission_gate() -> None:
+    from cktir_eda.fidelity_origin import align_coaxial_parallel_groups
+    from cktir_eda.fidelity_types import MaterializedPlacement
+
+    pn = MaterializedPlacement(
+        ref="Xtg0_n", sym_path="sky130_fd_pr/nfet_01v8_lvt.sym",
+        x=1800.0, y=920.0, orient="R270", is_instance=False,
+        pin_world={"D": (1770.0, 900.0), "S": (1830.0, 900.0), "G": (1800.0, 940.0), "B": (1800.0, 900.0)},
+        body_world=(1770.0, 900.0, 1830.0, 940.0),
+    )
+    pp = MaterializedPlacement(
+        ref="Xtg0_p", sym_path="sky130_fd_pr/pfet_01v8_lvt.sym",
+        x=1840.0, y=670.0, orient="R90", is_instance=False,
+        pin_world={"D": (1810.0, 690.0), "S": (1870.0, 690.0), "G": (1840.0, 650.0), "B": (1840.0, 690.0)},
+        body_world=(1810.0, 650.0, 1870.0, 690.0),
+    )
+    out = align_coaxial_parallel_groups(
+        [pn, pp],
+        ref_pin_nets={
+            "Xtg0_n": {"D": "t0", "S": "z", "G": "s00", "B": "vss"},
+            "Xtg0_p": {"D": "t0", "S": "z", "G": "s00_b", "B": "vdd"},
+        },
+        upstream_origins={"Xtg0_n": (1830.0, 930.0), "Xtg0_p": (1830.0, 660.0)},
+        native_bodies={"Xtg0_n": (-30.0, -20.0, 30.0, 20.0), "Xtg0_p": (-30.0, -20.0, 30.0, 20.0)},
+        major_grid=20.0,
+    )
+    assert out[0].x == out[1].x == 1840.0
+
+
+def test_hoisted_param_block_uses_real_newlines() -> None:
+    from cktir_eda.xschem_params import format_hoisted_param_block
+
+    block = format_hoisted_param_block({"p_val_1": "csub*c_scale", "p_val_2": "0.5*rs*rm_scale"})
+    assert block is not None
+    assert "\\n" not in block
+    assert ".param p_val_1='csub*c_scale'\n.param p_val_2='0.5*rs*rm_scale'" in block
