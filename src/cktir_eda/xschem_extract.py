@@ -19,6 +19,37 @@ from .xschem_pdk import _EXTRA_SPICE_PARAMS, _GENERIC_SYM_MAP, infer_kind_and_pi
 from .xschem_sym import parse_xschem_sym_pins
 
 
+def _si_meters(val: str) -> float | None:
+    from .xschem_pdk import _parse_si_number
+    return _parse_si_number(val)
+
+
+_IHP_POLY_BODY_RE = re.compile(
+    r"^(?P<ref>\S+)\s+(?P<p>\S+)\s+(?P<n>\S+)\s+(?P<body>\S+)\s+(?P<model>rppd|rhigh|rsil)\b(?P<rest>.*)$",
+    re.IGNORECASE,
+)
+
+
+def prepare_native_xschem_spice(text: str) -> str:
+    """Rewrite native IHP Xschem SPICE so `$SUB` body pins and `**.subckt` survive import."""
+    out: list[str] = []
+    for raw in text.splitlines():
+        line = raw.replace("**.subckt", ".subckt").replace("**.ends", ".ends").replace(" cap_rfcmim", " rfcmim")
+        stripped = line.lstrip()
+        if stripped.startswith(("*", ".")):
+            out.append(line)
+            continue
+        matched = _IHP_POLY_BODY_RE.match(stripped)
+        if matched and "$SUB=" not in stripped and "$sub=" not in stripped:
+            rest = matched.group("rest")
+            line = (
+                f"{matched.group('ref')} {matched.group('p')} {matched.group('n')} "
+                f"{matched.group('model')}{rest} $SUB={matched.group('body')}"
+            )
+        out.append(line)
+    return "\n".join(out) + ("\n" if text.endswith("\n") else "")
+
+
 def _norm_design_for_xschem_svs(design: Design, *, native_lvs: bool = False) -> Design:
     from .xschem_inline import inline_single_device_wrappers
     design, _ = inline_single_device_wrappers(design)
@@ -52,6 +83,38 @@ def _norm_design_for_xschem_svs(design: Design, *, native_lvs: bool = False) -> 
                         np[gk] = sky130_micron_to_si(np[gk])
             if dev.kind == "res" and np.get("md", "").startswith("sky130_fd_pr__res_high_po_"):
                 np.pop("w", None)
+            md_low = np.get("md", "").lower()
+            if dev.kind == "res" and not md_low and ("$SUB" in np or "$sub" in np) and "w" in np and "l" in np:
+                np["md"] = "rppd"
+                md_low = "rppd"
+            if dev.kind == "res" and md_low in {"rppd", "rhigh", "rsil"}:
+                val = None
+                np.pop("body", None)
+            if dev.kind == "res" and md_low in {"ntap1", "ptap1"}:
+                val = None
+                if ("A" not in np or "P" not in np) and "w" in np and "l" in np:
+                    w_m = _si_meters(np["w"])
+                    l_m = _si_meters(np["l"])
+                    if w_m and l_m:
+                        np["A"] = f"{w_m * l_m:.6e}"
+                        np["P"] = f"{2.0 * (w_m + l_m):.6e}"
+                np.pop("w", None)
+                np.pop("l", None)
+            if dev.kind == "cap" and "svaricap" in md_low:
+                np.pop("body", None)
+                np.pop("$SUB", None)
+                np.pop("$sub", None)
+            if dev.kind == "cap" and md_low == "rfcmim":
+                np["md"] = "cap_rfcmim"
+                md_low = "cap_rfcmim"
+            if dev.kind == "cap" and md_low == "cmim":
+                np["md"] = "cap_cmim"
+                md_low = "cap_cmim"
+            if native_lvs:
+                np.pop("mm_ok", None)
+                if dev.kind == "res" and md_low in {"ntap1", "ptap1"}:
+                    np.pop("R", None)
+                    np.pop("r", None)
             if native_lvs and dev.kind in ("nmos", "pmos"):
                 for pk in ("ad", "as", "pd", "ps", "nrd", "nrs", "sa", "sb", "sd"):
                     np.pop(pk, None)
@@ -369,7 +432,10 @@ def _extract_xschem_module(
                 params["md"] = md_v
             if "area" in attrs:
                 params["area"] = attrs["area"]
-            if kind in ("npn", "pnp") and "m" in attrs and attrs["m"] != "1":
+            for gk in ("w", "l"):
+                if gk in attrs or gk.upper() in attrs:
+                    params[gk] = attrs.get(gk, attrs.get(gk.upper(), ""))
+            if kind in ("npn", "pnp", "diode") and "m" in attrs and attrs["m"] != "1":
                 params["m"] = attrs["m"]
         elif kind == "mutual":
             if "l1" in attrs:
@@ -401,6 +467,8 @@ def _extract_xschem_module(
         for ek in _EXTRA_SPICE_PARAMS:
             if ek in attrs and ek not in params:
                 params[ek] = attrs[ek]
+        if "body" in attrs and "$SUB" not in params:
+            params["$SUB"] = attrs["body"]
         if hoisted_mod_params:
             if val is not None:
                 val = expand_hoisted_param_ref(val, hoisted_mod_params)
@@ -481,7 +549,10 @@ def verify_xschem_extraction(
         spice_files = sorted(ext_dir.glob("*.spice")) + sorted(ext_dir.glob("*.sp"))
         if cp.returncode not in (0, 10) or not spice_files:
             raise RuntimeError(f"Native xschem extraction failed (rc={cp.returncode}): {(cp.stderr or cp.stdout).strip()[:400]}")
-        reimp_files = import_spice_file(spice_files[0], work_dir / "reimp_native")
+        native_spice = work_dir / "reimp_native" / spice_files[0].name
+        native_spice.parent.mkdir(parents=True, exist_ok=True)
+        native_spice.write_text(prepare_native_xschem_spice(spice_files[0].read_text(encoding="utf-8", errors="ignore")), encoding="utf-8")
+        reimp_files = import_spice_file(native_spice, work_dir / "reimp_native")
         target = next((f for f in reimp_files if f.stem.startswith(design.root.name.lower())), reimp_files[0])
         res = check_svs(_norm_design_for_xschem_svs(ref_design, native_lvs=True), _norm_design_for_xschem_svs(load_design(target), native_lvs=True), allow_port_rename=allow_port_rename)
         if cp.returncode == 10 and res.equivalent:

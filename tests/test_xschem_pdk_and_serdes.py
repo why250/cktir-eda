@@ -90,8 +90,13 @@ def test_e2_pdk_symbol_resolution_no_res_fallback(kind: str, md: str, expected_p
     assert spec.sym_path != "devices/res.sym"
     expected_model = md.removeprefix("sky130_fd_pr__") if expected_prefix.startswith("sky130_fd_pr/") else md
     assert f"model={expected_model}" in spec.attrs
-    assert any(a.startswith("W=") for a in spec.attrs)
-    assert any(a.startswith("L=") for a in spec.attrs)
+    if expected_prefix.startswith("sg13g2_pr/"):
+        assert any(a.startswith("w=") for a in spec.attrs)
+        assert any(a.startswith("l=") for a in spec.attrs)
+        assert any(a.startswith("m=") for a in spec.attrs)
+    else:
+        assert any(a.startswith("W=") for a in spec.attrs)
+        assert any(a.startswith("L=") for a in spec.attrs)
 
 
 def test_e2_ksb_primitives_emit_dedicated_stubs_and_roundtrip(tmp_path: Path) -> None:

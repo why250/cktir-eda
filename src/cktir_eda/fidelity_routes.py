@@ -431,3 +431,166 @@ def merge_and_reanchor_net_routes(
         total_input_net_count=total_nets,
         warnings=tuple(warnings),
     )
+
+
+def remap_lock_nets_to_ir_pins(
+    net_segments: Mapping[str, list[tuple[float, float, float, float]]],
+    pin_nets_at_upstream: Mapping[tuple[float, float], str],
+) -> tuple[dict[str, list[tuple[float, float, float, float]]], set[str]]:
+    """Rename lockfile wire nets when a connected component lands on IR device pins."""
+    remapped: dict[str, list[tuple[float, float, float, float]]] = defaultdict(list)
+    renamed_dests: set[str] = set()
+    for raw_net, segs in net_segments.items():
+        parent: dict[tuple[float, float], tuple[float, float]] = {}
+
+        def _find(pt: tuple[float, float], uf: dict[tuple[float, float], tuple[float, float]] = parent) -> tuple[float, float]:
+            uf.setdefault(pt, pt)
+            while uf[pt] != pt:
+                uf[pt] = uf[uf[pt]]
+                pt = uf[pt]
+            return pt
+
+        def _union(
+            a: tuple[float, float],
+            b: tuple[float, float],
+            uf: dict[tuple[float, float], tuple[float, float]] = parent,
+        ) -> None:
+            ra, rb = _find(a, uf), _find(b, uf)
+            if ra != rb:
+                uf[rb] = ra
+
+        keyed: list[tuple[tuple[float, float], tuple[float, float], tuple[float, float, float, float]]] = []
+        for x1, y1, x2, y2 in segs:
+            p1 = (round(x1, 4), round(y1, 4))
+            p2 = (round(x2, 4), round(y2, 4))
+            _union(p1, p2)
+            keyed.append((p1, p2, (x1, y1, x2, y2)))
+
+        hits_by_root: dict[tuple[float, float], set[str]] = defaultdict(set)
+        for pt, ir_net in pin_nets_at_upstream.items():
+            if pt in parent:
+                hits_by_root[_find(pt)].add(ir_net)
+            else:
+                for other in list(parent):
+                    if abs(other[0] - pt[0]) <= 1e-3 and abs(other[1] - pt[1]) <= 1e-3:
+                        hits_by_root[_find(other)].add(ir_net)
+
+        for p1, _p2, seg in keyed:
+            hits = hits_by_root.get(_find(p1), set())
+            dest = next(iter(hits)) if len(hits) == 1 else raw_net
+            remapped[dest].append(seg)
+            if dest != raw_net:
+                renamed_dests.add(dest)
+    return remapped, renamed_dests
+
+
+def _pt_key(x: float, y: float) -> tuple[float, float]:
+    return (round(x, 4), round(y, 4))
+
+
+def _net_islands(
+    segs: list[tuple[float, float, float, float]],
+) -> list[list[tuple[float, float, float, float]]]:
+    """Group same-net segments into geometrically connected islands, including T-junctions."""
+    parent: dict[tuple[float, float], tuple[float, float]] = {}
+
+    def _find(pt: tuple[float, float], uf: dict[tuple[float, float], tuple[float, float]] = parent) -> tuple[float, float]:
+        uf.setdefault(pt, pt)
+        while uf[pt] != pt:
+            uf[pt] = uf[uf[pt]]
+            pt = uf[pt]
+        return pt
+
+    def _union(
+        a: tuple[float, float],
+        b: tuple[float, float],
+        uf: dict[tuple[float, float], tuple[float, float]] = parent,
+    ) -> None:
+        ra, rb = _find(a, uf), _find(b, uf)
+        if ra != rb:
+            uf[rb] = ra
+
+    keyed: list[tuple[tuple[float, float], tuple[float, float], tuple[float, float, float, float]]] = []
+    for x1, y1, x2, y2 in segs:
+        p1, p2 = _pt_key(x1, y1), _pt_key(x2, y2)
+        _union(p1, p2)
+        keyed.append((p1, p2, (x1, y1, x2, y2)))
+    for idx, (p1, p2, _seg) in enumerate(keyed):
+        for jdx, (other_p1, other_p2, other) in enumerate(keyed):
+            if idx == jdx:
+                continue
+            if _pt_on_ortho_seg(p1[0], p1[1], other) or _pt_on_ortho_seg(p2[0], p2[1], other):
+                _union(p1, other_p1)
+                _union(p2, other_p2)
+    grouped: dict[tuple[float, float], list[tuple[float, float, float, float]]] = defaultdict(list)
+    for p1, _p2, seg in keyed:
+        grouped[_find(p1)].append(seg)
+    return list(grouped.values())
+
+
+def _island_endpoints(island: list[tuple[float, float, float, float]]) -> list[tuple[float, float]]:
+    pts: list[tuple[float, float]] = []
+    for x1, y1, x2, y2 in island:
+        pts.append(_pt_key(x1, y1))
+        pts.append(_pt_key(x2, y2))
+    return pts
+
+
+def _manhattan_joins(
+    a: tuple[float, float],
+    b: tuple[float, float],
+) -> list[list[tuple[float, float, float, float]]]:
+    if a == b:
+        return []
+    if abs(a[0] - b[0]) <= 1e-4 or abs(a[1] - b[1]) <= 1e-4:
+        return [[(a[0], a[1], b[0], b[1])]]
+    mid_h = (b[0], a[1])
+    mid_v = (a[0], b[1])
+    return [
+        [(a[0], a[1], mid_h[0], mid_h[1]), (mid_h[0], mid_h[1], b[0], b[1])],
+        [(a[0], a[1], mid_v[0], mid_v[1]), (mid_v[0], mid_v[1], b[0], b[1])],
+    ]
+
+
+def join_renamed_net_islands(
+    net_segments: dict[str, list[tuple[float, float, float, float]]],
+    renamed_dests: set[str],
+    all_pin_nets: Mapping[tuple[float, float], set[str]],
+) -> None:
+    """Reconnect stale-lockfile islands that now share an IR net after pin-based relabel."""
+    for net, segs in list(net_segments.items()):
+        if net not in renamed_dests:
+            continue
+        islands = _net_islands(segs)
+        if len(islands) <= 1:
+            continue
+        foreign = [
+            other
+            for onet, osegs in net_segments.items()
+            if onet != net
+            for other in osegs
+        ]
+        changed = True
+        while changed and len(islands) > 1:
+            changed = False
+            best: tuple[float, int, int, list[tuple[float, float, float, float]]] | None = None
+            for i in range(len(islands)):
+                for j in range(i + 1, len(islands)):
+                    for pa in _island_endpoints(islands[i]):
+                        for pb in _island_endpoints(islands[j]):
+                            dist = abs(pa[0] - pb[0]) + abs(pa[1] - pb[1])
+                            for path in _manhattan_joins(pa, pb):
+                                if any(_seg_hits_foreign_pin(seg, net, all_pin_nets) for seg in path):
+                                    continue
+                                if any(_segs_short_collide(seg, other) for seg in path for other in foreign):
+                                    continue
+                                if best is None or dist < best[0]:
+                                    best = (dist, i, j, path)
+            if best is None:
+                break
+            _dist, i, j, path = best
+            net_segments[net].extend(path)
+            merged = islands[i] + islands[j] + path
+            islands = [island for k, island in enumerate(islands) if k not in {i, j}]
+            islands.append(merged)
+            changed = True

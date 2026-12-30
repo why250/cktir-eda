@@ -27,7 +27,9 @@ from .fidelity_routes import (
     _seg_hits_foreign_pin,
     _segs_short_collide,
     detect_transposed_side_pairs,
+    join_renamed_net_islands,
     merge_and_reanchor_net_routes,
+    remap_lock_nets_to_ir_pins,
 )
 from .fidelity_types import (
     D4_ORIENTS,
@@ -255,6 +257,18 @@ def translate_module_fidelity(
             if p1 != p2:
                 net_segments[snet].append((p1[0], p1[1], p2[0], p2[1]))
 
+    # 5b. Relabel stale lockfile nets whose wire vertices sit on IR device pins.
+    pin_nets_at_upstream: dict[tuple[float, float], str] = {}
+    for ref, up_pins in upstream_pins_by_ref.items():
+        p_nets = ref_pin_nets.get(ref, {})
+        for pn, upt in up_pins.items():
+            net = _lookup_pin_net(p_nets, pn)
+            if net:
+                pin_nets_at_upstream[(round(upt[0], 4), round(upt[1], 4))] = net
+    remapped_nets, renamed_dests = remap_lock_nets_to_ir_pins(net_segments, pin_nets_at_upstream)
+    net_segments = defaultdict(list, remapped_nets)
+    join_renamed_net_islands(net_segments, renamed_dests, all_pin_nets)
+
     rails_out: list[MaterializedRail] = []
     rail_net_set: set[str] = set()
     for rail in getattr(plan, "rails", ()) or ():
@@ -454,6 +468,24 @@ def translate_module_fidelity(
                 bulk_ties_out.append(MaterializedBulkTie(ref=pl.ref, pin=pn, net=snet, pos=pos, role="ground"))
             else:
                 port_stubs_out.append(MaterializedPortStub(net=snet, direction="inout", anchor=pos, tip=pos, is_fallback=True))
+            connected_pts.add(pos)
+
+    # 7c. Label any remaining unconnected device pin with its IR net so stale lockfile
+    # net names cannot leave conduction pins floating after native pin re-anchoring.
+    for pl in placements_list:
+        pin_nets = ref_pin_nets.get(pl.ref, {})
+        for pn, pos in pl.pin_world.items():
+            raw_net = pin_nets.get(pn) or _lookup_pin_net(pin_nets, pn)
+            if not raw_net:
+                continue
+            if pos in connected_pts:
+                continue
+            snet = _snet(raw_net)
+            if any(w.net == snet and _pt_on_ortho_seg(pos[0], pos[1], (w.x1, w.y1, w.x2, w.y2)) for w in reanchor.wires):
+                continue
+            if any(fn != snet for fn in all_pin_nets.get(pos, ())):
+                continue
+            port_stubs_out.append(MaterializedPortStub(net=snet, direction="inout", anchor=pos, tip=pos, is_fallback=True))
             connected_pts.add(pos)
 
     # 8. Compute FidelityMetrics
