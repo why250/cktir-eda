@@ -290,6 +290,28 @@ def _attach_runner_diag(
         out["summary"] = f"{base_summary} (runner rc={res.returncode})" if base_summary else f"runner rc={res.returncode}"
 
 
+def _resolve_golden_netlist(
+    proj_dir: Path,
+    top_name: str,
+    *,
+    golden_source: str,
+    raw_golden_path: Path | None,
+    pdk_root: str,
+) -> tuple[Path, bool]:
+    """Return ``(golden_netlist_path, align_sky130_mos_defaults)`` for Tier A (ir) or Tier B (raw).
+
+    Tier A (``ir``): un-schematized CktIR-exported reference netlist with optional SKY130 MOS
+    default alignment on bench copies.
+    Tier B (``raw``): unmodified upstream source SPICE (+ original libs) with zero synthetic
+    MOS default injection so native symbol-vs-raw deltas are reported transparently.
+    """
+    if golden_source == "raw":
+        if raw_golden_path is None:
+            raise ValueError("golden_source='raw' requires raw_golden_path")
+        return raw_golden_path, False
+    return proj_dir / f"{top_name}.spice", bool(pdk_root)
+
+
 def _run_paired_ngspice_op(
     proj_dir: Path,
     top_name: str,
@@ -302,11 +324,15 @@ def _run_paired_ngspice_op(
     pdk_root: str,
     remote_dir: str | None,
     corner: str = "tt",
+    golden_source: str = "ir",
+    raw_golden_path: Path | None = None,
 ) -> tuple[bool, dict[str, object]]:
     """Run paired Golden SPICE vs. Xschem-extracted SPICE DC .op parity via ngspice."""
-    golden_net = proj_dir / f"{top_name}.spice"
+    golden_net, align_mos = _resolve_golden_netlist(
+        proj_dir, top_name, golden_source=golden_source, raw_golden_path=raw_golden_path, pdk_root=pdk_root,
+    )
     if not golden_net.exists():
-        return False, {"ok": False, "summary": f"missing golden netlist: {golden_net.name}", "mismatches": []}
+        return False, {"ok": False, "golden_source": golden_source, "summary": f"missing golden netlist: {golden_net.name}", "mismatches": []}
     paired = build_paired_op_benches(
         top_name,
         golden_net.read_text(encoding="utf-8"),
@@ -314,7 +340,7 @@ def _run_paired_ngspice_op(
         pdk_root=pdk_root,
         corner=corner,
         fallback_ports=list(design.root.ports.keys()),
-        align_sky130_mos_defaults=bool(pdk_root),
+        align_sky130_mos_defaults=align_mos,
     )
     g_tb, e_tb = f"{top_name}.golden.op_tb.sp", f"{top_name}.extracted.op_tb.sp"
     g_log, e_log = f"{top_name}.golden.ngspice.log", f"{top_name}.extracted.ngspice.log"
@@ -342,7 +368,8 @@ def _run_paired_ngspice_op(
     e_txt = (proj_dir / e_log).read_text(encoding="utf-8", errors="replace") if (proj_dir / e_log).exists() else ""
     res = compare_op_parity(parse_ngspice_op_metrics(g_txt), parse_ngspice_op_metrics(e_txt))
     out = res.to_dict()
-    out["sky130_mos_defaults_aligned"] = bool(pdk_root)
+    out["golden_source"] = golden_source
+    out["sky130_mos_defaults_aligned"] = align_mos
     _attach_runner_diag(out, run_res, (proj_dir / g_log, proj_dir / e_log))
     return res.ok, out
 
@@ -359,11 +386,15 @@ def _run_paired_ngspice_ac(
     pdk_root: str,
     remote_dir: str | None,
     corner: str = "tt",
+    golden_source: str = "ir",
+    raw_golden_path: Path | None = None,
 ) -> tuple[bool, dict[str, object]]:
     """Run paired Golden SPICE vs. Xschem-extracted SPICE AC frequency-sweep parity via ngspice."""
-    golden_net = proj_dir / f"{top_name}.spice"
+    golden_net, align_mos = _resolve_golden_netlist(
+        proj_dir, top_name, golden_source=golden_source, raw_golden_path=raw_golden_path, pdk_root=pdk_root,
+    )
     if not golden_net.exists():
-        return False, {"tier": "ac", "ok": False, "summary": f"missing golden netlist: {golden_net.name}", "mismatches": []}
+        return False, {"tier": "ac", "ok": False, "golden_source": golden_source, "summary": f"missing golden netlist: {golden_net.name}", "mismatches": []}
     paired = build_paired_ac_benches(
         top_name,
         golden_net.read_text(encoding="utf-8"),
@@ -371,7 +402,7 @@ def _run_paired_ngspice_ac(
         pdk_root=pdk_root,
         corner=corner,
         fallback_ports=list(design.root.ports.keys()),
-        align_sky130_mos_defaults=bool(pdk_root),
+        align_sky130_mos_defaults=align_mos,
     )
     g_tb, e_tb = f"{top_name}.golden.ac_tb.sp", f"{top_name}.extracted.ac_tb.sp"
     g_log, e_log = f"{top_name}.golden.ac.log", f"{top_name}.extracted.ac.log"
@@ -400,7 +431,8 @@ def _run_paired_ngspice_ac(
     out = res.to_dict()
     out["input_port"] = paired.input_port
     out["output_port"] = paired.output_port
-    out["sky130_mos_defaults_aligned"] = bool(pdk_root)
+    out["golden_source"] = golden_source
+    out["sky130_mos_defaults_aligned"] = align_mos
     _attach_runner_diag(out, run_res, (proj_dir / paired.golden_table, proj_dir / paired.extracted_table))
     return res.ok, out
 
@@ -417,13 +449,17 @@ def _run_paired_ngspice_tran_once(
     pdk_root: str,
     remote_dir: str | None,
     corner: str = "tt",
+    golden_source: str = "ir",
+    raw_golden_path: Path | None = None,
     subckt_param_overrides: dict[str, dict[str, str]] | None = None,
     tag: str = "tran",
 ) -> tuple[bool, dict[str, object]]:
     """Run one paired Golden vs. Xschem-extracted transient waveform parity pass via ngspice."""
-    golden_net = proj_dir / f"{top_name}.spice"
+    golden_net, align_mos = _resolve_golden_netlist(
+        proj_dir, top_name, golden_source=golden_source, raw_golden_path=raw_golden_path, pdk_root=pdk_root,
+    )
     if not golden_net.exists():
-        return False, {"tier": "tran", "ok": False, "summary": f"missing golden netlist: {golden_net.name}", "mismatches": []}
+        return False, {"tier": "tran", "ok": False, "golden_source": golden_source, "summary": f"missing golden netlist: {golden_net.name}", "mismatches": []}
     paired = build_paired_tran_benches(
         top_name,
         golden_net.read_text(encoding="utf-8"),
@@ -433,7 +469,7 @@ def _run_paired_ngspice_tran_once(
         fallback_ports=list(design.root.ports.keys()),
         subckt_param_overrides=subckt_param_overrides,
         tag=tag,
-        align_sky130_mos_defaults=bool(pdk_root),
+        align_sky130_mos_defaults=align_mos,
     )
     g_tb, e_tb = f"{top_name}.golden.{tag}_tb.sp", f"{top_name}.extracted.{tag}_tb.sp"
     g_log, e_log = f"{top_name}.golden.{tag}.log", f"{top_name}.extracted.{tag}.log"
@@ -466,7 +502,8 @@ def _run_paired_ngspice_tran_once(
     out = res.to_dict()
     out["clock_ports"] = list(paired.clock_ports)
     out["output_ports"] = list(paired.output_ports)
-    out["sky130_mos_defaults_aligned"] = bool(pdk_root)
+    out["golden_source"] = golden_source
+    out["sky130_mos_defaults_aligned"] = align_mos
     _attach_runner_diag(out, run_res, (proj_dir / paired.golden_table, proj_dir / paired.extracted_table))
     return res.ok, out
 
@@ -480,6 +517,8 @@ def _run_paired_ngspice_parity(
     *,
     sim_tier: str = "auto",
     corner: str = "tt",
+    golden_source: str = "ir",
+    raw_golden_path: Path | None = None,
     runtime: str,
     image: str,
     ssh_target: str | None,
@@ -491,19 +530,20 @@ def _run_paired_ngspice_parity(
     if tier == "ac":
         return _run_paired_ngspice_ac(
             proj_dir, top_name, design, ext_net,
-            runtime=runtime, image=image, ssh_target=ssh_target, pdk_root=pdk_root, remote_dir=remote_dir, corner=corner,
+            runtime=runtime, image=image, ssh_target=ssh_target, pdk_root=pdk_root, remote_dir=remote_dir,
+            corner=corner, golden_source=golden_source, raw_golden_path=raw_golden_path,
         )
     if tier == "tran":
         nom_ok, nom_res = _run_paired_ngspice_tran_once(
             proj_dir, top_name, design, ext_net,
             runtime=runtime, image=image, ssh_target=ssh_target, pdk_root=pdk_root, remote_dir=remote_dir,
-            corner=corner, tag="tran",
+            corner=corner, golden_source=golden_source, raw_golden_path=raw_golden_path, tag="tran",
         )
         if "vco5g_oct_cml_latch_5g" in design.modules or top_name.lower() == "vco5g_oct_div2_quad":
             ov_ok, ov_res = _run_paired_ngspice_tran_once(
                 proj_dir, top_name, design, ext_net,
                 runtime=runtime, image=image, ssh_target=ssh_target, pdk_root=pdk_root, remote_dir=remote_dir,
-                corner=corner,
+                corner=corner, golden_source=golden_source, raw_golden_path=raw_golden_path,
                 subckt_param_overrides={"vco5g_oct_cml_latch_5g": {"wd": "20", "rlen": "6.4"}},
                 tag="tran_override",
             )
@@ -513,7 +553,8 @@ def _run_paired_ngspice_parity(
         return nom_ok, nom_res
     op_ok, op_res = _run_paired_ngspice_op(
         proj_dir, top_name, design, ext_net,
-        runtime=runtime, image=image, ssh_target=ssh_target, pdk_root=pdk_root, remote_dir=remote_dir, corner=corner,
+        runtime=runtime, image=image, ssh_target=ssh_target, pdk_root=pdk_root, remote_dir=remote_dir,
+        corner=corner, golden_source=golden_source, raw_golden_path=raw_golden_path,
     )
     op_res.setdefault("tier", "op")
     return op_ok, op_res
@@ -716,6 +757,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--sim-blocks", default=",".join(DEFAULT_SIM_BLOCKS), help="Comma-separated blocks for ngspice-47 parity.")
     ap.add_argument("--sim-tier", choices=["auto", "op", "ac", "tran"], default="auto", help="Simulation parity tier: auto (plan-tiered op/ac/tran), op, ac, or tran.")
     ap.add_argument("--corner", default="tt", help="SKY130 ngspice corner (e.g. tt, ss, ff, sf, fs).")
+    ap.add_argument("--golden-source", choices=["ir", "raw"], default="ir", help="Golden reference source: ir (Tier A Bridge Parity) or raw (Tier B End-to-End Raw-Source Parity).")
     ap.add_argument("--report-json", type=Path, default=None, help="Optional path to write structured JSON parity report.")
     ap.add_argument("--runtime", choices=["native", "docker", "podman"], default=None, help="Execution runtime override.")
     ap.add_argument("--image", default=DEFAULT_IMAGE, help="Container image for iic-osic-tools.")
@@ -769,9 +811,11 @@ def main(argv: list[str] | None = None) -> int:
             lib_paths = [*common_paths, *(args.serdes_repo / lp for lp in extra_libs if (args.serdes_repo / lp).is_file())]
             combo = bdir / "_combined.spice"
             combo.write_text("\n".join(p.read_text(encoding="utf-8") for p in [*lib_paths, sp_path]), encoding="utf-8")
+            raw_golden_path = combo
             imp_files = import_spice_file(combo, imp_dir)
             target = next((f for f in imp_files if f.name.lower() == f"{top_mod.lower()}.ckt.json"), imp_files[-1])
         else:
+            raw_golden_path = sp_path
             imp_files = import_spice_file(sp_path, imp_dir)
             target = imp_files[0]
 
@@ -883,6 +927,7 @@ def main(argv: list[str] | None = None) -> int:
                     sim_ok, sim_parity = _run_paired_ngspice_parity(
                         block_name, m_proj, mname, sub_design, ext_net,
                         sim_tier=args.sim_tier, corner=args.corner,
+                        golden_source=args.golden_source, raw_golden_path=raw_golden_path,
                         runtime=runtime, image=args.image, ssh_target=args.ssh_target,
                         pdk_root=args.pdk_root, remote_dir=rdir,
                     )
@@ -1007,6 +1052,7 @@ def main(argv: list[str] | None = None) -> int:
             sim_ok, sim_parity = _run_paired_ngspice_parity(
                 block_name, proj_dir, top_name, design, ext_net,
                 sim_tier=args.sim_tier, corner=args.corner,
+                golden_source=args.golden_source, raw_golden_path=raw_golden_path,
                 runtime=runtime, image=args.image, ssh_target=args.ssh_target,
                 pdk_root=args.pdk_root, remote_dir=rdir,
             )
@@ -1061,6 +1107,7 @@ def main(argv: list[str] | None = None) -> int:
         "runtime": runtime,
         "corner": args.corner,
         "sim_tier": args.sim_tier,
+        "golden_source": args.golden_source,
         "total": len(report),
         "passed": len(report) - failures,
         "results": report,

@@ -29,10 +29,18 @@ on:
           - op
           - ac
           - tran
+      golden_source:
+        description: "Golden reference source: ir (Tier A Bridge Parity) or raw (Tier B End-to-End Raw-Source Parity)"
+        required: true
+        default: "ir"
+        type: choice
+        options:
+          - ir
+          - raw
 
 jobs:
   sky130-ngspice-parity:
-    name: g5-sky130-sim (${{ inputs.corner }}, ${{ inputs.sim_tier }})
+    name: g5-sky130-sim (${{ inputs.corner }}, ${{ inputs.sim_tier }}, ${{ inputs.golden_source }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -73,6 +81,7 @@ jobs:
           SIM_BLOCKS: ${{ inputs.blocks }}
           CORNER: ${{ inputs.corner }}
           SIM_TIER: ${{ inputs.sim_tier }}
+          GOLDEN_SOURCE: ${{ inputs.golden_source }}
           RUNTIME: docker
           SERDES_REPO: ${{ github.workspace }}/serdes_sky130
           OUT_DIR: ${{ github.workspace }}/g5-sky130-sim-signoff
@@ -82,7 +91,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: g5-sky130-ngspice-parity-${{ inputs.corner }}-${{ inputs.sim_tier }}
+          name: g5-sky130-ngspice-parity-${{ inputs.corner }}-${{ inputs.sim_tier }}-${{ inputs.golden_source }}
           path: |
             g5-sky130-sim-signoff/g5_ngspice_parity_report.json
             g5-sky130-sim-signoff/**/*.log

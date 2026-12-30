@@ -56,6 +56,7 @@ def test_run_g5_sky130_signoff_shell_syntax_and_executable() -> None:
     assert "--report-json" in txt
     assert "--corner" in txt
     assert "--sim-tier" in txt
+    assert "--golden-source" in txt
 
 
 def test_g5_sky130_sim_workflow_is_manual_only_and_uploads_report() -> None:
@@ -68,6 +69,8 @@ def test_g5_sky130_sim_workflow_is_manual_only_and_uploads_report() -> None:
         "blocks:",
         "corner:",
         "sim_tier:",
+        "golden_source:",
+        "GOLDEN_SOURCE:",
         "docker.io/hpretl/iic-osic-tools:latest",
         "actions/upload-artifact@v4",
         "g5_ngspice_parity_report.json",
@@ -149,3 +152,105 @@ def test_run_in_eda_env_surfaces_pull_ssh_failure(tmp_path: Path, monkeypatch) -
         assert "ServerAliveInterval=15" in c
         assert "ServerAliveCountMax=4" in c
 
+
+
+def test_golden_source_cli_and_resolver_tier_a_vs_tier_b(tmp_path: Path) -> None:
+    import pytest
+
+    mod = _load_verify_module()
+    default_args = mod.parse_args([])
+    assert default_args.golden_source == "ir"
+
+    raw_args = mod.parse_args(["--golden-source", "raw"])
+    assert raw_args.golden_source == "raw"
+
+    proj = tmp_path / "proj"
+    raw_file = tmp_path / "_combined.spice"
+    ir_path, ir_align = mod._resolve_golden_netlist(
+        proj, "cp_5g_prog_pdk", golden_source="ir", raw_golden_path=raw_file, pdk_root="/foss/pdks",
+    )
+    assert ir_path == proj / "cp_5g_prog_pdk.spice"
+    assert ir_align is True
+
+    raw_path, raw_align = mod._resolve_golden_netlist(
+        proj, "cp_5g_prog_pdk", golden_source="raw", raw_golden_path=raw_file, pdk_root="/foss/pdks",
+    )
+    assert raw_path == raw_file
+    assert raw_align is False
+
+    with pytest.raises(ValueError, match="raw_golden_path"):
+        mod._resolve_golden_netlist(
+            proj, "cp_5g_prog_pdk", golden_source="raw", raw_golden_path=None, pdk_root="/foss/pdks",
+        )
+
+
+def test_tier_b_raw_golden_catches_frontend_common_mode_drift_live_ngspice(tmp_path: Path) -> None:
+    import shutil
+
+    import pytest
+
+    from cktir_eda.ngspice_parity import (
+        build_paired_op_benches,
+        compare_op_parity,
+        parse_ngspice_op_metrics,
+    )
+
+    ngspice = shutil.which("ngspice")
+    if not ngspice:
+        pytest.skip("ngspice binary not installed in environment")
+
+    # Unmodified upstream raw source with a single-device wrapper subcircuit (R=1k).
+    raw_upstream = """
+.subckt unit_res a b params: rval=1k
+R0 a b {rval}
+.ends unit_res
+
+.subckt div_top vdd out vss
+X1 vdd out unit_res rval=1k
+X2 out vss unit_res rval=1k
+.ends div_top
+"""
+    # Simulated front-end import/inlining bug that drifted R1 from 1k -> 2k in BOTH IR Golden and Xschem Extracted.
+    drifted_ir_and_extracted = """
+.subckt div_top vdd out vss
+R1 vdd out 2k
+R2 out vss 1k
+.ends div_top
+"""
+    # Faithful Xschem extraction with no front-end drift (R1=1k, R2=1k).
+    faithful_extracted = """
+.subckt div_top vdd out vss
+R1 vdd out 1k
+R2 out vss 1k
+.ends div_top
+"""
+
+    def _run_pair(golden_txt: str, ext_txt: str, tag: str):
+        paired = build_paired_op_benches(
+            "div_top", golden_txt, ext_txt, pdk_root="", align_sky130_mos_defaults=False,
+        )
+        g_tb, e_tb = tmp_path / f"{tag}_g.sp", tmp_path / f"{tag}_e.sp"
+        g_log, e_log = tmp_path / f"{tag}_g.log", tmp_path / f"{tag}_e.log"
+        g_tb.write_text(paired.golden_bench, encoding="utf-8")
+        e_tb.write_text(paired.extracted_bench, encoding="utf-8")
+        subprocess.run([ngspice, "-b", "-o", str(g_log), str(g_tb)], check=False)
+        subprocess.run([ngspice, "-b", "-o", str(e_log), str(e_tb)], check=False)
+        return compare_op_parity(
+            parse_ngspice_op_metrics(g_log.read_text(encoding="utf-8", errors="replace")),
+            parse_ngspice_op_metrics(e_log.read_text(encoding="utf-8", errors="replace")),
+        )
+
+    # Tier A (IR vs Extracted) suffers common-mode blind spot when front-end drifted both sides.
+    tier_a_drifted = _run_pair(drifted_ir_and_extracted, drifted_ir_and_extracted, "tier_a_drift")
+    assert tier_a_drifted.ok is True
+
+    # Tier B (Raw Upstream vs Extracted) catches the front-end drift immediately.
+    tier_b_drifted = _run_pair(raw_upstream, drifted_ir_and_extracted, "tier_b_drift")
+    assert tier_b_drifted.ok is False
+    assert tier_b_drifted.max_i_rel_err > 0.1
+
+    # Tier B passes cleanly when extraction is faithful to unmodified upstream raw SPICE.
+    tier_b_clean = _run_pair(raw_upstream, faithful_extracted, "tier_b_clean")
+    assert tier_b_clean.ok is True
+    assert tier_b_clean.max_v_err == 0.0
+    assert tier_b_clean.max_i_rel_err < 1e-6

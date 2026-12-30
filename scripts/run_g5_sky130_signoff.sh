@@ -11,6 +11,7 @@ BLOCKS="${BLOCKS:-tcoil_5g,ctle_5g,lf_5g,cp_v5,pfd_5g,slicer_5g,lc_vco_5g}"
 SIM_BLOCKS="${SIM_BLOCKS-${BLOCKS}}"
 SIM_TIER="${SIM_TIER:-auto}"
 CORNER="${CORNER:-tt}"
+GOLDEN_SOURCE="${GOLDEN_SOURCE:-ir}"
 RUNTIME="${RUNTIME:-docker}"
 IMAGE="${IMAGE:-docker.io/hpretl/iic-osic-tools:latest}"
 PDK_ROOT="${PDK_ROOT:-/foss/pdks}"
@@ -30,6 +31,7 @@ exec python3 "${SCRIPT_DIR}/verify_serdes_native_xschem.py" \
   --sim-blocks "${SIM_BLOCKS}" \
   --sim-tier "${SIM_TIER}" \
   --corner "${CORNER}" \
+  --golden-source "${GOLDEN_SOURCE}" \
   --runtime "${RUNTIME}" \
   --image "${IMAGE}" \
   --pdk-root "${PDK_ROOT}" \
