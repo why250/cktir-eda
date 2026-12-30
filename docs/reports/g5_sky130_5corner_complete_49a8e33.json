@@ -1,0 +1,1577 @@
+{
+  "wave2_5corner": [
+    {
+      "corner": "tt",
+      "align_sky130_mos_defaults": true,
+      "run_id": "52745892277",
+      "commit": "49a8e33",
+      "passed": 7,
+      "total": 7,
+      "blocks": [
+        {
+          "block": "tcoil_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (4/4 metrics)",
+          "golden_metrics": {
+            "s21_lf_db": -0.35330958,
+            "s21_5g_db": -0.469271418,
+            "s11_worst_db": -7.30819417,
+            "bw_3db_ghz": 10.0
+          },
+          "extracted_metrics": {
+            "s21_lf_db": -0.35330958,
+            "s21_5g_db": -0.469271418,
+            "s11_worst_db": -7.30819417,
+            "bw_3db_ghz": 10.0
+          }
+        },
+        {
+          "block": "ctle_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (5/5 metrics)",
+          "golden_metrics": {
+            "gain_lf_db": -1.79478835,
+            "gain_2p5g_db": 4.0412266,
+            "peaking_db": 8.244022769999999,
+            "idd_ma": 0.731853292,
+            "vcm_out_v": 1.60773856
+          },
+          "extracted_metrics": {
+            "gain_lf_db": -1.79478835,
+            "gain_2p5g_db": 4.0412266,
+            "peaking_db": 8.244022769999999,
+            "idd_ma": 0.731853292,
+            "vcm_out_v": 1.60773856
+          }
+        },
+        {
+          "block": "lf_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (3/3 metrics)",
+          "golden_metrics": {
+            "z_10k_dbohm": 117.776589,
+            "z_10m_dbohm": 79.9986491,
+            "spur_250m_db": -9.77412484
+          },
+          "extracted_metrics": {
+            "z_10k_dbohm": 117.776563,
+            "z_10m_dbohm": 79.998651,
+            "spur_250m_db": -9.77412484
+          }
+        },
+        {
+          "block": "cp_v5",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (9/9 metrics)",
+          "golden_metrics": {
+            "i_up": -0.000395623,
+            "idd_up": 0.0006081314,
+            "i_dn": -0.000395648,
+            "idd_dn": 0.0001703737,
+            "i_leak": 3.197442e-14,
+            "i_up_ua": -395.623,
+            "i_dn_ua": -395.648,
+            "i_leak_na": 3.197442e-05,
+            "mismatch_pct": 0.006318947617191621
+          },
+          "extracted_metrics": {
+            "i_up": -0.000395623,
+            "idd_up": 0.0006081314,
+            "i_dn": -0.000395648,
+            "idd_dn": 0.0001703737,
+            "i_leak": 1.065814e-14,
+            "i_up_ua": -395.623,
+            "i_dn_ua": -395.648,
+            "i_leak_na": 1.065814e-05,
+            "mismatch_pct": 0.006318947617191621
+          }
+        },
+        {
+          "block": "pfd_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (3/3 metrics)",
+          "golden_metrics": {
+            "up_pw_ps": 275.2661937984115,
+            "dn_pw_ps": 186.6667077712137,
+            "net_pw_ps": 88.59948602719781
+          },
+          "extracted_metrics": {
+            "up_pw_ps": 275.2661937880345,
+            "dn_pw_ps": 186.66670786253198,
+            "net_pw_ps": 88.59948592550258
+          }
+        },
+        {
+          "block": "slicer_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (2/2 metrics)",
+          "golden_metrics": {
+            "accuracy_bits": 4.0,
+            "clk_q_avg_ps": 129.12080642547846
+          },
+          "extracted_metrics": {
+            "accuracy_bits": 4.0,
+            "clk_q_avg_ps": 129.12080642547846
+          }
+        },
+        {
+          "block": "lc_vco_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (5/5 metrics)",
+          "golden_metrics": {
+            "vco_freq_ghz": 5.296657554854887,
+            "div2_freq_ghz": 2.6483309096062455,
+            "vco_vpp_diff_v": 2.71236135,
+            "div2_vpp_diff_v": 1.0876387299999999,
+            "iq_phase_deg": 270.0522715270691
+          },
+          "extracted_metrics": {
+            "vco_freq_ghz": 5.296613213482913,
+            "div2_freq_ghz": 2.648308421173339,
+            "vco_vpp_diff_v": 2.7119162070000002,
+            "div2_vpp_diff_v": 1.0876336499999997,
+            "iq_phase_deg": 270.0474328163558
+          }
+        }
+      ]
+    },
+    {
+      "corner": "tt",
+      "align_sky130_mos_defaults": false,
+      "run_id": "52695407473",
+      "commit": "50c6a97",
+      "passed": 6,
+      "total": 7,
+      "blocks": [
+        {
+          "block": "tcoil_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (4/4 metrics)",
+          "golden_metrics": {
+            "s21_lf_db": -0.35330958,
+            "s21_5g_db": -0.469271418,
+            "s11_worst_db": -7.30819417,
+            "bw_3db_ghz": 10.0
+          },
+          "extracted_metrics": {
+            "s21_lf_db": -0.35330958,
+            "s21_5g_db": -0.469271418,
+            "s11_worst_db": -7.30819417,
+            "bw_3db_ghz": 10.0
+          }
+        },
+        {
+          "block": "ctle_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (5/5 metrics)",
+          "golden_metrics": {
+            "gain_lf_db": -1.79449797,
+            "gain_2p5g_db": 4.04197111,
+            "peaking_db": 8.24475151,
+            "idd_ma": 0.731869055,
+            "vcm_out_v": 1.60773443
+          },
+          "extracted_metrics": {
+            "gain_lf_db": -1.79478835,
+            "gain_2p5g_db": 4.0412266,
+            "peaking_db": 8.244022769999999,
+            "idd_ma": 0.731853292,
+            "vcm_out_v": 1.60773856
+          }
+        },
+        {
+          "block": "lf_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (3/3 metrics)",
+          "golden_metrics": {
+            "z_10k_dbohm": 117.804158,
+            "z_10m_dbohm": 80.0181234,
+            "spur_250m_db": -9.77412484
+          },
+          "extracted_metrics": {
+            "z_10k_dbohm": 117.776563,
+            "z_10m_dbohm": 79.998651,
+            "spur_250m_db": -9.77412484
+          }
+        },
+        {
+          "block": "cp_v5",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (9/9 metrics)",
+          "golden_metrics": {
+            "i_up": -0.000395623,
+            "idd_up": 0.0006081324,
+            "i_dn": -0.000395648,
+            "idd_dn": 0.0001703737,
+            "i_leak": 2.572401e-16,
+            "i_up_ua": -395.623,
+            "i_dn_ua": -395.648,
+            "i_leak_na": 2.572401e-07,
+            "mismatch_pct": 0.006318947617191621
+          },
+          "extracted_metrics": {
+            "i_up": -0.000395623,
+            "idd_up": 0.0006081314,
+            "i_dn": -0.000395648,
+            "idd_dn": 0.0001703737,
+            "i_leak": 1.065814e-14,
+            "i_up_ua": -395.623,
+            "i_dn_ua": -395.648,
+            "i_leak_na": 1.065814e-05,
+            "mismatch_pct": 0.006318947617191621
+          }
+        },
+        {
+          "block": "pfd_5g",
+          "ok": false,
+          "summary": "BUSINESS TB FAIL (1/3 metrics)",
+          "golden_metrics": {
+            "up_pw_ps": 243.80880745062902,
+            "dn_pw_ps": 153.50704870072104,
+            "net_pw_ps": 90.30175874990796
+          },
+          "extracted_metrics": {
+            "up_pw_ps": 275.2661937880345,
+            "dn_pw_ps": 186.66670786253198,
+            "net_pw_ps": 88.59948592550258
+          }
+        },
+        {
+          "block": "slicer_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (2/2 metrics)",
+          "golden_metrics": {
+            "accuracy_bits": 4.0,
+            "clk_q_avg_ps": 1.5605401823221559
+          },
+          "extracted_metrics": {
+            "accuracy_bits": 4.0,
+            "clk_q_avg_ps": 1.5620835547348348
+          }
+        },
+        {
+          "block": "lc_vco_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (5/5 metrics)",
+          "golden_metrics": {
+            "vco_freq_ghz": 5.271744931160317,
+            "div2_freq_ghz": 2.6358786539955688,
+            "vco_vpp_diff_v": 2.6984517649999997,
+            "div2_vpp_diff_v": 1.0860939799999998,
+            "iq_phase_deg": 270.07432395090353
+          },
+          "extracted_metrics": {
+            "vco_freq_ghz": 5.272338078393261,
+            "div2_freq_ghz": 2.636164115836891,
+            "vco_vpp_diff_v": 2.699336244,
+            "div2_vpp_diff_v": 1.0862030399999998,
+            "iq_phase_deg": 270.162596337388
+          }
+        }
+      ]
+    },
+    {
+      "corner": "ss",
+      "align_sky130_mos_defaults": true,
+      "run_id": "52744346540",
+      "commit": "2491777",
+      "passed": 7,
+      "total": 7,
+      "blocks": [
+        {
+          "block": "tcoil_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (4/4 metrics)",
+          "golden_metrics": {
+            "s21_lf_db": -0.35330958,
+            "s21_5g_db": -0.469271418,
+            "s11_worst_db": -7.30819417,
+            "bw_3db_ghz": 10.0
+          },
+          "extracted_metrics": {
+            "s21_lf_db": -0.35330958,
+            "s21_5g_db": -0.469271418,
+            "s11_worst_db": -7.30819417,
+            "bw_3db_ghz": 10.0
+          }
+        },
+        {
+          "block": "ctle_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (5/5 metrics)",
+          "golden_metrics": {
+            "gain_lf_db": -1.88248167,
+            "gain_2p5g_db": 3.42198144,
+            "peaking_db": 6.8838276,
+            "idd_ma": 0.722009515,
+            "vcm_out_v": 1.45198777
+          },
+          "extracted_metrics": {
+            "gain_lf_db": -1.88248167,
+            "gain_2p5g_db": 3.42198144,
+            "peaking_db": 6.8838276,
+            "idd_ma": 0.722009515,
+            "vcm_out_v": 1.45198777
+          }
+        },
+        {
+          "block": "lf_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (3/3 metrics)",
+          "golden_metrics": {
+            "z_10k_dbohm": 117.990895,
+            "z_10m_dbohm": 80.103663,
+            "spur_250m_db": -9.97088972
+          },
+          "extracted_metrics": {
+            "z_10k_dbohm": 117.990996,
+            "z_10m_dbohm": 80.1036536,
+            "spur_250m_db": -9.97088972
+          }
+        },
+        {
+          "block": "cp_v5",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (9/9 metrics)",
+          "golden_metrics": {
+            "i_up": -0.000389188,
+            "idd_up": 0.0005914248,
+            "i_dn": -0.000389244,
+            "idd_dn": 0.0001659404,
+            "i_leak": 1.389111e-12,
+            "i_up_ua": -389.188,
+            "i_dn_ua": -389.244,
+            "i_leak_na": 0.0013891110000000002,
+            "mismatch_pct": 0.014387897722605025
+          },
+          "extracted_metrics": {
+            "i_up": -0.000389188,
+            "idd_up": 0.0005914248,
+            "i_dn": -0.000389244,
+            "idd_dn": 0.0001659404,
+            "i_leak": 1.360689e-12,
+            "i_up_ua": -389.188,
+            "i_dn_ua": -389.244,
+            "i_leak_na": 0.001360689,
+            "mismatch_pct": 0.014387897722605025
+          }
+        },
+        {
+          "block": "pfd_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (3/3 metrics)",
+          "golden_metrics": {
+            "up_pw_ps": 398.0181968931184,
+            "dn_pw_ps": 309.7147901681569,
+            "net_pw_ps": 88.30340672496146
+          },
+          "extracted_metrics": {
+            "up_pw_ps": 398.0181969456907,
+            "dn_pw_ps": 309.7147902466638,
+            "net_pw_ps": 88.30340669902688
+          }
+        },
+        {
+          "block": "slicer_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (2/2 metrics)",
+          "golden_metrics": {
+            "accuracy_bits": 4.0,
+            "clk_q_avg_ps": 38.69913765190517
+          },
+          "extracted_metrics": {
+            "accuracy_bits": 4.0,
+            "clk_q_avg_ps": 38.69913765190517
+          }
+        },
+        {
+          "block": "lc_vco_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (5/5 metrics)",
+          "golden_metrics": {
+            "vco_freq_ghz": 5.32917786755858,
+            "div2_freq_ghz": 2.664603997630785,
+            "vco_vpp_diff_v": 2.148963125,
+            "div2_vpp_diff_v": 0.7955417899999999,
+            "iq_phase_deg": 270.0940112731932
+          },
+          "extracted_metrics": {
+            "vco_freq_ghz": 5.329259664775376,
+            "div2_freq_ghz": 2.664668725102153,
+            "vco_vpp_diff_v": 2.148939866,
+            "div2_vpp_diff_v": 0.79548234,
+            "iq_phase_deg": 270.09803072302736
+          }
+        }
+      ]
+    },
+    {
+      "corner": "ss",
+      "align_sky130_mos_defaults": false,
+      "run_id": "52744339565",
+      "commit": "2491777",
+      "passed": 6,
+      "total": 7,
+      "blocks": [
+        {
+          "block": "tcoil_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (4/4 metrics)",
+          "golden_metrics": {
+            "s21_lf_db": -0.35330958,
+            "s21_5g_db": -0.469271418,
+            "s11_worst_db": -7.30819417,
+            "bw_3db_ghz": 10.0
+          },
+          "extracted_metrics": {
+            "s21_lf_db": -0.35330958,
+            "s21_5g_db": -0.469271418,
+            "s11_worst_db": -7.30819417,
+            "bw_3db_ghz": 10.0
+          }
+        },
+        {
+          "block": "ctle_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (5/5 metrics)",
+          "golden_metrics": {
+            "gain_lf_db": -1.88221281,
+            "gain_2p5g_db": 3.42264964,
+            "peaking_db": 6.88437624,
+            "idd_ma": 0.722023382,
+            "vcm_out_v": 1.45198397
+          },
+          "extracted_metrics": {
+            "gain_lf_db": -1.88248167,
+            "gain_2p5g_db": 3.42198144,
+            "peaking_db": 6.8838276,
+            "idd_ma": 0.722009515,
+            "vcm_out_v": 1.45198777
+          }
+        },
+        {
+          "block": "lf_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (3/3 metrics)",
+          "golden_metrics": {
+            "z_10k_dbohm": 117.99559,
+            "z_10m_dbohm": 80.1292053,
+            "spur_250m_db": -9.97088972
+          },
+          "extracted_metrics": {
+            "z_10k_dbohm": 117.990996,
+            "z_10m_dbohm": 80.1036536,
+            "spur_250m_db": -9.97088972
+          }
+        },
+        {
+          "block": "cp_v5",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (9/9 metrics)",
+          "golden_metrics": {
+            "i_up": -0.000389188,
+            "idd_up": 0.0005914261,
+            "i_dn": -0.000389245,
+            "idd_dn": 0.0001659403,
+            "i_leak": 4.499979e-13,
+            "i_up_ua": -389.188,
+            "i_dn_ua": -389.245,
+            "i_leak_na": 0.0004499979,
+            "mismatch_pct": 0.01464480565443035
+          },
+          "extracted_metrics": {
+            "i_up": -0.000389188,
+            "idd_up": 0.0005914248,
+            "i_dn": -0.000389244,
+            "idd_dn": 0.0001659404,
+            "i_leak": 1.360689e-12,
+            "i_up_ua": -389.188,
+            "i_dn_ua": -389.244,
+            "i_leak_na": 0.001360689,
+            "mismatch_pct": 0.014387897722605025
+          }
+        },
+        {
+          "block": "pfd_5g",
+          "ok": false,
+          "summary": "BUSINESS TB FAIL (1/3 metrics)",
+          "golden_metrics": {
+            "up_pw_ps": 341.3158325123076,
+            "dn_pw_ps": 250.5008048315311,
+            "net_pw_ps": 90.81502768077652
+          },
+          "extracted_metrics": {
+            "up_pw_ps": 398.0181969456907,
+            "dn_pw_ps": 309.7147902466638,
+            "net_pw_ps": 88.30340669902688
+          }
+        },
+        {
+          "block": "slicer_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (2/2 metrics)",
+          "golden_metrics": {
+            "accuracy_bits": 4.0,
+            "clk_q_avg_ps": 38.69472422587062
+          },
+          "extracted_metrics": {
+            "accuracy_bits": 4.0,
+            "clk_q_avg_ps": 38.69913765190517
+          }
+        },
+        {
+          "block": "lc_vco_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (5/5 metrics)",
+          "golden_metrics": {
+            "vco_freq_ghz": 5.328655239280891,
+            "div2_freq_ghz": 2.664311092458191,
+            "vco_vpp_diff_v": 2.149072342,
+            "div2_vpp_diff_v": 0.7949491999999998,
+            "iq_phase_deg": 270.0658603765426
+          },
+          "extracted_metrics": {
+            "vco_freq_ghz": 5.329259664775376,
+            "div2_freq_ghz": 2.664668725102153,
+            "vco_vpp_diff_v": 2.148939866,
+            "div2_vpp_diff_v": 0.79548234,
+            "iq_phase_deg": 270.09803072302736
+          }
+        }
+      ]
+    },
+    {
+      "corner": "ff",
+      "align_sky130_mos_defaults": true,
+      "run_id": "52745875285",
+      "commit": "49a8e33",
+      "passed": 7,
+      "total": 7,
+      "blocks": [
+        {
+          "block": "tcoil_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (4/4 metrics)",
+          "golden_metrics": {
+            "s21_lf_db": -0.35330958,
+            "s21_5g_db": -0.469271418,
+            "s11_worst_db": -7.30819417,
+            "bw_3db_ghz": 10.0
+          },
+          "extracted_metrics": {
+            "s21_lf_db": -0.35330958,
+            "s21_5g_db": -0.469271418,
+            "s11_worst_db": -7.30819417,
+            "bw_3db_ghz": 10.0
+          }
+        },
+        {
+          "block": "ctle_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (5/5 metrics)",
+          "golden_metrics": {
+            "gain_lf_db": -2.17351877,
+            "gain_2p5g_db": 3.83451352,
+            "peaking_db": 9.2493017,
+            "idd_ma": 0.619905107,
+            "vcm_out_v": 1.79311822
+          },
+          "extracted_metrics": {
+            "gain_lf_db": -2.17351877,
+            "gain_2p5g_db": 3.83451352,
+            "peaking_db": 9.2493017,
+            "idd_ma": 0.619905107,
+            "vcm_out_v": 1.79311822
+          }
+        },
+        {
+          "block": "lf_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (3/3 metrics)",
+          "golden_metrics": {
+            "z_10k_dbohm": 117.565841,
+            "z_10m_dbohm": 79.9080335,
+            "spur_250m_db": -9.60787029
+          },
+          "extracted_metrics": {
+            "z_10k_dbohm": 117.565959,
+            "z_10m_dbohm": 79.9080298,
+            "spur_250m_db": -9.60787029
+          }
+        },
+        {
+          "block": "cp_v5",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (9/9 metrics)",
+          "golden_metrics": {
+            "i_up": -0.000399078,
+            "idd_up": 0.0006190201,
+            "i_dn": -0.000399077,
+            "idd_dn": 0.0001741436,
+            "i_leak": 4.902745e-13,
+            "i_up_ua": -399.078,
+            "i_dn_ua": -399.077,
+            "i_leak_na": 0.0004902744999999999,
+            "mismatch_pct": 0.00025057789526133017
+          },
+          "extracted_metrics": {
+            "i_up": -0.000399078,
+            "idd_up": 0.0006190201,
+            "i_dn": -0.000399077,
+            "idd_dn": 0.0001741436,
+            "i_leak": 4.618528e-13,
+            "i_up_ua": -399.078,
+            "i_dn_ua": -399.077,
+            "i_leak_na": 0.0004618528,
+            "mismatch_pct": 0.00025057789526133017
+          }
+        },
+        {
+          "block": "pfd_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (3/3 metrics)",
+          "golden_metrics": {
+            "up_pw_ps": 207.3175344593245,
+            "dn_pw_ps": 120.89126044088955,
+            "net_pw_ps": 86.42627401843495
+          },
+          "extracted_metrics": {
+            "up_pw_ps": 207.31753542038348,
+            "dn_pw_ps": 120.89125508077821,
+            "net_pw_ps": 86.42628033960526
+          }
+        },
+        {
+          "block": "slicer_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (2/2 metrics)",
+          "golden_metrics": {
+            "accuracy_bits": 4.0,
+            "clk_q_avg_ps": 84.89589890831037
+          },
+          "extracted_metrics": {
+            "accuracy_bits": 4.0,
+            "clk_q_avg_ps": 84.89589884660808
+          }
+        },
+        {
+          "block": "lc_vco_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (5/5 metrics)",
+          "golden_metrics": {
+            "vco_freq_ghz": 5.167440327841958,
+            "div2_freq_ghz": 2.5837224853914615,
+            "vco_vpp_diff_v": 3.28225311,
+            "div2_vpp_diff_v": 1.32244878,
+            "iq_phase_deg": 270.0604047366882
+          },
+          "extracted_metrics": {
+            "vco_freq_ghz": 5.1674572929545,
+            "div2_freq_ghz": 2.5837312130890298,
+            "vco_vpp_diff_v": 3.282247556,
+            "div2_vpp_diff_v": 1.32244418,
+            "iq_phase_deg": 270.0566047867082
+          }
+        }
+      ]
+    },
+    {
+      "corner": "ff",
+      "align_sky130_mos_defaults": false,
+      "run_id": "52745883557",
+      "commit": "49a8e33",
+      "passed": 6,
+      "total": 7,
+      "blocks": [
+        {
+          "block": "tcoil_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (4/4 metrics)",
+          "golden_metrics": {
+            "s21_lf_db": -0.35330958,
+            "s21_5g_db": -0.469271418,
+            "s11_worst_db": -7.30819417,
+            "bw_3db_ghz": 10.0
+          },
+          "extracted_metrics": {
+            "s21_lf_db": -0.35330958,
+            "s21_5g_db": -0.469271418,
+            "s11_worst_db": -7.30819417,
+            "bw_3db_ghz": 10.0
+          }
+        },
+        {
+          "block": "ctle_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (5/5 metrics)",
+          "golden_metrics": {
+            "gain_lf_db": -2.17321734,
+            "gain_2p5g_db": 3.83527658,
+            "peaking_db": 9.25010945,
+            "idd_ma": 0.619919059,
+            "vcm_out_v": 1.7931147
+          },
+          "extracted_metrics": {
+            "gain_lf_db": -2.17351877,
+            "gain_2p5g_db": 3.83451352,
+            "peaking_db": 9.2493017,
+            "idd_ma": 0.619905107,
+            "vcm_out_v": 1.79311822
+          }
+        },
+        {
+          "block": "lf_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (3/3 metrics)",
+          "golden_metrics": {
+            "z_10k_dbohm": 117.588806,
+            "z_10m_dbohm": 79.9241695,
+            "spur_250m_db": -9.60787029
+          },
+          "extracted_metrics": {
+            "z_10k_dbohm": 117.565959,
+            "z_10m_dbohm": 79.9080298,
+            "spur_250m_db": -9.60787029
+          }
+        },
+        {
+          "block": "cp_v5",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (9/9 metrics)",
+          "golden_metrics": {
+            "i_up": -0.000399079,
+            "idd_up": 0.0006190208,
+            "i_dn": -0.000399077,
+            "idd_dn": 0.0001741434,
+            "i_leak": 4.601694e-13,
+            "i_up_ua": -399.079,
+            "i_dn_ua": -399.077,
+            "i_leak_na": 0.0004601694,
+            "mismatch_pct": 0.000501155162644215
+          },
+          "extracted_metrics": {
+            "i_up": -0.000399078,
+            "idd_up": 0.0006190201,
+            "i_dn": -0.000399077,
+            "idd_dn": 0.0001741436,
+            "i_leak": 4.618528e-13,
+            "i_up_ua": -399.078,
+            "i_dn_ua": -399.077,
+            "i_leak_na": 0.0004618528,
+            "mismatch_pct": 0.00025057789526133017
+          }
+        },
+        {
+          "block": "pfd_5g",
+          "ok": false,
+          "summary": "BUSINESS TB FAIL (1/3 metrics)",
+          "golden_metrics": {
+            "up_pw_ps": 189.61377245056906,
+            "dn_pw_ps": 101.9634947239879,
+            "net_pw_ps": 87.65027772658115
+          },
+          "extracted_metrics": {
+            "up_pw_ps": 207.31753542038348,
+            "dn_pw_ps": 120.89125508077821,
+            "net_pw_ps": 86.42628033960526
+          }
+        },
+        {
+          "block": "slicer_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (2/2 metrics)",
+          "golden_metrics": {
+            "accuracy_bits": 4.0,
+            "clk_q_avg_ps": 84.8752080386612
+          },
+          "extracted_metrics": {
+            "accuracy_bits": 4.0,
+            "clk_q_avg_ps": 84.89589884660808
+          }
+        },
+        {
+          "block": "lc_vco_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (5/5 metrics)",
+          "golden_metrics": {
+            "vco_freq_ghz": 5.1674063551039735,
+            "div2_freq_ghz": 2.5837046186544876,
+            "vco_vpp_diff_v": 3.2824879019999997,
+            "div2_vpp_diff_v": 1.3224767400000002,
+            "iq_phase_deg": 270.05192754625295
+          },
+          "extracted_metrics": {
+            "vco_freq_ghz": 5.1674572929545,
+            "div2_freq_ghz": 2.5837312130890298,
+            "vco_vpp_diff_v": 3.282247556,
+            "div2_vpp_diff_v": 1.32244418,
+            "iq_phase_deg": 270.0566047867082
+          }
+        }
+      ]
+    },
+    {
+      "corner": "sf",
+      "align_sky130_mos_defaults": true,
+      "run_id": "52744374406",
+      "commit": "2491777",
+      "passed": 7,
+      "total": 7,
+      "blocks": [
+        {
+          "block": "tcoil_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (4/4 metrics)",
+          "golden_metrics": {
+            "s21_lf_db": -0.35330958,
+            "s21_5g_db": -0.469271418,
+            "s11_worst_db": -7.30819417,
+            "bw_3db_ghz": 10.0
+          },
+          "extracted_metrics": {
+            "s21_lf_db": -0.35330958,
+            "s21_5g_db": -0.469271418,
+            "s11_worst_db": -7.30819417,
+            "bw_3db_ghz": 10.0
+          }
+        },
+        {
+          "block": "ctle_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (5/5 metrics)",
+          "golden_metrics": {
+            "gain_lf_db": -1.7315431,
+            "gain_2p5g_db": 4.30682256,
+            "peaking_db": 8.72908841,
+            "idd_ma": 1.09545591,
+            "vcm_out_v": 1.51238738
+          },
+          "extracted_metrics": {
+            "gain_lf_db": -1.7315431,
+            "gain_2p5g_db": 4.30682256,
+            "peaking_db": 8.72908841,
+            "idd_ma": 1.09545591,
+            "vcm_out_v": 1.51238738
+          }
+        },
+        {
+          "block": "lf_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (3/3 metrics)",
+          "golden_metrics": {
+            "z_10k_dbohm": 117.532722,
+            "z_10m_dbohm": 80.0016305,
+            "spur_250m_db": -9.77412484
+          },
+          "extracted_metrics": {
+            "z_10k_dbohm": 117.532692,
+            "z_10m_dbohm": 80.001632,
+            "spur_250m_db": -9.77412484
+          }
+        },
+        {
+          "block": "cp_v5",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (9/9 metrics)",
+          "golden_metrics": {
+            "i_up": -0.000398587,
+            "idd_up": 0.0006162252,
+            "i_dn": -0.000398624,
+            "idd_dn": 0.0001732313,
+            "i_leak": 2.4869e-14,
+            "i_up_ua": -398.587,
+            "i_dn_ua": -398.62399999999997,
+            "i_leak_na": 2.4869e-05,
+            "mismatch_pct": 0.009282360629742003
+          },
+          "extracted_metrics": {
+            "i_up": -0.000398587,
+            "idd_up": 0.0006162252,
+            "i_dn": -0.000398624,
+            "idd_dn": 0.0001732313,
+            "i_leak": 1.065814e-14,
+            "i_up_ua": -398.587,
+            "i_dn_ua": -398.62399999999997,
+            "i_leak_na": 1.065814e-05,
+            "mismatch_pct": 0.009282360629742003
+          }
+        },
+        {
+          "block": "pfd_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (3/3 metrics)",
+          "golden_metrics": {
+            "up_pw_ps": 281.3298325987812,
+            "dn_pw_ps": 190.78206360500087,
+            "net_pw_ps": 90.54776899378034
+          },
+          "extracted_metrics": {
+            "up_pw_ps": 281.32983456788054,
+            "dn_pw_ps": 190.7820656947991,
+            "net_pw_ps": 90.54776887308145
+          }
+        },
+        {
+          "block": "slicer_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (2/2 metrics)",
+          "golden_metrics": {
+            "accuracy_bits": 4.0,
+            "clk_q_avg_ps": 25.514949156224567
+          },
+          "extracted_metrics": {
+            "accuracy_bits": 4.0,
+            "clk_q_avg_ps": 25.51505363913029
+          }
+        },
+        {
+          "block": "lc_vco_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (5/5 metrics)",
+          "golden_metrics": {
+            "vco_freq_ghz": 5.339558492268465,
+            "div2_freq_ghz": 2.6698288865746234,
+            "vco_vpp_diff_v": 2.884180674,
+            "div2_vpp_diff_v": 1.14109766,
+            "iq_phase_deg": 270.0412264381727
+          },
+          "extracted_metrics": {
+            "vco_freq_ghz": 5.339619928938416,
+            "div2_freq_ghz": 2.6698424085974217,
+            "vco_vpp_diff_v": 2.884047998,
+            "div2_vpp_diff_v": 1.1410043,
+            "iq_phase_deg": 270.0719879192362
+          }
+        }
+      ]
+    },
+    {
+      "corner": "sf",
+      "align_sky130_mos_defaults": false,
+      "run_id": "52744367597",
+      "commit": "2491777",
+      "passed": 6,
+      "total": 7,
+      "blocks": [
+        {
+          "block": "tcoil_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (4/4 metrics)",
+          "golden_metrics": {
+            "s21_lf_db": -0.35330958,
+            "s21_5g_db": -0.469271418,
+            "s11_worst_db": -7.30819417,
+            "bw_3db_ghz": 10.0
+          },
+          "extracted_metrics": {
+            "s21_lf_db": -0.35330958,
+            "s21_5g_db": -0.469271418,
+            "s11_worst_db": -7.30819417,
+            "bw_3db_ghz": 10.0
+          }
+        },
+        {
+          "block": "ctle_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (5/5 metrics)",
+          "golden_metrics": {
+            "gain_lf_db": -1.73123216,
+            "gain_2p5g_db": 4.30760854,
+            "peaking_db": 8.72987938,
+            "idd_ma": 1.09548694,
+            "vcm_out_v": 1.51237925
+          },
+          "extracted_metrics": {
+            "gain_lf_db": -1.7315431,
+            "gain_2p5g_db": 4.30682256,
+            "peaking_db": 8.72908841,
+            "idd_ma": 1.09545591,
+            "vcm_out_v": 1.51238738
+          }
+        },
+        {
+          "block": "lf_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (3/3 metrics)",
+          "golden_metrics": {
+            "z_10k_dbohm": 117.559226,
+            "z_10m_dbohm": 80.0207028,
+            "spur_250m_db": -9.77412484
+          },
+          "extracted_metrics": {
+            "z_10k_dbohm": 117.532692,
+            "z_10m_dbohm": 80.001632,
+            "spur_250m_db": -9.77412484
+          }
+        },
+        {
+          "block": "cp_v5",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (9/9 metrics)",
+          "golden_metrics": {
+            "i_up": -0.000398587,
+            "idd_up": 0.000616226,
+            "i_dn": -0.000398624,
+            "idd_dn": 0.0001732312,
+            "i_leak": 1.048762e-16,
+            "i_up_ua": -398.587,
+            "i_dn_ua": -398.62399999999997,
+            "i_leak_na": 1.048762e-07,
+            "mismatch_pct": 0.009282360629742003
+          },
+          "extracted_metrics": {
+            "i_up": -0.000398587,
+            "idd_up": 0.0006162252,
+            "i_dn": -0.000398624,
+            "idd_dn": 0.0001732313,
+            "i_leak": 1.065814e-14,
+            "i_up_ua": -398.587,
+            "i_dn_ua": -398.62399999999997,
+            "i_leak_na": 1.065814e-05,
+            "mismatch_pct": 0.009282360629742003
+          }
+        },
+        {
+          "block": "pfd_5g",
+          "ok": false,
+          "summary": "BUSINESS TB FAIL (1/3 metrics)",
+          "golden_metrics": {
+            "up_pw_ps": 250.32166006899138,
+            "dn_pw_ps": 158.29538868084927,
+            "net_pw_ps": 92.0262713881421
+          },
+          "extracted_metrics": {
+            "up_pw_ps": 281.32983456788054,
+            "dn_pw_ps": 190.7820656947991,
+            "net_pw_ps": 90.54776887308145
+          }
+        },
+        {
+          "block": "slicer_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (2/2 metrics)",
+          "golden_metrics": {
+            "accuracy_bits": 4.0,
+            "clk_q_avg_ps": 25.509748689180217
+          },
+          "extracted_metrics": {
+            "accuracy_bits": 4.0,
+            "clk_q_avg_ps": 25.51505363913029
+          }
+        },
+        {
+          "block": "lc_vco_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (5/5 metrics)",
+          "golden_metrics": {
+            "vco_freq_ghz": 5.3392926391336655,
+            "div2_freq_ghz": 2.6697018708005382,
+            "vco_vpp_diff_v": 2.884226904,
+            "div2_vpp_diff_v": 1.14098737,
+            "iq_phase_deg": 269.9631209428992
+          },
+          "extracted_metrics": {
+            "vco_freq_ghz": 5.339619928938416,
+            "div2_freq_ghz": 2.6698424085974217,
+            "vco_vpp_diff_v": 2.884047998,
+            "div2_vpp_diff_v": 1.1410043,
+            "iq_phase_deg": 270.0719879192362
+          }
+        }
+      ]
+    },
+    {
+      "corner": "fs",
+      "align_sky130_mos_defaults": true,
+      "run_id": "52744388344",
+      "commit": "2491777",
+      "passed": 7,
+      "total": 7,
+      "blocks": [
+        {
+          "block": "tcoil_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (4/4 metrics)",
+          "golden_metrics": {
+            "s21_lf_db": -0.35330958,
+            "s21_5g_db": -0.469271418,
+            "s11_worst_db": -7.30819417,
+            "bw_3db_ghz": 10.0
+          },
+          "extracted_metrics": {
+            "s21_lf_db": -0.35330958,
+            "s21_5g_db": -0.469271418,
+            "s11_worst_db": -7.30819417,
+            "bw_3db_ghz": 10.0
+          }
+        },
+        {
+          "block": "ctle_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (5/5 metrics)",
+          "golden_metrics": {
+            "gain_lf_db": -2.64119254,
+            "gain_2p5g_db": 2.49755501,
+            "peaking_db": 7.1278847899999995,
+            "idd_ma": 0.473582884,
+            "vcm_out_v": 1.67554779
+          },
+          "extracted_metrics": {
+            "gain_lf_db": -2.64119254,
+            "gain_2p5g_db": 2.49755502,
+            "peaking_db": 7.1278848,
+            "idd_ma": 0.473582884,
+            "vcm_out_v": 1.67554779
+          }
+        },
+        {
+          "block": "lf_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (3/3 metrics)",
+          "golden_metrics": {
+            "z_10k_dbohm": 118.018053,
+            "z_10m_dbohm": 79.9984633,
+            "spur_250m_db": -9.77412484
+          },
+          "extracted_metrics": {
+            "z_10k_dbohm": 118.018025,
+            "z_10m_dbohm": 79.9984654,
+            "spur_250m_db": -9.77412484
+          }
+        },
+        {
+          "block": "cp_v5",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (9/9 metrics)",
+          "golden_metrics": {
+            "i_up": -0.000392532,
+            "idd_up": 0.0005981098,
+            "i_dn": -0.000392507,
+            "idd_dn": 0.0001672147,
+            "i_leak": 2.4869e-14,
+            "i_up_ua": -392.53200000000004,
+            "i_dn_ua": -392.507,
+            "i_leak_na": 2.4869e-05,
+            "mismatch_pct": 0.006369110324458826
+          },
+          "extracted_metrics": {
+            "i_up": -0.000392532,
+            "idd_up": 0.0005981098,
+            "i_dn": -0.000392507,
+            "idd_dn": 0.0001672147,
+            "i_leak": 1.065814e-14,
+            "i_up_ua": -392.53200000000004,
+            "i_dn_ua": -392.507,
+            "i_leak_na": 1.065814e-05,
+            "mismatch_pct": 0.006369110324458826
+          }
+        },
+        {
+          "block": "pfd_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (3/3 metrics)",
+          "golden_metrics": {
+            "up_pw_ps": 279.0482628472168,
+            "dn_pw_ps": 193.0302313067217,
+            "net_pw_ps": 86.01803154049504
+          },
+          "extracted_metrics": {
+            "up_pw_ps": 279.0482629512389,
+            "dn_pw_ps": 193.0302311652391,
+            "net_pw_ps": 86.01803178599977
+          }
+        },
+        {
+          "block": "slicer_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (2/2 metrics)",
+          "golden_metrics": {
+            "accuracy_bits": 4.0,
+            "clk_q_avg_ps": 1.5262248521382653
+          },
+          "extracted_metrics": {
+            "accuracy_bits": 4.0,
+            "clk_q_avg_ps": 1.5262248521382653
+          }
+        },
+        {
+          "block": "lc_vco_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (5/5 metrics)",
+          "golden_metrics": {
+            "vco_freq_ghz": 5.279742514591187,
+            "div2_freq_ghz": 2.639827209574892,
+            "vco_vpp_diff_v": 2.3342905060000003,
+            "div2_vpp_diff_v": 1.00704701,
+            "iq_phase_deg": 270.07216228637776
+          },
+          "extracted_metrics": {
+            "vco_freq_ghz": 5.279788455443059,
+            "div2_freq_ghz": 2.639885533843797,
+            "vco_vpp_diff_v": 2.3346797390000003,
+            "div2_vpp_diff_v": 1.0070539699999999,
+            "iq_phase_deg": 269.9885836784759
+          }
+        }
+      ]
+    },
+    {
+      "corner": "fs",
+      "align_sky130_mos_defaults": false,
+      "run_id": "52744381518",
+      "commit": "2491777",
+      "passed": 6,
+      "total": 7,
+      "blocks": [
+        {
+          "block": "tcoil_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (4/4 metrics)",
+          "golden_metrics": {
+            "s21_lf_db": -0.35330958,
+            "s21_5g_db": -0.469271418,
+            "s11_worst_db": -7.30819417,
+            "bw_3db_ghz": 10.0
+          },
+          "extracted_metrics": {
+            "s21_lf_db": -0.35330958,
+            "s21_5g_db": -0.469271418,
+            "s11_worst_db": -7.30819417,
+            "bw_3db_ghz": 10.0
+          }
+        },
+        {
+          "block": "ctle_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (5/5 metrics)",
+          "golden_metrics": {
+            "gain_lf_db": -2.64093315,
+            "gain_2p5g_db": 2.49819002,
+            "peaking_db": 7.12841802,
+            "idd_ma": 0.47359031300000004,
+            "vcm_out_v": 1.67554584
+          },
+          "extracted_metrics": {
+            "gain_lf_db": -2.64119254,
+            "gain_2p5g_db": 2.49755502,
+            "peaking_db": 7.1278848,
+            "idd_ma": 0.473582884,
+            "vcm_out_v": 1.67554779
+          }
+        },
+        {
+          "block": "lf_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (3/3 metrics)",
+          "golden_metrics": {
+            "z_10k_dbohm": 118.046807,
+            "z_10m_dbohm": 80.0183588,
+            "spur_250m_db": -9.77412484
+          },
+          "extracted_metrics": {
+            "z_10k_dbohm": 118.018025,
+            "z_10m_dbohm": 79.9984654,
+            "spur_250m_db": -9.77412484
+          }
+        },
+        {
+          "block": "cp_v5",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (9/9 metrics)",
+          "golden_metrics": {
+            "i_up": -0.000392533,
+            "idd_up": 0.0005981111,
+            "i_dn": -0.000392508,
+            "idd_dn": 0.0001672147,
+            "i_leak": 6.327743e-16,
+            "i_up_ua": -392.53299999999996,
+            "i_dn_ua": -392.50800000000004,
+            "i_leak_na": 6.327743000000001e-07,
+            "mismatch_pct": 0.0063690940982598235
+          },
+          "extracted_metrics": {
+            "i_up": -0.000392532,
+            "idd_up": 0.0005981098,
+            "i_dn": -0.000392507,
+            "idd_dn": 0.0001672147,
+            "i_leak": 1.065814e-14,
+            "i_up_ua": -392.53200000000004,
+            "i_dn_ua": -392.507,
+            "i_leak_na": 1.065814e-05,
+            "mismatch_pct": 0.006369110324458826
+          }
+        },
+        {
+          "block": "pfd_5g",
+          "ok": false,
+          "summary": "BUSINESS TB FAIL (1/3 metrics)",
+          "golden_metrics": {
+            "up_pw_ps": 246.5256308265612,
+            "dn_pw_ps": 158.76462731559678,
+            "net_pw_ps": 87.76100351096441
+          },
+          "extracted_metrics": {
+            "up_pw_ps": 279.0482629512389,
+            "dn_pw_ps": 193.0302311652391,
+            "net_pw_ps": 86.01803178599977
+          }
+        },
+        {
+          "block": "slicer_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (2/2 metrics)",
+          "golden_metrics": {
+            "accuracy_bits": 4.0,
+            "clk_q_avg_ps": 1.5268343908954831
+          },
+          "extracted_metrics": {
+            "accuracy_bits": 4.0,
+            "clk_q_avg_ps": 1.5262248521382653
+          }
+        },
+        {
+          "block": "lc_vco_5g",
+          "ok": true,
+          "summary": "BUSINESS TB PASS (5/5 metrics)",
+          "golden_metrics": {
+            "vco_freq_ghz": 5.2796661585722955,
+            "div2_freq_ghz": 2.639857505545049,
+            "vco_vpp_diff_v": 2.334056364,
+            "div2_vpp_diff_v": 1.00705007,
+            "iq_phase_deg": 270.10477609964653
+          },
+          "extracted_metrics": {
+            "vco_freq_ghz": 5.279788455443059,
+            "div2_freq_ghz": 2.639885533843797,
+            "vco_vpp_diff_v": 2.3346797390000003,
+            "div2_vpp_diff_v": 1.0070539699999999,
+            "iq_phase_deg": 269.9885836784759
+          }
+        }
+      ]
+    }
+  ],
+  "raw_unmasked_tt": {
+    "run_id": "52745094460",
+    "commit": "1b57838",
+    "golden_mode": "raw",
+    "sky130_mos_defaults_aligned": false,
+    "passed": 7,
+    "total": 7,
+    "blocks": [
+      {
+        "block": "tcoil_5g",
+        "top_module": "hs_tcoil_m5m4_em",
+        "ok": true,
+        "tier": "ac",
+        "summary": "AC PARITY PASS (61 pts, max_dMag=0dB, max_dPhase=0deg)"
+      },
+      {
+        "block": "ctle_5g",
+        "top_module": "serdes_rx_ctle_shunt_5g_w3_pdk",
+        "ok": true,
+        "tier": "ac",
+        "summary": "AC PARITY PASS (61 pts, max_dMag=0.002525dB, max_dPhase=0.005678deg)"
+      },
+      {
+        "block": "lf_5g",
+        "top_module": "lf_5g_prog_pdk",
+        "ok": true,
+        "tier": "ac",
+        "summary": "AC PARITY PASS (61 pts, max_dMag=0.004678dB, max_dPhase=0.01583deg)"
+      },
+      {
+        "block": "cp_v5",
+        "top_module": "cp_5g_prog_pdk",
+        "ok": true,
+        "tier": "op",
+        "summary": "OP PARITY PASS (11V/11I, max_dV=0V, max_dI_rel=0.007%)"
+      },
+      {
+        "block": "pfd_5g",
+        "top_module": "pfd_5g_prog_pdk",
+        "ok": true,
+        "tier": "op",
+        "summary": "OP PARITY PASS (11V/11I, max_dV=0V, max_dI_rel=0.021%)"
+      },
+      {
+        "block": "slicer_5g",
+        "top_module": "serdes_rx_dt_slicer_5g",
+        "ok": true,
+        "tier": "op",
+        "summary": "OP PARITY PASS (13V/13I, max_dV=0V, max_dI_rel=0.020%)"
+      },
+      {
+        "block": "lc_vco_5g",
+        "top_module": "vco5g_lc_div2_oct_pdk",
+        "ok": true,
+        "tier": "op",
+        "summary": "OP PARITY PASS (13V/13I, max_dV=0V, max_dI_rel=0.008%)"
+      }
+    ]
+  },
+  "offline_12_block_audit": {
+    "serdes_commit": "a941169",
+    "total": 12,
+    "svs_passed": 12,
+    "total_sheets": 98,
+    "blocks": [
+      {
+        "block": "lc_vco_5g",
+        "top_module": "vco5g_lc_div2_oct_pdk",
+        "svs_equivalent": true,
+        "sheet_count": 7,
+        "collision_count": 0,
+        "label_collision_count": 2,
+        "isolated_device_count": 0,
+        "wrapper_box_count": 0,
+        "min_upstream_wire_preserved_ratio": 1.0,
+        "subckt_pin_mismatch_count": 0,
+        "reanchor_fallback_count": 0
+      },
+      {
+        "block": "sspd_5g",
+        "top_module": "sspd_5g_pdk",
+        "svs_equivalent": true,
+        "sheet_count": 10,
+        "collision_count": 0,
+        "label_collision_count": 30,
+        "isolated_device_count": 9,
+        "wrapper_box_count": 0,
+        "min_upstream_wire_preserved_ratio": 1.0,
+        "subckt_pin_mismatch_count": 0,
+        "reanchor_fallback_count": 0
+      },
+      {
+        "block": "div_ab_5g",
+        "top_module": "pll_div_ab_5g_v2",
+        "svs_equivalent": true,
+        "sheet_count": 12,
+        "collision_count": 0,
+        "label_collision_count": 26,
+        "isolated_device_count": 0,
+        "wrapper_box_count": 0,
+        "min_upstream_wire_preserved_ratio": 1.0,
+        "subckt_pin_mismatch_count": 4,
+        "reanchor_fallback_count": 36
+      },
+      {
+        "block": "pfd_5g",
+        "top_module": "pfd_5g_prog_pdk",
+        "svs_equivalent": true,
+        "sheet_count": 1,
+        "collision_count": 0,
+        "label_collision_count": 20,
+        "isolated_device_count": 3,
+        "wrapper_box_count": 0,
+        "min_upstream_wire_preserved_ratio": 1.0,
+        "subckt_pin_mismatch_count": 0,
+        "reanchor_fallback_count": 0
+      },
+      {
+        "block": "cp_v5",
+        "top_module": "cp_5g_prog_pdk",
+        "svs_equivalent": true,
+        "sheet_count": 1,
+        "collision_count": 0,
+        "label_collision_count": 14,
+        "isolated_device_count": 1,
+        "wrapper_box_count": 0,
+        "min_upstream_wire_preserved_ratio": 1.0,
+        "subckt_pin_mismatch_count": 0,
+        "reanchor_fallback_count": 0
+      },
+      {
+        "block": "lf_5g",
+        "top_module": "lf_5g_prog_pdk",
+        "svs_equivalent": true,
+        "sheet_count": 1,
+        "collision_count": 0,
+        "label_collision_count": 12,
+        "isolated_device_count": 4,
+        "wrapper_box_count": 0,
+        "min_upstream_wire_preserved_ratio": 1.0,
+        "subckt_pin_mismatch_count": 0,
+        "reanchor_fallback_count": 0
+      },
+      {
+        "block": "ctle_5g",
+        "top_module": "serdes_rx_ctle_shunt_5g_w3_pdk",
+        "svs_equivalent": true,
+        "sheet_count": 5,
+        "collision_count": 0,
+        "label_collision_count": 3,
+        "isolated_device_count": 0,
+        "wrapper_box_count": 0,
+        "min_upstream_wire_preserved_ratio": 1.0,
+        "subckt_pin_mismatch_count": 0,
+        "reanchor_fallback_count": 6
+      },
+      {
+        "block": "pi_v4_5g",
+        "top_module": "serdes_rx_pi_4ph_iq_8ph",
+        "svs_equivalent": true,
+        "sheet_count": 24,
+        "collision_count": 0,
+        "label_collision_count": 29,
+        "isolated_device_count": 4,
+        "wrapper_box_count": 0,
+        "min_upstream_wire_preserved_ratio": 1.0,
+        "subckt_pin_mismatch_count": 0,
+        "reanchor_fallback_count": 34
+      },
+      {
+        "block": "slicer_5g",
+        "top_module": "serdes_rx_dt_slicer_5g",
+        "svs_equivalent": true,
+        "sheet_count": 5,
+        "collision_count": 0,
+        "label_collision_count": 1,
+        "isolated_device_count": 0,
+        "wrapper_box_count": 0,
+        "min_upstream_wire_preserved_ratio": 1.0,
+        "subckt_pin_mismatch_count": 2,
+        "reanchor_fallback_count": 2
+      },
+      {
+        "block": "ldo_hv18",
+        "top_module": "serdes_pll_supply_hv18_v2_cur_probe",
+        "svs_equivalent": true,
+        "sheet_count": 30,
+        "collision_count": 0,
+        "label_collision_count": 8,
+        "isolated_device_count": 0,
+        "wrapper_box_count": 0,
+        "min_upstream_wire_preserved_ratio": 1.0,
+        "subckt_pin_mismatch_count": 15,
+        "reanchor_fallback_count": 7
+      },
+      {
+        "block": "tcoil_5g",
+        "top_module": "hs_tcoil_m5m4_em",
+        "svs_equivalent": true,
+        "sheet_count": 1,
+        "collision_count": 0,
+        "label_collision_count": 0,
+        "isolated_device_count": 0,
+        "wrapper_box_count": 0,
+        "min_upstream_wire_preserved_ratio": 1.0,
+        "subckt_pin_mismatch_count": 0,
+        "reanchor_fallback_count": 0
+      },
+      {
+        "block": "hs_esd_5g",
+        "top_module": "hbm_source_2kv",
+        "svs_equivalent": true,
+        "sheet_count": 1,
+        "collision_count": 0,
+        "label_collision_count": 0,
+        "isolated_device_count": 0,
+        "wrapper_box_count": 0,
+        "min_upstream_wire_preserved_ratio": 1.0,
+        "subckt_pin_mismatch_count": 0,
+        "reanchor_fallback_count": 0
+      }
+    ]
+  }
+}
