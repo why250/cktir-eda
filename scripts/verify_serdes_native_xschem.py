@@ -96,6 +96,11 @@ DEFAULT_SERDES_BLOCKS: tuple[str, ...] = tuple(t.block for t in SERDES_TASKS)
 DEFAULT_SIM_BLOCKS: tuple[str, ...] = ("ctle_5g", "slicer_5g", "cp_v5")
 _TASK_BY_NAME: dict[str, SerdesTaskSpec] = {t.block.lower(): t for t in SERDES_TASKS}
 _TASK_BY_NAME.update({f"sky130_serdes_{t.block}".lower(): t for t in SERDES_TASKS})
+_EXTRA_SUBMODULE_TASKS: tuple[SerdesTaskSpec, ...] = (
+    SerdesTaskSpec("div2_quad_5g", "analog/pll/vco_5g/spice/lc_5g_div2_oct_pdk.spice", "vco5g_oct_div2_quad"),
+)
+_TASK_BY_NAME.update({t.block.lower(): t for t in _EXTRA_SUBMODULE_TASKS})
+_GEOM_BLOCK_ALIAS: dict[str, str] = {"div2_quad_5g": "lc_vco_5g"}
 
 
 _SSH_BASE_OPTS: tuple[str, ...] = (
@@ -309,6 +314,7 @@ def _run_paired_ngspice_op(
         pdk_root=pdk_root,
         corner=corner,
         fallback_ports=list(design.root.ports.keys()),
+        align_sky130_mos_defaults=bool(pdk_root),
     )
     g_tb, e_tb = f"{top_name}.golden.op_tb.sp", f"{top_name}.extracted.op_tb.sp"
     g_log, e_log = f"{top_name}.golden.ngspice.log", f"{top_name}.extracted.ngspice.log"
@@ -336,6 +342,7 @@ def _run_paired_ngspice_op(
     e_txt = (proj_dir / e_log).read_text(encoding="utf-8", errors="replace") if (proj_dir / e_log).exists() else ""
     res = compare_op_parity(parse_ngspice_op_metrics(g_txt), parse_ngspice_op_metrics(e_txt))
     out = res.to_dict()
+    out["sky130_mos_defaults_aligned"] = bool(pdk_root)
     _attach_runner_diag(out, run_res, (proj_dir / g_log, proj_dir / e_log))
     return res.ok, out
 
@@ -364,6 +371,7 @@ def _run_paired_ngspice_ac(
         pdk_root=pdk_root,
         corner=corner,
         fallback_ports=list(design.root.ports.keys()),
+        align_sky130_mos_defaults=bool(pdk_root),
     )
     g_tb, e_tb = f"{top_name}.golden.ac_tb.sp", f"{top_name}.extracted.ac_tb.sp"
     g_log, e_log = f"{top_name}.golden.ac.log", f"{top_name}.extracted.ac.log"
@@ -392,6 +400,7 @@ def _run_paired_ngspice_ac(
     out = res.to_dict()
     out["input_port"] = paired.input_port
     out["output_port"] = paired.output_port
+    out["sky130_mos_defaults_aligned"] = bool(pdk_root)
     _attach_runner_diag(out, run_res, (proj_dir / paired.golden_table, proj_dir / paired.extracted_table))
     return res.ok, out
 
@@ -424,6 +433,7 @@ def _run_paired_ngspice_tran_once(
         fallback_ports=list(design.root.ports.keys()),
         subckt_param_overrides=subckt_param_overrides,
         tag=tag,
+        align_sky130_mos_defaults=bool(pdk_root),
     )
     g_tb, e_tb = f"{top_name}.golden.{tag}_tb.sp", f"{top_name}.extracted.{tag}_tb.sp"
     g_log, e_log = f"{top_name}.golden.{tag}.log", f"{top_name}.extracted.{tag}.log"
@@ -456,6 +466,7 @@ def _run_paired_ngspice_tran_once(
     out = res.to_dict()
     out["clock_ports"] = list(paired.clock_ports)
     out["output_ports"] = list(paired.output_ports)
+    out["sky130_mos_defaults_aligned"] = bool(pdk_root)
     _attach_runner_diag(out, run_res, (proj_dir / paired.golden_table, proj_dir / paired.extracted_table))
     return res.ok, out
 
@@ -593,7 +604,8 @@ def _detect_runtime(preferred: str | None) -> str:
 
 
 def _discover_block_geom_dir(serdes_repo: Path, block_name: str) -> Path | None:
-    cand = serdes_repo / "docs" / "schematics" / "cktir_flow" / block_name
+    eff_name = _GEOM_BLOCK_ALIAS.get(block_name.lower(), block_name)
+    cand = serdes_repo / "docs" / "schematics" / "cktir_flow" / eff_name
     if cand.is_dir() and any(cand.glob("*.geom.json")):
         return cand
     return None
