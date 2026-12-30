@@ -100,3 +100,24 @@ def test_sky130_varactor_and_mim_avoid_double_multiplier_and_cp_prints_per_op() 
     assert "op\nlet i_up = -i(Vctrl)\nlet idd_up = -i(Vdd)\nprint i_up idd_up" in cp_pair.golden_bench
     assert "op\nlet i_dn = i(Vctrl)\nlet idd_dn = -i(Vdd)\nprint i_dn idd_dn" in cp_pair.golden_bench
     assert "op\nlet i_leak = abs(i(Vctrl))\nprint i_leak" in cp_pair.golden_bench
+
+
+def test_slicer_clk_q_requires_expected_polarity_and_skips_edge0() -> None:
+    # Edge 0 (0.78ns) tips early (false 0ps if naive); edges 1..3 flip polarity at +80ps, +90ps, +100ps.
+    rows: list[str] = []
+    edges = [0.78e-9, 1.58e-9, 2.38e-9, 3.18e-9]
+    expected = [1, 0, 1, 0]
+    true_d = [0.0, 80e-12, 90e-12, 100e-12]
+    for i in range(720):
+        t = i * 5e-12
+        clk = 1.95 if any(e <= t < e + 0.38e-9 for e in edges) else 0.0
+        # Default latched state holds previous bit until tr + true_d[idx].
+        bit = 1
+        for idx, e in enumerate(edges):
+            if t >= e + true_d[idx]:
+                bit = expected[idx]
+        qp, qn = (1.95, 0.0) if bit == 1 else (0.0, 1.95)
+        rows.append(f"{t:.6e} {clk:.4f} {qp:.4f} {qn:.4f}")
+    m = parse_business_metrics("slicer_5g", {"slicer_5g.dat": "\n".join(rows)}, corner="ff")
+    assert m["accuracy_bits"] == 4.0
+    assert 87.0 <= m["clk_q_avg_ps"] <= 96.0
