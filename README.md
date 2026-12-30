@@ -92,7 +92,7 @@ All 16 `(source EDA -> CktIR -> target EDA -> re-import)` pairs pass `L1` (`1-WL
 
 ## Roadmap
 
-See **[`docs/ROADMAP.md`](docs/ROADMAP.md)** for the single-page active plan (**Phase 1:** `Track 1A` `XschemBackend` usability & native `xschem -n -s -q` extraction gates `G1`–`G5`, `Track 1B` clean-room `.icproj.json -> ModuleGeometryPlan v2` coordinate reader; **Phase 2+ deferred:** cross-PDK `gm/Id` re-sizing and Spectre/CDL bridges).
+See **[`docs/ACCEPTANCE_STANDARD.md`](docs/ACCEPTANCE_STANDARD.md)** for the canonical cross-EDA / cross-PDK two-tier simulation acceptance standard (**Tier A** Bridge Parity + **Tier B** End-to-End Raw-Source Parity), and **[`docs/ROADMAP.md`](docs/ROADMAP.md)** for the single-page active plan (**Phase 1:** `Track 1A` `XschemBackend` usability & native `xschem -n -s -q` extraction gates `G1`–`G5`, `Track 1B` clean-room `.icproj.json -> ModuleGeometryPlan v2` coordinate reader; **Phase 2+ deferred:** cross-PDK `gm/Id` re-sizing and Spectre/CDL bridges).
 
 - **Post-`v0.5.0` (`main`)**:
   - **$10\mathbb{Z}^2$ Sketch Lockfile & Xschem Grid Integration (`#35`–`#37`)**: 2× scaling of `cktir-flow` $10\mathbb{Z}^2$ geometry onto native Xschem grid, wiring `12/12` SKY130 SerDes 5G and `8/8` SG13G2 FPLL Sketch lockfiles into the live Pages showcase.
