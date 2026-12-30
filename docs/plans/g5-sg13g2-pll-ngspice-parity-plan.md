@@ -1,6 +1,6 @@
 # Gate G5 Plan: Live IHP SG13G2 2.4 GHz LC-VCO FPLL Native Xschem & `ngspice` Parity Sign-Off
 
-**Status**: **Gate 1 (Python SVS) & Gate 2 (Readability / Dual-Engine Pages) COMPLETE (`8/8` on `why250/cktir-eda#69`, `why250/cktir-flow#255`, `why250/SG13G2_2.4GHz_LC_VCO_FPLL#1`)**; **Gate 3 (Native Xschem CLI) & Gate 4 (`G5-A` / `G5-B` Live IHP SG13G2 `ngspice` Parity) PLANNED**  
+**Status**: **Gate 1 (Native CLI Extraction) Pre-Check PASS (`8/8`, `#net=0`; 4/8 SVS equiv, 4/8 `$SUB` vs `SUB!` pin)** · **Gate 2 (Human Readability `G2-A` / `G2-B`) BLOCKED / NOT PASSED** *(top-8 `flow_score=100.0` was measured on abstract SVGs only; child subcircuits still lack `.geom.json` lockfiles and native `sg13g2_pr` Xschem GUI inspection failed human readability review)* · **Gate 4 (`G5-A` / `G5-B` Simulation Parity) Pre-Check Smoke ONLY** *(cannot sign off until Gate 2 closes)*  
 **Benchmark**: `why250/SG13G2_2.4GHz_LC_VCO_FPLL` (**Public Tier-1 Gold**, **Set A — Blind Reference-Paired**, `IHP SG13G2` 130 nm BiCMOS, `VDD = 1.2 V`)  
 **Scope**: Close Gates 3 and 4 for all **8 SG13G2 PLL modules**:  
 `Raw SG13G2 SPICE -> CktIR -> cktir-flow (.geom.json) -> cktir-eda (Native Xschem Project) -> Native xschem -n -s -q + ngspice Tier A/B Parity`
@@ -11,10 +11,10 @@
 
 | Gate (`ACCEPTANCE_STANDARD.md`) | Current Status | Remaining Gap to Close |
 | --- | --- | --- |
-| **Gate 1 — Structural Equivalence** | **Partial**: `8/8` Python `verify_xschem_extraction` `1-WL SVS == EQUIVALENT` (`#69`, `#72`) | Run **native** `xschem -n -s -q` (`rc == 0`) with real IHP `sg13g2_pr` symbols and verify flattened `1-WL SVS` on extracted `*.xschem.spice` |
-| **Gate 2 — Human Readability** | **DONE**: `8/8` lockfiles (`0` audit violations, `0` aesthetic warnings, `flow_score = 100.0`) + dual-engine `cktir-flow` / `analog-canvas` gallery & Pages tab live | Keep `collision_count == 0` and `isolated_device_count == 0` under native `xschem --svg` export |
-| **Gate 3 — Native Tool Inspectability** | **PENDING** | Verify real Xschem open, hierarchical `e`-key drill-down (`PHASE_FREQ_DET`, `PFD_CP_LF`, `LC_VCO`, `LC_VCO_FPLL`), zero `#net` floating warnings, and native SVG/PNG export |
-| **Gate 4 — Two-Tier Simulation Parity (`G5-A` + `G5-B`)** | **PENDING** | Execute paired Golden vs. Xschem-extracted `ngspice` parity across IHP SG13G2 corners (`mos_tt/ss/ff/sf/fs`, `res_typ`, `cap_typ`) for Tier A (`--golden-source ir`) and Tier B (`--golden-source raw` + real business TBs) |
+| **Gate 1 — Structural Equivalence** | **Pre-check PASS**: `8/8` native `xschem -n -s -q -x` (`rc=0`, `#net=0`) + exact dev/net counts (`4/8` SVS equiv; `4/8` differ only in Magic `$SUB` annotation vs. native `rppd` 3rd pin `SUB!`) | Reconcile `$SUB` vs. 3rd-pin `SUB!` SVS normalization cleanly and re-run after Gate 2 layout updates |
+| **Gate 2 — Human Readability (`G2-A` + `G2-B`, Hard Blocker)** | **BLOCKED / NOT PASSED**: top-8 abstract SVG lockfiles (`flow_score=100.0`) exist, **but** child subcircuits lack `.geom.json` (falling back to minimal grid) and native `sg13g2_pr` Xschem GUI inspection showed poor readability | 1. **`G2-A`:** Author visually approved `ModuleGeometryPlan v2` for child subcircuits (zero fallback grid).<br>2. **`G2-B`:** Re-layout/polish inside **native Xschem with real `sg13g2_pr` ink-bounds**, export side-by-side blind comparison PNGs vs. upstream `xschem/**/*.sch`, and obtain maintainer visual sign-off |
+| **Gate 3 — Native Tool Inspectability** | **Partial**: ERC-clean clickable GUI TBs (`8/8` `xschem_rc=0`, `ngspice_rc=0`) + `LC_VCO_FPLL.sch` built via `xschem_gui_tb.py` | Re-verify `e`-key drill-down, clean symbol rendering, and zero `#net` warnings after Gate 2 polish |
+| **Gate 4 — Two-Tier Simulation Parity (`G5-A` + `G5-B`)** | **Smoke Only (Hold Sign-Off Until `G2` Closes)**: `39/40` unseeded (`40/40` w/ nodeset on `PFD_CP_LF [sf]`) + `LC_VCO` `2.42 GHz` tran (`0.0388%` / `0.134 mV`) | Re-run full `tt/ss/ff` Tier A + Tier B business TBs **only after** `G2-A` & `G2-B` pass and lockfiles freeze |
 
 ---
 
