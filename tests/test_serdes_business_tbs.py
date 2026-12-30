@@ -60,3 +60,43 @@ CKTIR_BIZ_END
     assert abs(vm["vco_freq_ghz"] - 5.0) < 0.05
     assert abs(vm["div2_freq_ghz"] - 2.5) < 0.05
     assert abs(vm["iq_phase_deg"] - 90.0) < 5.0
+
+
+def test_sky130_varactor_and_mim_avoid_double_multiplier_and_cp_prints_per_op() -> None:
+    from cktir.model import Device
+
+    from cktir_eda.xschem_pdk import resolve_xschem_device_symbol
+
+    var_dev = Device(
+        "Xvarp",
+        "cap",
+        "",
+        {"P": "vp", "N": "vctrl", "SUB": "vss"},
+        params={"md": "sky130_fd_pr__cap_var_lvt", "w": "{var_w}", "l": "{var_l}", "vm": "{var_m}"},
+    )
+    var_spec = resolve_xschem_device_symbol(var_dev, pdk="sky130")
+    keys = [a.split("=", 1)[0] for a in var_spec.attrs]
+    assert "VM" in keys
+    assert "vm" not in keys
+    assert "m" not in keys
+    fmt_attr = next(a for a in var_spec.attrs if a.startswith("format="))
+    assert "VM=@VM" in fmt_attr and "m=@VM" not in fmt_attr
+
+    mim_dev = Device(
+        "C1",
+        "cap",
+        "",
+        {"P": "vp", "N": "vss"},
+        params={"md": "sky130_fd_pr__cap_mim_m3_1", "w": "6", "l": "6", "m": "3"},
+    )
+    mim_spec = resolve_xschem_device_symbol(mim_dev, pdk="sky130")
+    mkeys = [a.split("=", 1)[0] for a in mim_spec.attrs]
+    assert "MF" in mkeys and "m" not in mkeys
+    mfmt = next(a for a in mim_spec.attrs if a.startswith("format="))
+    assert "MF=@MF" in mfmt and "m=@MF" not in mfmt
+
+    cp_sp = ".subckt cp_5g_prog_pdk up up_b dn dn_b ibias icp_sel0 icp_sel1 cp_en vctrl vdd vss\nR1 vss vss 1\n.ends\n"
+    cp_pair = build_paired_business_tb("cp_v5", cp_sp, cp_sp, pdk_root="/foss/pdks", corner="tt")
+    assert "op\nlet i_up = -i(Vctrl)\nlet idd_up = -i(Vdd)\nprint i_up idd_up" in cp_pair.golden_bench
+    assert "op\nlet i_dn = i(Vctrl)\nlet idd_dn = -i(Vdd)\nprint i_dn idd_dn" in cp_pair.golden_bench
+    assert "op\nlet i_leak = abs(i(Vctrl))\nprint i_leak" in cp_pair.golden_bench
