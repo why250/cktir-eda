@@ -29,6 +29,14 @@ on:
           - op
           - ac
           - tran
+      golden_mode:
+        description: "Golden SPICE source (ir or raw untouched serdes_sky130)"
+        required: false
+        default: "ir"
+        type: choice
+        options:
+          - ir
+          - raw
 
 jobs:
   sky130-ngspice-parity:
@@ -73,6 +81,7 @@ jobs:
           SIM_BLOCKS: ${{ inputs.blocks }}
           CORNER: ${{ inputs.corner }}
           SIM_TIER: ${{ inputs.sim_tier }}
+          GOLDEN_MODE: ${{ inputs.golden_mode || 'ir' }}
           RUNTIME: docker
           SERDES_REPO: ${{ github.workspace }}/serdes_sky130
           OUT_DIR: ${{ github.workspace }}/g5-sky130-sim-signoff
@@ -82,7 +91,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: g5-sky130-ngspice-parity-${{ inputs.corner }}-${{ inputs.sim_tier }}
+          name: g5-sky130-ngspice-parity-${{ inputs.corner }}-${{ inputs.sim_tier }}-${{ inputs.golden_mode || 'ir' }}
           path: |
             g5-sky130-sim-signoff/g5_ngspice_parity_report.json
             g5-sky130-sim-signoff/**/*.log

@@ -32,6 +32,8 @@ def test_verify_script_supports_corner_sim_tier_and_report_json(tmp_path: Path) 
             "tcoil_5g,lc_vco_5g",
             "--sim-tier",
             "tran",
+            "--golden-mode",
+            "raw",
             "--corner",
             "ss",
             "--report-json",
@@ -40,6 +42,7 @@ def test_verify_script_supports_corner_sim_tier_and_report_json(tmp_path: Path) 
         ]
     )
     assert args.sim_tier == "tran"
+    assert args.golden_mode == "raw"
     assert args.corner == "ss"
     assert args.report_json == report_path
     assert args.lockfile_modules_only is True
@@ -68,6 +71,7 @@ def test_g5_sky130_sim_workflow_is_manual_only_and_uploads_report() -> None:
         "blocks:",
         "corner:",
         "sim_tier:",
+        "golden_mode:",
         "docker.io/hpretl/iic-osic-tools:latest",
         "actions/upload-artifact@v4",
         "g5_ngspice_parity_report.json",

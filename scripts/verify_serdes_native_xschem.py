@@ -302,9 +302,11 @@ def _run_paired_ngspice_op(
     pdk_root: str,
     remote_dir: str | None,
     corner: str = "tt",
+    golden_net_override: Path | None = None,
+    golden_mode: str = "ir",
 ) -> tuple[bool, dict[str, object]]:
     """Run paired Golden SPICE vs. Xschem-extracted SPICE DC .op parity via ngspice."""
-    golden_net = proj_dir / f"{top_name}.spice"
+    golden_net = golden_net_override if golden_net_override is not None else (proj_dir / f"{top_name}.spice")
     if not golden_net.exists():
         return False, {"ok": False, "summary": f"missing golden netlist: {golden_net.name}", "mismatches": []}
     paired = build_paired_op_benches(
@@ -342,6 +344,7 @@ def _run_paired_ngspice_op(
     e_txt = (proj_dir / e_log).read_text(encoding="utf-8", errors="replace") if (proj_dir / e_log).exists() else ""
     res = compare_op_parity(parse_ngspice_op_metrics(g_txt), parse_ngspice_op_metrics(e_txt))
     out = res.to_dict()
+    out["golden_mode"] = golden_mode
     out["sky130_mos_defaults_aligned"] = bool(pdk_root)
     _attach_runner_diag(out, run_res, (proj_dir / g_log, proj_dir / e_log))
     return res.ok, out
@@ -359,9 +362,11 @@ def _run_paired_ngspice_ac(
     pdk_root: str,
     remote_dir: str | None,
     corner: str = "tt",
+    golden_net_override: Path | None = None,
+    golden_mode: str = "ir",
 ) -> tuple[bool, dict[str, object]]:
     """Run paired Golden SPICE vs. Xschem-extracted SPICE AC frequency-sweep parity via ngspice."""
-    golden_net = proj_dir / f"{top_name}.spice"
+    golden_net = golden_net_override if golden_net_override is not None else (proj_dir / f"{top_name}.spice")
     if not golden_net.exists():
         return False, {"tier": "ac", "ok": False, "summary": f"missing golden netlist: {golden_net.name}", "mismatches": []}
     paired = build_paired_ac_benches(
@@ -400,6 +405,7 @@ def _run_paired_ngspice_ac(
     out = res.to_dict()
     out["input_port"] = paired.input_port
     out["output_port"] = paired.output_port
+    out["golden_mode"] = golden_mode
     out["sky130_mos_defaults_aligned"] = bool(pdk_root)
     _attach_runner_diag(out, run_res, (proj_dir / paired.golden_table, proj_dir / paired.extracted_table))
     return res.ok, out
@@ -419,9 +425,11 @@ def _run_paired_ngspice_tran_once(
     corner: str = "tt",
     subckt_param_overrides: dict[str, dict[str, str]] | None = None,
     tag: str = "tran",
+    golden_net_override: Path | None = None,
+    golden_mode: str = "ir",
 ) -> tuple[bool, dict[str, object]]:
     """Run one paired Golden vs. Xschem-extracted transient waveform parity pass via ngspice."""
-    golden_net = proj_dir / f"{top_name}.spice"
+    golden_net = golden_net_override if golden_net_override is not None else (proj_dir / f"{top_name}.spice")
     if not golden_net.exists():
         return False, {"tier": "tran", "ok": False, "summary": f"missing golden netlist: {golden_net.name}", "mismatches": []}
     paired = build_paired_tran_benches(
@@ -466,6 +474,7 @@ def _run_paired_ngspice_tran_once(
     out = res.to_dict()
     out["clock_ports"] = list(paired.clock_ports)
     out["output_ports"] = list(paired.output_ports)
+    out["golden_mode"] = golden_mode
     out["sky130_mos_defaults_aligned"] = bool(pdk_root)
     _attach_runner_diag(out, run_res, (proj_dir / paired.golden_table, proj_dir / paired.extracted_table))
     return res.ok, out
@@ -485,19 +494,22 @@ def _run_paired_ngspice_parity(
     ssh_target: str | None,
     pdk_root: str,
     remote_dir: str | None,
+    golden_net_override: Path | None = None,
+    golden_mode: str = "ir",
 ) -> tuple[bool, dict[str, object]]:
     """Dispatch Gate G5 paired ngspice parity across op, ac, or tran (+ subckt param-override) tiers."""
     tier = select_parity_tier(block_name, top_name) if sim_tier == "auto" else sim_tier
     if tier == "ac":
         return _run_paired_ngspice_ac(
             proj_dir, top_name, design, ext_net,
-            runtime=runtime, image=image, ssh_target=ssh_target, pdk_root=pdk_root, remote_dir=remote_dir, corner=corner,
+            runtime=runtime, image=image, ssh_target=ssh_target, pdk_root=pdk_root, remote_dir=remote_dir,
+            corner=corner, golden_net_override=golden_net_override, golden_mode=golden_mode,
         )
     if tier == "tran":
         nom_ok, nom_res = _run_paired_ngspice_tran_once(
             proj_dir, top_name, design, ext_net,
             runtime=runtime, image=image, ssh_target=ssh_target, pdk_root=pdk_root, remote_dir=remote_dir,
-            corner=corner, tag="tran",
+            corner=corner, tag="tran", golden_net_override=golden_net_override, golden_mode=golden_mode,
         )
         if "vco5g_oct_cml_latch_5g" in design.modules or top_name.lower() == "vco5g_oct_div2_quad":
             ov_ok, ov_res = _run_paired_ngspice_tran_once(
@@ -505,7 +517,7 @@ def _run_paired_ngspice_parity(
                 runtime=runtime, image=image, ssh_target=ssh_target, pdk_root=pdk_root, remote_dir=remote_dir,
                 corner=corner,
                 subckt_param_overrides={"vco5g_oct_cml_latch_5g": {"wd": "20", "rlen": "6.4"}},
-                tag="tran_override",
+                tag="tran_override", golden_net_override=golden_net_override, golden_mode=golden_mode,
             )
             nom_res["param_override"] = ov_res
             nom_ok = nom_ok and ov_ok
@@ -513,7 +525,8 @@ def _run_paired_ngspice_parity(
         return nom_ok, nom_res
     op_ok, op_res = _run_paired_ngspice_op(
         proj_dir, top_name, design, ext_net,
-        runtime=runtime, image=image, ssh_target=ssh_target, pdk_root=pdk_root, remote_dir=remote_dir, corner=corner,
+        runtime=runtime, image=image, ssh_target=ssh_target, pdk_root=pdk_root, remote_dir=remote_dir,
+        corner=corner, golden_net_override=golden_net_override, golden_mode=golden_mode,
     )
     op_res.setdefault("tier", "op")
     return op_ok, op_res
@@ -715,6 +728,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--blocks", default="all", help="Comma-separated block names or 'all'.")
     ap.add_argument("--sim-blocks", default=",".join(DEFAULT_SIM_BLOCKS), help="Comma-separated blocks for ngspice-47 parity.")
     ap.add_argument("--sim-tier", choices=["auto", "op", "ac", "tran"], default="auto", help="Simulation parity tier: auto (plan-tiered op/ac/tran), op, ac, or tran.")
+    ap.add_argument("--golden-mode", choices=["ir", "raw"], default="ir", help="Golden netlist source: 'ir' (cktir SpiceBackend output) or 'raw' (untouched serdes_sky130 source SPICE).")
     ap.add_argument("--corner", default="tt", help="SKY130 ngspice corner (e.g. tt, ss, ff, sf, fs).")
     ap.add_argument("--report-json", type=Path, default=None, help="Optional path to write structured JSON parity report.")
     ap.add_argument("--runtime", choices=["native", "docker", "podman"], default=None, help="Execution runtime override.")
@@ -769,9 +783,11 @@ def main(argv: list[str] | None = None) -> int:
             lib_paths = [*common_paths, *(args.serdes_repo / lp for lp in extra_libs if (args.serdes_repo / lp).is_file())]
             combo = bdir / "_combined.spice"
             combo.write_text("\n".join(p.read_text(encoding="utf-8") for p in [*lib_paths, sp_path]), encoding="utf-8")
+            raw_golden: Path | None = combo
             imp_files = import_spice_file(combo, imp_dir)
             target = next((f for f in imp_files if f.name.lower() == f"{top_mod.lower()}.ckt.json"), imp_files[-1])
         else:
+            raw_golden = sp_path
             imp_files = import_spice_file(sp_path, imp_dir)
             target = imp_files[0]
 
@@ -885,6 +901,8 @@ def main(argv: list[str] | None = None) -> int:
                         sim_tier=args.sim_tier, corner=args.corner,
                         runtime=runtime, image=args.image, ssh_target=args.ssh_target,
                         pdk_root=args.pdk_root, remote_dir=rdir,
+                        golden_net_override=raw_golden if args.golden_mode == "raw" else None,
+                        golden_mode=args.golden_mode,
                     )
                 drill_errs = check_xschem_drilldown_integrity(m_proj, mname)
                 g5_issues = list(drill_errs)
@@ -1009,6 +1027,8 @@ def main(argv: list[str] | None = None) -> int:
                 sim_tier=args.sim_tier, corner=args.corner,
                 runtime=runtime, image=args.image, ssh_target=args.ssh_target,
                 pdk_root=args.pdk_root, remote_dir=rdir,
+                golden_net_override=raw_golden if args.golden_mode == "raw" else None,
+                golden_mode=args.golden_mode,
             )
 
         drill_errs = check_xschem_drilldown_integrity(proj_dir, top_name)
@@ -1061,6 +1081,7 @@ def main(argv: list[str] | None = None) -> int:
         "runtime": runtime,
         "corner": args.corner,
         "sim_tier": args.sim_tier,
+        "golden_mode": args.golden_mode,
         "total": len(report),
         "passed": len(report) - failures,
         "results": report,
