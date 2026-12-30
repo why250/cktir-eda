@@ -4,6 +4,24 @@
 
 ---
 
+## 0. Ultimate Validation Mission & Four Mandatory Gates
+
+> **The "Lean-Proof" Problem of LLM Analog IC Design:** Just as Lean can formally verify a proof that no human can read, LLMs can synthesize SPICE netlists that pass simulation yet cannot be audited, trusted, or signed off by analog engineers.
+
+**Canonical Tri-Repo Mission** (shared across `why250/cktir`, `why250/cktir-flow`, and `why250/cktir-eda`; see [`why250/cktir/docs/architecture.md`](https://github.com/why250/cktir/blob/main/docs/architecture.md#tri-repository-ultimate-mission-the-lean-proof-gap)):
+
+- **Allowed Input Boundary:** **Pure text netlist only** (`.spice` / `.cir` / `.cdl`) + target PDK + business simulation specs. Original schematic coordinates (`.sch` / `.icproj.json`) must **never** leak into the compilation input; if an upstream repo ships human-drawn schematics, they are used strictly post-hoc for blind readability comparison.
+- **Required Deliverable:** A real native EDA project (e.g., Xschem `.sch` / `.sym` / `xschemrc` + runnable testbenches) that a human engineer can open, inspect, modify, and sign off.
+
+A benchmark project passes end-to-end validation **only** when it clears all **four mandatory gates**:
+
+1. **Structural Equivalence:** Native EDA CLI netlist extraction (`rc == 0`) + flattened `1-WL SVS == EQUIVALENT`, with zero silent fallbacks or floating/disconnected nets.
+2. **Human Readability:** Clean hierarchy decomposition, recognizable analog/RF semantic blocks (differential pairs, mirrors, bias chains, folded arrays), clear left-to-right signal flow, zero overlaps/collisions, and zero isolated devices.
+3. **Native Tool Inspectability:** Opens cleanly in the real EDA tool (e.g., Xschem), supports full hierarchical drill-down (`e`-key) to leaf modules, and exports clean visuals and netlists.
+4. **Reproducible Business Specs:** Passes the Two-Tier Simulation Parity Gate (`Tier A` Bridge Parity + `Tier B` Raw-Source & Business-Spec Testbenches) across target process corners with transparent reporting of any native PDK parameter deltas.
+
+---
+
 ## 1. Universal Two-Tier Simulation Parity Gate (`Tier A` + `Tier B`)
 
 No EDA bridge or benchmark project is considered simulation-verified on `returncode == 0` alone. Every sign-off follows a **two-tier paired simulation parity standard** that separates fast bridge-layer fault isolation from airtight end-to-end proof:
@@ -55,7 +73,51 @@ To keep iteration fast and reproducible without deferring catchable bugs to slow
 
 ---
 
-## 4. Current Project Instantiations
+## 4. Benchmark Sets, Dual Verification Tracks & Project Selection Rubric
 
-- **SKY130 SerDes 5G (`why250/serdes_sky130`)**: Instantiated as **Gate G5-A / G5-B** in [`docs/plans/g5-sky130-ngspice-parity-plan.md`](plans/g5-sky130-ngspice-parity-plan.md) — **Tier A (`G5-A`) CLOSED** (`35/35` across 5 corners + `div2_quad_5g` `tran` + `param_override` PASS in [`docs/reports/g5_sky130_ngspice_parity_175e84c.md`](reports/g5_sky130_ngspice_parity_175e84c.md)); **Tier B (`G5-B`, `--golden-mode raw` + real business TBs)** archived in [`docs/reports/g5_sky130_tier_b_raw_and_business_tbs_50c6a97.md`](reports/g5_sky130_tier_b_raw_and_business_tbs_50c6a97.md) (Wave 1 `35/35` + `div2_quad_5g` `1/1` aligned; Wave 2 `7/7` aligned / `6/7` unmasked with honest `+32 ps` `pfd_5g` delta).
-- **Active Milestone Tracking**: [`docs/ROADMAP.md`](ROADMAP.md).
+As the ecosystem scales to validate many open-source and industrial projects, every candidate benchmark is classified using the following **A/B Benchmark Sets**, **Dual Verification Tracks**, and **5-Dimension Selection Rubric**.
+
+### 4.1 Two Complementary Benchmark Sets
+
+| Set | Definition | Input Discipline | Primary Validation Purpose |
+| --- | --- | --- | --- |
+| **Set A — Reference-Paired Blind Benchmark** | Real open-source projects that **ship human-drawn schematics** alongside netlists & testbenches | **Strict zero-leakage:** strip all coordinates and feed **pure netlist only** | Proves **zero drift** against human engineering standards—comparing both electrical business specs (`Tier B`) and schematic readability/hierarchy side-by-side against the original human project |
+| **Set B — Netlist-Only Field Benchmark** | Real open-source or **LLM-generated netlist-only** projects with no prior schematic | Pure text netlist + business specs | Proves **real-world zero-to-one closure**—turning an uninspectable text netlist into a human-auditable, signoff-ready EDA project |
+
+### 4.2 Admission Red Lines & Dual Verification Tracks
+
+1. **Explicit Verification Track Assignment (Do Not Mix):**
+   - **Public CI Track (Open-Source Mainline):** Built on open PDKs (`SKY130`, `IHP SG13G2`, `GF180MCU`) and open simulators (`ngspice` / `Xyce` in `hpretl/iic-osic-tools`), fully reproducible in GitHub Actions CI.
+   - **Private Commercial Track (Optional Local/Private):** Commercial PDKs and proprietary EDA/simulators (e.g., Virtuoso, Spectre, HSPICE, commercial CDL) executed privately by maintainers under the **exact same 4-gate + Tier A/B standard**. **Hard NDA / Apache-2.0 Boundary:** public repos host only generic frontend/backend/mapping adapters—never vendor proprietary models, PDK symbols, or NDA netlists.
+2. **Clean Zero-Leakage Netlist Input:** A coordinate-free text netlist (`.spice` / `.cir` / `.cdl`) must be obtainable cleanly without relying on opaque GUI-only binary state.
+3. **Pinned Reproducibility & License Hygiene:** Pin an exact Git commit SHA. `Apache-2.0` / `MIT` / `BSD` projects may be referenced freely; `GPL` / `AGPL` / unspecified-license projects are **never vendored into Git** (ephemeral CI `git clone` only).
+
+### 4.3 Five-Dimension Project Selection Rubric
+
+Evaluate every candidate across five orthogonal dimensions before admitting it to a tier:
+
+1. **Benchmark Set Balance (`Set A` vs. `Set B`):** Pair blind human-reference benchmarks (`Set A`) with true netlist-only / LLM-generated projects (`Set B`).
+2. **Pre-Sim Business Loop Completeness:**
+   - *Full Pre-Sim Closed Loop (`Tier-1` eligible):* Schematic-level netlist directly reproduces core circuit metrics (gain, BW, frequency, phase, jitter, power, INL/DNL, PSRR, etc.).
+   - *Post-Layout PEX / LVS-Only (`Tier-2` Stress Only):* Schematic netlist lacks EM/pre-sim models (e.g., LVS CDL with EM-simulated coils); test readability, SVS/LVS, or DC bias only—never force fake pre-sim parity.
+3. **Scale & Hierarchy Diversity:** Cover multi-level hierarchical systems (`50–1,000+` devices for `e`-key drill-down & `.subckt` `param_override`), large flat netlists (`50–200+` devices for auto block clustering & series/parallel folding), and canonical analog cores (`10–50` devices).
+4. **PDK & Device Diversity:** Span `SKY130`, `IHP SG13G2`, and `GF180MCU`, intentionally exercising non-CMOS primitives (SiGe HBTs, varactors, MIM/MOM caps, 3-terminal resistors, on-chip inductors/mutual `K`, ESD clamps, isolated-well devices).
+5. **Circuit Class & CI Runtime Budget:** Balance across four domains—**High-Speed I/O (SerDes)**, **RF / Frequency Synthesis (PLL/VCO/LNA)**, **Analog / Power (Bandgap/LDO/OpAmp)**, and **Data Converters (ADC/DAC)**—keeping public CI Tier B runs within practical minute-scale budgets.
+
+### 4.4 Public Benchmark Tiering
+
+- **Tier-1 — Public Full-Loop Gold:** Open PDK + full pre-sim business TB + all 4 mandatory gates + CI-reproducible.
+- **Tier-2 — Public Targeted Stress:** Open PDK + high-value stress target (e.g., flat CDL folding, SiGe HBT/ESD, mutual-inductance S-params, LVS) without a full pre-sim business loop; explicitly declares scoped gates.
+- **Tier-3 — Public Candidate Backlog:** Triage queue recording a standardized intake card (`repo@SHA`, license, PDK, `Set A/B`, pre-sim vs. PEX, circuit class, target gates) before promotion.
+
+---
+
+## 5. Current Project Registry & Status
+
+| Project | Track & Tier | Set | PDK & Domain | Current Gate Status |
+| --- | --- | --- | --- | --- |
+| **`why250/serdes_sky130`** | Public **Tier-1 Gold** | **Set B** (Netlist-Only) | `SKY130` · 5G SerDes (multi-level) | **Gate G5-A (Tier A) CLOSED** (`35/35` 5-corner + `div2_quad_5g` `tran`/`param_override`, [`175e84c`](reports/g5_sky130_ngspice_parity_175e84c.md)); **Gate G5-B (Tier B) archived** (Wave 1 `35/35` + `1/1`; Wave 2 `7/7` aligned / `6/7` unmasked with honest `+32 ps` `pfd_5g` delta, [`50c6a97`](reports/g5_sky130_tier_b_raw_and_business_tbs_50c6a97.md)). Plan: [`g5-sky130-ngspice-parity-plan.md`](plans/g5-sky130-ngspice-parity-plan.md). |
+| **`why250/SG13G2_2.4GHz_LC_VCO_FPLL`** | Public **Tier-1 Gold** *(ephemeral clone)* | **Set A** (Blind Ref-Paired) | `IHP SG13G2` · 2.4 GHz RF PLL (multi-level) | Pure-fidelity Xschem export + `8/8` Python `1-WL SVS` + Pages dual-engine comparison (`flow_score=100.0`) complete (`#69`, `#72`); native `xschem -n -s -q` & IHP `ngspice` Tier A/B pending. |
+| **`why250/oa-gnss-lna`** | Public **Tier-2 Stress** *(Apache-2.0)* | **Set A** (Blind Ref-Paired) | `IHP SG13G2` · SiGe HBT GNSS LNA (flat CDL + PEX) | Registered for flat CDL auto-clustering/folding blind readability vs. `docs/schematic.png`, SiGe HBT (`npn13G2`/`npn13G2v`) & ESD symbol coverage, and mutual-inductance `board.spice` AC/S-param stress (not Tier-1 pre-sim due to EM-modeled coils). |
+
+- **Active Milestone Tracking:** [`docs/ROADMAP.md`](ROADMAP.md).

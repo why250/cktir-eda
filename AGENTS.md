@@ -4,6 +4,7 @@
 
 Read [`docs/ROADMAP.md`](docs/ROADMAP.md) first before planning or editing:
 
+* **Tri-Repo Ultimate Mission:** Turn **pure netlist input** (LLM-generated or open-source, zero coordinate leakage) into real native EDA projects that human engineers can read, drill down, and independently verify against real PDK business specs. Follow the canonical 4-gate standard, Set A/B benchmark definitions, and Public/Commercial dual-track project selection rubric in [`docs/ACCEPTANCE_STANDARD.md`](docs/ACCEPTANCE_STANDARD.md).
 * **Active near-term stage (`Phase 1`):** Netlist-only complex IP (`why250/serdes_sky130`) -> readable schematic -> truly openable, `xschem -n -s -q` CLI-extractable Xschem project via **Track 1A** (`XschemBackend` Gates `G1`–`G5`) and **Track 1B** (clean-room `.icproj.json -> ModuleGeometryPlan v2` coordinate reader).
 * **Deferred (`Phase 2+`):** Automated cross-PDK `gm/Id` re-sizing and Spectre/CDL de-gauging wait until Phase 1 Gates `G1`–`G5` close.
 * **Frozen upstream:** Never push new aesthetic/typesetting work into `why250/cktir-flow` (Post-M18 Maintenance Mode).

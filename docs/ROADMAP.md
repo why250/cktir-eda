@@ -2,8 +2,9 @@
 
 > **Single-page status truth** for humans and agents working in `why250/cktir-eda`. Canonical cross-EDA / cross-PDK sign-off policy lives in [`docs/ACCEPTANCE_STANDARD.md`](ACCEPTANCE_STANDARD.md). Canonical tri-repo policy lives in [`why250/cktir/docs/architecture.md#strategic-positioning-differentiation-and-anti-wheel-reinvention`](https://github.com/why250/cktir/blob/main/docs/architecture.md#strategic-positioning-differentiation-and-anti-wheel-reinvention).
 
-- **Last updated:** `2026-12-29`
-- **Baseline:** `cktir-eda` `v0.5.0+` (`main@456fffb`, PRs `#49`–`#56` merged), `cktir>=5.2.0` (verified with `cktir 6.0.0` `main@d8d3788`), `cktir-flow` `v0.30.0` + M18 (`main@dded720`, **frozen Post-M18 Maintenance Mode**), `serdes_sky130` (`main@11171b5`)
+- **Last updated:** `2026-12-30`
+- **Baseline:** `cktir-eda` `v0.5.0+` (`main@2491777`, PRs `#49`–`#92` merged), `cktir>=5.2.0` (verified with `cktir 6.0.0` `main@dd2a860`), `cktir-flow` `v0.30.0` + M18 (`main@381e633`, **frozen Post-M18 Maintenance Mode**), `serdes_sky130` (`main@11171b5`)
+- **Ultimate Tri-Repo Mission:** Turn pure netlist input (LLM-generated or open-source) into human-readable, drillable, spec-verified real EDA projects ([`docs/ACCEPTANCE_STANDARD.md#0-ultimate-validation-mission--four-mandatory-gates`](ACCEPTANCE_STANDARD.md#0-ultimate-validation-mission--four-mandatory-gates)).
 - **Ecosystem allocation:** Primary investment pillar (`~45%` ecosystem effort) alongside `why250/cktir` (`~45%`); `why250/cktir-flow` (`<= 10%` Maintenance Mode)
 
 ---
