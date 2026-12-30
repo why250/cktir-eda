@@ -12,6 +12,7 @@ SIM_BLOCKS="${SIM_BLOCKS-${BLOCKS}}"
 SIM_TIER="${SIM_TIER:-auto}"
 CORNER="${CORNER:-tt}"
 GOLDEN_MODE="${GOLDEN_MODE:-ir}"
+ALIGN_SKY130_MOS_DEFAULTS="${ALIGN_SKY130_MOS_DEFAULTS:-}"
 RUNTIME="${RUNTIME:-docker}"
 IMAGE="${IMAGE:-docker.io/hpretl/iic-osic-tools:latest}"
 PDK_ROOT="${PDK_ROOT:-/foss/pdks}"
@@ -21,6 +22,11 @@ REPORT_JSON="${REPORT_JSON:-${OUT_DIR}/g5_ngspice_parity_report.json}"
 extra_args=()
 if [[ -n "${CKTIR_OPEN_EDA_SSH:-}" ]]; then
   extra_args+=(--ssh-target "${CKTIR_OPEN_EDA_SSH}")
+fi
+if [[ "${ALIGN_SKY130_MOS_DEFAULTS}" == "true" ]]; then
+  extra_args+=(--align-sky130-mos-defaults)
+elif [[ "${ALIGN_SKY130_MOS_DEFAULTS}" == "false" ]]; then
+  extra_args+=(--no-align-sky130-mos-defaults)
 fi
 
 mkdir -p "${OUT_DIR}"

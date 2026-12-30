@@ -37,6 +37,11 @@ on:
         options:
           - ir
           - raw
+      align_sky130_mos_defaults:
+        description: "Opt-in diagnostic MOS default alignment (defaults true for ir, false for raw)"
+        required: false
+        default: false
+        type: boolean
 
 jobs:
   sky130-ngspice-parity:
@@ -82,6 +87,7 @@ jobs:
           CORNER: ${{ inputs.corner }}
           SIM_TIER: ${{ inputs.sim_tier }}
           GOLDEN_MODE: ${{ inputs.golden_mode || 'ir' }}
+          ALIGN_SKY130_MOS_DEFAULTS: ${{ inputs.golden_mode == 'raw' && (inputs.align_sky130_mos_defaults && 'true' || 'false') || (inputs.align_sky130_mos_defaults && 'true' || '') }}
           RUNTIME: docker
           SERDES_REPO: ${{ github.workspace }}/serdes_sky130
           OUT_DIR: ${{ github.workspace }}/g5-sky130-sim-signoff

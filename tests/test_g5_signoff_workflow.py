@@ -46,6 +46,12 @@ def test_verify_script_supports_corner_sim_tier_and_report_json(tmp_path: Path) 
     assert args.corner == "ss"
     assert args.report_json == report_path
     assert args.lockfile_modules_only is True
+    assert args.align_sky130_mos_defaults is None
+
+    args_on = mod.parse_args(["--golden-mode", "raw", "--align-sky130-mos-defaults"])
+    assert args_on.align_sky130_mos_defaults is True
+    args_off = mod.parse_args(["--golden-mode", "ir", "--no-align-sky130-mos-defaults"])
+    assert args_off.align_sky130_mos_defaults is False
 
 
 def test_run_g5_sky130_signoff_shell_syntax_and_executable() -> None:
@@ -72,6 +78,7 @@ def test_g5_sky130_sim_workflow_is_manual_only_and_uploads_report() -> None:
         "corner:",
         "sim_tier:",
         "golden_mode:",
+        "align_sky130_mos_defaults:",
         "docker.io/hpretl/iic-osic-tools:latest",
         "actions/upload-artifact@v4",
         "g5_ngspice_parity_report.json",
