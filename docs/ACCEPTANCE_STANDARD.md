@@ -57,5 +57,5 @@ To keep iteration fast and reproducible without deferring catchable bugs to slow
 
 ## 4. Current Project Instantiations
 
-- **SKY130 SerDes 5G (`why250/serdes_sky130`)**: Instantiated as **Gate G5-A / G5-B** in [`docs/plans/g5-sky130-ngspice-parity-plan.md`](plans/g5-sky130-ngspice-parity-plan.md) — **Tier A (`G5-A`) CLOSED** (`35/35` across 5 corners + `div2_quad_5g` `tran` + `param_override` PASS in [`docs/reports/g5_sky130_ngspice_parity_175e84c.md`](reports/g5_sky130_ngspice_parity_175e84c.md)); **Tier B (`G5-B`, `--golden-source raw`)** queued next.
+- **SKY130 SerDes 5G (`why250/serdes_sky130`)**: Instantiated as **Gate G5-A / G5-B** in [`docs/plans/g5-sky130-ngspice-parity-plan.md`](plans/g5-sky130-ngspice-parity-plan.md) — **Tier A (`G5-A`) CLOSED** (`35/35` across 5 corners + `div2_quad_5g` `tran` + `param_override` PASS in [`docs/reports/g5_sky130_ngspice_parity_175e84c.md`](reports/g5_sky130_ngspice_parity_175e84c.md)); **Tier B (`G5-B`, `--golden-mode raw` + real business TBs)** archived in [`docs/reports/g5_sky130_tier_b_raw_and_business_tbs_50c6a97.md`](reports/g5_sky130_tier_b_raw_and_business_tbs_50c6a97.md) (Wave 1 `35/35` + `div2_quad_5g` `1/1` aligned; Wave 2 `7/7` aligned / `6/7` unmasked with honest `+32 ps` `pfd_5g` delta).
 - **Active Milestone Tracking**: [`docs/ROADMAP.md`](ROADMAP.md).
