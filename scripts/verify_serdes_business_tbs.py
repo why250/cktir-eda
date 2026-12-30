@@ -39,13 +39,26 @@ _COMMON_LIBS: tuple[str, ...] = (
 )
 
 
+def _chmod_work_dir_host(work_dir: Path) -> None:
+    try:
+        work_dir.chmod(0o777)
+        for child in work_dir.rglob("*"):
+            child.chmod(0o777 if child.is_dir() else 0o666)
+    except OSError:
+        pass
+
+
 def _run_docker_bash(work_dir: Path, script: str, *, runtime: str, image: str, pdk_root: str) -> subprocess.CompletedProcess[bytes]:
-    script_bytes = (script.replace("\r\n", "\n").rstrip("\n") + "\n").encode("utf-8")
+    script_text = script.replace("\r\n", "\n").rstrip("\n")
     if runtime == "native":
         env = os.environ.copy()
         env.pop("BASH_ENV", None)
         env.setdefault("PDK_ROOT", pdk_root)
-        return subprocess.run(["bash"], input=script_bytes, cwd=work_dir, env=env, capture_output=True, check=False)
+        return subprocess.run(["bash"], input=(script_text + "\n").encode("utf-8"), cwd=work_dir, env=env, capture_output=True, check=False)
+    if runtime == "docker":
+        _chmod_work_dir_host(work_dir)
+        script_text = f"{script_text}\n_cktir_rc=$?\nchmod -R a+rwX /work 2>/dev/null || true\nexit $_cktir_rc"
+    script_bytes = (script_text + "\n").encode("utf-8")
     cmd = [
         runtime, "run", "-i", "--rm",
         *(["--security-opt", "label=disable", "--userns=keep-id"] if runtime == "podman" else []),
@@ -106,15 +119,21 @@ def main(argv: list[str] | None = None) -> int:
 
         # Extract via real Xschem and run paired business TB inside container
         ext_name = f"{spec.top_module}.xschem.spice"
-        xschem_cmd = f"chmod -R a+rwX /work && xschem -n -s -q --rcfile xschemrc -o . -N {shlex.quote(ext_name)} {shlex.quote(spec.top_module + '.sch')} && chmod -R a+rwX /work"
+        xschem_cmd = f"xschem -n -s -q --rcfile xschemrc -o . -N {shlex.quote(ext_name)} {shlex.quote(spec.top_module + '.sch')}"
         xr = _run_docker_bash(proj_dir, xschem_cmd, runtime=args.runtime, image=args.image, pdk_root=args.pdk_root)
         ext_path = proj_dir / ext_name
         if xr.returncode != 0 or not ext_path.exists():
             failures += 1
+            x_diag = (
+                (xr.stdout or b"").decode("utf-8", errors="replace")
+                + "\n"
+                + (xr.stderr or b"").decode("utf-8", errors="replace")
+            ).strip()[-600:]
             results.append({
                 "block": spec.block,
                 "top_module": spec.top_module,
                 "xschem_rc": xr.returncode,
+                "xschem_diag_tail": x_diag,
                 "ok": False,
                 "summary": f"xschem failed rc={xr.returncode}",
             })
@@ -140,9 +159,8 @@ def main(argv: list[str] | None = None) -> int:
             f"export SPICE_USERINIT_DIR={shlex.quote(args.pdk_root.rstrip('/') + '/sky130A/libs.tech/ngspice')}",
             f"ngspice -b -o {shlex.quote(g_log)} {shlex.quote(g_tb)}",
             f"ngspice -b -o {shlex.quote(e_log)} {shlex.quote(e_tb)}",
-            "chmod -R a+rwX /work",
         ])
-        _run_docker_bash(proj_dir, sim_cmd, runtime=args.runtime, image=args.image, pdk_root=args.pdk_root)
+        sr = _run_docker_bash(proj_dir, sim_cmd, runtime=args.runtime, image=args.image, pdk_root=args.pdk_root)
 
         g_map = {fn: (proj_dir / fn).read_text(encoding="utf-8", errors="replace") for fn in (*paired.golden_files, g_log) if (proj_dir / fn).exists()}
         e_map = {fn: (proj_dir / fn).read_text(encoding="utf-8", errors="replace") for fn in (*paired.extracted_files, e_log) if (proj_dir / fn).exists()}
@@ -151,7 +169,7 @@ def main(argv: list[str] | None = None) -> int:
         cmp_res = compare_business_metrics(spec.block, gm, em)
         if not cmp_res["ok"]:
             failures += 1
-        results.append({
+        rec: dict[str, object] = {
             "block": spec.block,
             "top_module": spec.top_module,
             "analysis": spec.analysis,
@@ -163,7 +181,11 @@ def main(argv: list[str] | None = None) -> int:
             "comparison": cmp_res,
             "ok": bool(cmp_res["ok"]),
             "summary": cmp_res["summary"],
-        })
+        }
+        if not cmp_res["ok"] and (not gm or not em):
+            rec["sim_runner_rc"] = sr.returncode
+            rec["sim_stderr_tail"] = (sr.stderr or b"").decode("utf-8", errors="replace").strip()[-500:]
+        results.append(rec)
 
     summary = {
         "mode": "serdes_business_tbs_tier_b",
