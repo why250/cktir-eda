@@ -5,6 +5,7 @@
 - **Last updated:** `2026-12-30`
 - **Baseline:** `cktir-eda` `v0.5.0+` (`main@2491777`, PRs `#49`–`#92` merged), `cktir>=5.2.0` (verified with `cktir 6.0.0` `main@dd2a860`), `cktir-flow` `v0.30.0` + M18 (`main@381e633`, **frozen Post-M18 Maintenance Mode**), `serdes_sky130` (`main@11171b5`)
 - **Ultimate Tri-Repo Mission:** Turn pure netlist input (LLM-generated or open-source) into human-readable, drillable, spec-verified real EDA projects ([`docs/ACCEPTANCE_STANDARD.md#0-ultimate-validation-mission--four-mandatory-gates`](ACCEPTANCE_STANDARD.md#0-ultimate-validation-mission--four-mandatory-gates)).
+- **Staged Validation Master Plan (`V0`–`V5`):** [`docs/plans/ecosystem-validation-master-plan.md`](plans/ecosystem-validation-master-plan.md).
 - **Ecosystem allocation:** Primary investment pillar (`~45%` ecosystem effort) alongside `why250/cktir` (`~45%`); `why250/cktir-flow` (`<= 10%` Maintenance Mode)
 
 ---
