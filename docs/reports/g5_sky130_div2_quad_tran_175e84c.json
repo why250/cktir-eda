@@ -1,0 +1,115 @@
+{
+  "runtime": "docker",
+  "corner": "tt",
+  "sim_tier": "tran",
+  "total": 1,
+  "passed": 1,
+  "results": [
+    {
+      "block": "div2_quad_5g",
+      "top_module": "vco5g_oct_div2_quad",
+      "xschem_rc": 0,
+      "svs_equivalent": true,
+      "svs_summary": "EQUIVALENT (30 devices, 18 nets, 8 root ports)",
+      "ngspice_ok": true,
+      "ngspice_parity": {
+        "tier": "tran",
+        "ok": true,
+        "compared_signals": 4,
+        "max_vpp_err": 9.123999999993693e-05,
+        "max_freq_rel_err": 2.8843626180440233e-06,
+        "iq_phase_err_deg": 0.014689843027781535,
+        "mismatches": [],
+        "summary": "TRAN PARITY PASS (4 sigs, max_dVpp=9.124e-05V, max_dFreq=0.000%, dIQ=0.0147deg)",
+        "clock_ports": [
+          "clkp",
+          "clkn"
+        ],
+        "output_ports": [
+          "ip",
+          "in",
+          "qp",
+          "qn"
+        ],
+        "sky130_mos_defaults_aligned": true,
+        "param_override": {
+          "tier": "tran",
+          "ok": true,
+          "compared_signals": 4,
+          "max_vpp_err": 2.5449999999649364e-05,
+          "max_freq_rel_err": 2.260692593556363e-06,
+          "iq_phase_err_deg": 0.006738535355168551,
+          "mismatches": [],
+          "summary": "TRAN PARITY PASS (4 sigs, max_dVpp=2.545e-05V, max_dFreq=0.000%, dIQ=0.00674deg)",
+          "clock_ports": [
+            "clkp",
+            "clkn"
+          ],
+          "output_ports": [
+            "ip",
+            "in",
+            "qp",
+            "qn"
+          ],
+          "sky130_mos_defaults_aligned": true
+        }
+      },
+      "g5_drilldown_ok": true,
+      "g5_svg_ok": true,
+      "g5_issues": [],
+      "fallback_auto_sketch": false,
+      "readability": {
+        "sheet_count": 2,
+        "total_wires": 145,
+        "stub_wires": 28,
+        "power_stub_wires": 28,
+        "signal_stub_wires": 0,
+        "real_wires": 117,
+        "stub_ratio": 0.1931,
+        "signal_stub_ratio": 0.0,
+        "tier1_routed_ratio": 1.0,
+        "wrapper_box_count": 0,
+        "collision_count": 0,
+        "label_collision_count": 1,
+        "label_collisions": [
+          "vco5g_oct_div2_quad:label-body:b9(vss)->rc_p"
+        ],
+        "isolated_device_count": 0,
+        "isolated_devices": [],
+        "wrapper_syms": [],
+        "fidelity": {
+          "sheet_count": 2,
+          "min_upstream_wire_preserved_ratio": 1.0,
+          "subckt_pin_mismatch_count": 0,
+          "added_jog_count": 15,
+          "reanchor_fallback_count": 0,
+          "transposed_pin_pair_count": 0,
+          "footprint_nudge_count": 0,
+          "isolated_device_count": 0,
+          "per_sheet": {
+            "vco5g_oct_cml_latch_5g": {
+              "upstream_wire_preserved_ratio": 1.0,
+              "subckt_pin_mismatch_count": 0,
+              "added_jog_count": 9,
+              "reanchor_fallback_count": 0,
+              "transposed_pin_pair_count": 0,
+              "footprint_nudge_count": 0,
+              "isolated_device_count": 0
+            },
+            "vco5g_oct_div2_quad": {
+              "upstream_wire_preserved_ratio": 1.0,
+              "subckt_pin_mismatch_count": 0,
+              "added_jog_count": 6,
+              "reanchor_fallback_count": 0,
+              "transposed_pin_pair_count": 0,
+              "footprint_nudge_count": 0,
+              "isolated_device_count": 0
+            }
+          }
+        }
+      },
+      "readability_issues": [],
+      "ok": true
+    }
+  ]
+}

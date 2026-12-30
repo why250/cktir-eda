@@ -1,0 +1,659 @@
+{
+  "runtime": "docker",
+  "corner": "tt",
+  "sim_tier": "auto",
+  "total": 7,
+  "passed": 7,
+  "results": [
+    {
+      "block": "tcoil_5g",
+      "top_module": "hs_tcoil_m5m4_em",
+      "xschem_rc": 0,
+      "svs_equivalent": true,
+      "svs_summary": "EQUIVALENT (13 devices, 9 nets, 4 root ports)",
+      "ngspice_ok": true,
+      "ngspice_parity": {
+        "tier": "ac",
+        "ok": true,
+        "compared_points": 61,
+        "max_mag_db_err": 0.0,
+        "max_phase_deg_err": 0.0,
+        "mismatches": [],
+        "summary": "AC PARITY PASS (61 pts, max_dMag=0dB, max_dPhase=0deg)",
+        "input_port": "pad",
+        "output_port": "sub",
+        "sky130_mos_defaults_aligned": true
+      },
+      "g5_drilldown_ok": true,
+      "g5_svg_ok": true,
+      "g5_issues": [],
+      "fallback_auto_sketch": false,
+      "readability": {
+        "sheet_count": 1,
+        "total_wires": 28,
+        "stub_wires": 3,
+        "power_stub_wires": 3,
+        "signal_stub_wires": 0,
+        "real_wires": 25,
+        "stub_ratio": 0.1071,
+        "signal_stub_ratio": 0.0,
+        "tier1_routed_ratio": 1.0,
+        "wrapper_box_count": 0,
+        "collision_count": 0,
+        "label_collision_count": 0,
+        "label_collisions": [],
+        "isolated_device_count": 0,
+        "isolated_devices": [],
+        "wrapper_syms": [],
+        "fidelity": {
+          "sheet_count": 1,
+          "min_upstream_wire_preserved_ratio": 1.0,
+          "subckt_pin_mismatch_count": 0,
+          "added_jog_count": 0,
+          "reanchor_fallback_count": 0,
+          "transposed_pin_pair_count": 0,
+          "footprint_nudge_count": 0,
+          "isolated_device_count": 0,
+          "per_sheet": {
+            "hs_tcoil_m5m4_em": {
+              "upstream_wire_preserved_ratio": 1.0,
+              "subckt_pin_mismatch_count": 0,
+              "added_jog_count": 0,
+              "reanchor_fallback_count": 0,
+              "transposed_pin_pair_count": 0,
+              "footprint_nudge_count": 0,
+              "isolated_device_count": 0
+            }
+          }
+        }
+      },
+      "readability_issues": [],
+      "ok": true
+    },
+    {
+      "block": "ctle_5g",
+      "top_module": "serdes_rx_ctle_shunt_5g_w3_pdk",
+      "xschem_rc": 0,
+      "svs_equivalent": true,
+      "svs_summary": "EQUIVALENT (35 devices, 24 nets, 9 root ports)",
+      "ngspice_ok": true,
+      "ngspice_parity": {
+        "tier": "ac",
+        "ok": true,
+        "compared_points": 61,
+        "max_mag_db_err": 0.0,
+        "max_phase_deg_err": 1.0000007932831068e-08,
+        "mismatches": [],
+        "summary": "AC PARITY PASS (61 pts, max_dMag=0dB, max_dPhase=1e-08deg)",
+        "input_port": "inp",
+        "output_port": "outp",
+        "sky130_mos_defaults_aligned": true
+      },
+      "g5_drilldown_ok": true,
+      "g5_svg_ok": true,
+      "g5_issues": [],
+      "fallback_auto_sketch": false,
+      "readability": {
+        "sheet_count": 5,
+        "total_wires": 201,
+        "stub_wires": 37,
+        "power_stub_wires": 33,
+        "signal_stub_wires": 4,
+        "real_wires": 164,
+        "stub_ratio": 0.1841,
+        "signal_stub_ratio": 0.0238,
+        "tier1_routed_ratio": 0.875,
+        "wrapper_box_count": 0,
+        "collision_count": 0,
+        "label_collision_count": 3,
+        "label_collisions": [
+          "ctle5g_inv_s:label-body:l3(a)->Mn",
+          "ctle5g_tgate_s:label-overlap:Mn<->p6(vss)",
+          "ctle5g_tgate_s:label-overlap:Mp<->p5(vdd)"
+        ],
+        "isolated_device_count": 0,
+        "isolated_devices": [],
+        "wrapper_syms": [],
+        "fidelity": {
+          "sheet_count": 5,
+          "min_upstream_wire_preserved_ratio": 1.0,
+          "subckt_pin_mismatch_count": 0,
+          "added_jog_count": 22,
+          "reanchor_fallback_count": 6,
+          "transposed_pin_pair_count": 2,
+          "footprint_nudge_count": 0,
+          "isolated_device_count": 1,
+          "per_sheet": {
+            "ctle5g_inv_s": {
+              "upstream_wire_preserved_ratio": 1.0,
+              "subckt_pin_mismatch_count": 0,
+              "added_jog_count": 4,
+              "reanchor_fallback_count": 2,
+              "transposed_pin_pair_count": 2,
+              "footprint_nudge_count": 0,
+              "isolated_device_count": 0
+            },
+            "ctle5g_tgate_s": {
+              "upstream_wire_preserved_ratio": 1.0,
+              "subckt_pin_mismatch_count": 0,
+              "added_jog_count": 2,
+              "reanchor_fallback_count": 4,
+              "transposed_pin_pair_count": 0,
+              "footprint_nudge_count": 0,
+              "isolated_device_count": 0
+            },
+            "rx_ctle_ind_6n5_pdk": {
+              "upstream_wire_preserved_ratio": 1.0,
+              "subckt_pin_mismatch_count": 0,
+              "added_jog_count": 4,
+              "reanchor_fallback_count": 0,
+              "transposed_pin_pair_count": 0,
+              "footprint_nudge_count": 0,
+              "isolated_device_count": 0
+            },
+            "serdes_rx_ctle_shunt_5g_pdk": {
+              "upstream_wire_preserved_ratio": 1.0,
+              "subckt_pin_mismatch_count": 0,
+              "added_jog_count": 12,
+              "reanchor_fallback_count": 0,
+              "transposed_pin_pair_count": 0,
+              "footprint_nudge_count": 0,
+              "isolated_device_count": 0
+            },
+            "serdes_rx_ctle_shunt_5g_w3_pdk": {
+              "upstream_wire_preserved_ratio": 1.0,
+              "subckt_pin_mismatch_count": 0,
+              "added_jog_count": 0,
+              "reanchor_fallback_count": 0,
+              "transposed_pin_pair_count": 0,
+              "footprint_nudge_count": 0,
+              "isolated_device_count": 1
+            }
+          }
+        }
+      },
+      "readability_issues": [],
+      "ok": true
+    },
+    {
+      "block": "lf_5g",
+      "top_module": "lf_5g_prog_pdk",
+      "xschem_rc": 0,
+      "svs_equivalent": true,
+      "svs_summary": "EQUIVALENT (43 devices, 21 nets, 6 root ports)",
+      "ngspice_ok": true,
+      "ngspice_parity": {
+        "tier": "ac",
+        "ok": true,
+        "compared_points": 61,
+        "max_mag_db_err": 0.0,
+        "max_phase_deg_err": 0.0,
+        "mismatches": [],
+        "summary": "AC PARITY PASS (61 pts, max_dMag=0dB, max_dPhase=0deg)",
+        "input_port": "vctrl_cp",
+        "output_port": "vctrl",
+        "sky130_mos_defaults_aligned": true
+      },
+      "g5_drilldown_ok": true,
+      "g5_svg_ok": true,
+      "g5_issues": [],
+      "fallback_auto_sketch": false,
+      "readability": {
+        "sheet_count": 1,
+        "total_wires": 216,
+        "stub_wires": 113,
+        "power_stub_wires": 70,
+        "signal_stub_wires": 43,
+        "real_wires": 103,
+        "stub_ratio": 0.5231,
+        "signal_stub_ratio": 0.2945,
+        "tier1_routed_ratio": 0.8333,
+        "wrapper_box_count": 0,
+        "collision_count": 0,
+        "label_collision_count": 12,
+        "label_collisions": [
+          "lf_5g_prog_pdk:label-overlap:Xn00_na<->l3(rz_sel0)",
+          "lf_5g_prog_pdk:label-overlap:Xn01_na<->Xn01_nb",
+          "lf_5g_prog_pdk:label-overlap:Xn10_na<->l5(rz_sel0)",
+          "lf_5g_prog_pdk:label-overlap:Xtg0_n<->Xtg0_p",
+          "lf_5g_prog_pdk:label-overlap:Xtg0_n<->b39(vss)",
+          "lf_5g_prog_pdk:label-overlap:Xtg0_p<->b38(vdd)",
+          "lf_5g_prog_pdk:label-overlap:Xtg1_n<->Xtg1_p",
+          "lf_5g_prog_pdk:label-overlap:Xtg1_n<->b41(vss)",
+          "lf_5g_prog_pdk:label-overlap:Xtg1_p<->b40(vdd)",
+          "lf_5g_prog_pdk:label-overlap:Xtg2_n<->Xtg2_p",
+          "lf_5g_prog_pdk:label-overlap:Xtg2_n<->b43(vss)",
+          "lf_5g_prog_pdk:label-overlap:Xtg2_p<->b42(vdd)"
+        ],
+        "isolated_device_count": 4,
+        "isolated_devices": [
+          "lf_5g_prog_pdk.ci_m0",
+          "lf_5g_prog_pdk.ci_m1",
+          "lf_5g_prog_pdk.ci_m2",
+          "lf_5g_prog_pdk.ci_m3"
+        ],
+        "wrapper_syms": [],
+        "fidelity": {
+          "sheet_count": 1,
+          "min_upstream_wire_preserved_ratio": 1.0,
+          "subckt_pin_mismatch_count": 0,
+          "added_jog_count": 20,
+          "reanchor_fallback_count": 0,
+          "transposed_pin_pair_count": 0,
+          "footprint_nudge_count": 0,
+          "isolated_device_count": 12,
+          "per_sheet": {
+            "lf_5g_prog_pdk": {
+              "upstream_wire_preserved_ratio": 1.0,
+              "subckt_pin_mismatch_count": 0,
+              "added_jog_count": 20,
+              "reanchor_fallback_count": 0,
+              "transposed_pin_pair_count": 0,
+              "footprint_nudge_count": 0,
+              "isolated_device_count": 12
+            }
+          }
+        }
+      },
+      "readability_issues": [],
+      "ok": true
+    },
+    {
+      "block": "cp_v5",
+      "top_module": "cp_5g_prog_pdk",
+      "xschem_rc": 0,
+      "svs_equivalent": true,
+      "svs_summary": "EQUIVALENT (73 devices, 43 nets, 11 root ports)",
+      "ngspice_ok": true,
+      "ngspice_parity": {
+        "ok": true,
+        "compared_voltages": 11,
+        "compared_currents": 11,
+        "max_v_err": 0.0,
+        "max_i_abs_err": 0.0,
+        "max_i_rel_err": 0.0,
+        "mismatches": [],
+        "summary": "OP PARITY PASS (11V/11I, max_dV=0V, max_dI_rel=0.000%)",
+        "sky130_mos_defaults_aligned": true,
+        "tier": "op"
+      },
+      "g5_drilldown_ok": true,
+      "g5_svg_ok": true,
+      "g5_issues": [],
+      "fallback_auto_sketch": false,
+      "readability": {
+        "sheet_count": 1,
+        "total_wires": 386,
+        "stub_wires": 203,
+        "power_stub_wires": 115,
+        "signal_stub_wires": 88,
+        "real_wires": 183,
+        "stub_ratio": 0.5259,
+        "signal_stub_ratio": 0.3247,
+        "tier1_routed_ratio": 0.7949,
+        "wrapper_box_count": 0,
+        "collision_count": 0,
+        "label_collision_count": 14,
+        "label_collisions": [
+          "cp_5g_prog_pdk:label-overlap:Xg_up_na<->l10(cp_en_b)",
+          "cp_5g_prog_pdk:label-overlap:Xg_dn_na<->l12(cp_en_b)",
+          "cp_5g_prog_pdk:label-overlap:Xs1_pgn<->Xs1_pgp",
+          "cp_5g_prog_pdk:label-overlap:Xs1_pgn<->b75(vss)",
+          "cp_5g_prog_pdk:label-overlap:Xs1_pgp<->b74(vdd)",
+          "cp_5g_prog_pdk:label-overlap:Xs1_ngn<->Xs1_ngp",
+          "cp_5g_prog_pdk:label-overlap:Xs1_ngn<->b84(vss)",
+          "cp_5g_prog_pdk:label-overlap:Xs1_ngp<->b83(vdd)",
+          "cp_5g_prog_pdk:label-overlap:Xs2_pgn<->Xs2_pgp",
+          "cp_5g_prog_pdk:label-overlap:Xs2_pgn<->b87(vss)",
+          "cp_5g_prog_pdk:label-overlap:Xs2_pgp<->b86(vdd)",
+          "cp_5g_prog_pdk:label-overlap:Xs2_ngn<->Xs2_ngp",
+          "cp_5g_prog_pdk:label-overlap:Xs2_ngn<->b96(vss)",
+          "cp_5g_prog_pdk:label-overlap:Xs2_ngp<->b95(vdd)"
+        ],
+        "isolated_device_count": 1,
+        "isolated_devices": [
+          "cp_5g_prog_pdk.cdum"
+        ],
+        "wrapper_syms": [],
+        "fidelity": {
+          "sheet_count": 1,
+          "min_upstream_wire_preserved_ratio": 1.0,
+          "subckt_pin_mismatch_count": 0,
+          "added_jog_count": 41,
+          "reanchor_fallback_count": 0,
+          "transposed_pin_pair_count": 0,
+          "footprint_nudge_count": 0,
+          "isolated_device_count": 12,
+          "per_sheet": {
+            "cp_5g_prog_pdk": {
+              "upstream_wire_preserved_ratio": 1.0,
+              "subckt_pin_mismatch_count": 0,
+              "added_jog_count": 41,
+              "reanchor_fallback_count": 0,
+              "transposed_pin_pair_count": 0,
+              "footprint_nudge_count": 0,
+              "isolated_device_count": 12
+            }
+          }
+        }
+      },
+      "readability_issues": [],
+      "ok": true
+    },
+    {
+      "block": "pfd_5g",
+      "top_module": "pfd_5g_prog_pdk",
+      "xschem_rc": 0,
+      "svs_equivalent": true,
+      "svs_summary": "EQUIVALENT (112 devices, 60 nets, 11 root ports)",
+      "ngspice_ok": true,
+      "ngspice_parity": {
+        "ok": true,
+        "compared_voltages": 11,
+        "compared_currents": 11,
+        "max_v_err": 0.0,
+        "max_i_abs_err": 0.0,
+        "max_i_rel_err": 0.0,
+        "mismatches": [],
+        "summary": "OP PARITY PASS (11V/11I, max_dV=0V, max_dI_rel=0.000%)",
+        "sky130_mos_defaults_aligned": true,
+        "tier": "op"
+      },
+      "g5_drilldown_ok": true,
+      "g5_svg_ok": true,
+      "g5_issues": [],
+      "fallback_auto_sketch": false,
+      "readability": {
+        "sheet_count": 1,
+        "total_wires": 599,
+        "stub_wires": 336,
+        "power_stub_wires": 204,
+        "signal_stub_wires": 132,
+        "real_wires": 263,
+        "stub_ratio": 0.5609,
+        "signal_stub_ratio": 0.3342,
+        "tier1_routed_ratio": 0.7636,
+        "wrapper_box_count": 0,
+        "collision_count": 0,
+        "label_collision_count": 20,
+        "label_collisions": [
+          "pfd_5g_prog_pdk:label-overlap:Xs1_pa<->l29(dly_sel0)",
+          "pfd_5g_prog_pdk:label-overlap:Xs3_pa<->l31(dly_sel0)",
+          "pfd_5g_prog_pdk:label-overlap:Xtg0_n<->Xtg0_p",
+          "pfd_5g_prog_pdk:label-overlap:Xtg0_n<->b170(vss)",
+          "pfd_5g_prog_pdk:label-overlap:Xtg0_p<->b169(vdd)",
+          "pfd_5g_prog_pdk:label-overlap:Xtg1_n<->Xtg1_p",
+          "pfd_5g_prog_pdk:label-overlap:Xtg1_n<->b172(vss)",
+          "pfd_5g_prog_pdk:label-overlap:Xtg1_p<->b171(vdd)",
+          "pfd_5g_prog_pdk:label-overlap:Xtg2_n<->Xtg2_p",
+          "pfd_5g_prog_pdk:label-overlap:Xtg2_n<->b174(vss)",
+          "pfd_5g_prog_pdk:label-overlap:Xtg2_p<->b173(vdd)",
+          "pfd_5g_prog_pdk:label-overlap:Xtg3_n<->Xtg3_p",
+          "pfd_5g_prog_pdk:label-overlap:Xtg3_n<->b176(vss)",
+          "pfd_5g_prog_pdk:label-overlap:Xtg3_p<->b175(vdd)",
+          "pfd_5g_prog_pdk:label-overlap:du_t1p<->du_t1n",
+          "pfd_5g_prog_pdk:label-overlap:du_t1p<->b113(vdd)",
+          "pfd_5g_prog_pdk:label-overlap:du_t1n<->b114(vss)",
+          "pfd_5g_prog_pdk:label-overlap:dd_t1p<->dd_t1n",
+          "pfd_5g_prog_pdk:label-overlap:dd_t1p<->b143(vdd)",
+          "pfd_5g_prog_pdk:label-overlap:dd_t1n<->b144(vss)"
+        ],
+        "isolated_device_count": 3,
+        "isolated_devices": [
+          "pfd_5g_prog_pdk.Xtg0_p",
+          "pfd_5g_prog_pdk.Xtg1_p",
+          "pfd_5g_prog_pdk.Xtg2_p"
+        ],
+        "wrapper_syms": [],
+        "fidelity": {
+          "sheet_count": 1,
+          "min_upstream_wire_preserved_ratio": 1.0,
+          "subckt_pin_mismatch_count": 0,
+          "added_jog_count": 41,
+          "reanchor_fallback_count": 0,
+          "transposed_pin_pair_count": 0,
+          "footprint_nudge_count": 0,
+          "isolated_device_count": 27,
+          "per_sheet": {
+            "pfd_5g_prog_pdk": {
+              "upstream_wire_preserved_ratio": 1.0,
+              "subckt_pin_mismatch_count": 0,
+              "added_jog_count": 41,
+              "reanchor_fallback_count": 0,
+              "transposed_pin_pair_count": 0,
+              "footprint_nudge_count": 0,
+              "isolated_device_count": 27
+            }
+          }
+        }
+      },
+      "readability_issues": [],
+      "ok": true
+    },
+    {
+      "block": "slicer_5g",
+      "top_module": "serdes_rx_dt_slicer_5g",
+      "xschem_rc": 0,
+      "svs_equivalent": true,
+      "svs_summary": "EQUIVALENT (67 devices, 32 nets, 13 root ports)",
+      "ngspice_ok": true,
+      "ngspice_parity": {
+        "ok": true,
+        "compared_voltages": 13,
+        "compared_currents": 13,
+        "max_v_err": 0.0,
+        "max_i_abs_err": 0.0,
+        "max_i_rel_err": 0.0,
+        "mismatches": [],
+        "summary": "OP PARITY PASS (13V/13I, max_dV=0V, max_dI_rel=0.000%)",
+        "sky130_mos_defaults_aligned": true,
+        "tier": "op"
+      },
+      "g5_drilldown_ok": true,
+      "g5_svg_ok": true,
+      "g5_issues": [],
+      "fallback_auto_sketch": false,
+      "readability": {
+        "sheet_count": 5,
+        "total_wires": 633,
+        "stub_wires": 80,
+        "power_stub_wires": 72,
+        "signal_stub_wires": 8,
+        "real_wires": 553,
+        "stub_ratio": 0.1264,
+        "signal_stub_ratio": 0.0143,
+        "tier1_routed_ratio": 1.0,
+        "wrapper_box_count": 0,
+        "collision_count": 0,
+        "label_collision_count": 1,
+        "label_collisions": [
+          "dt_inv_static_5g:label-body:l3(a)->Mn"
+        ],
+        "isolated_device_count": 0,
+        "isolated_devices": [],
+        "wrapper_syms": [],
+        "fidelity": {
+          "sheet_count": 5,
+          "min_upstream_wire_preserved_ratio": 1.0,
+          "subckt_pin_mismatch_count": 2,
+          "added_jog_count": 50,
+          "reanchor_fallback_count": 2,
+          "transposed_pin_pair_count": 2,
+          "footprint_nudge_count": 0,
+          "isolated_device_count": 0,
+          "per_sheet": {
+            "dt_inv_static_5g": {
+              "upstream_wire_preserved_ratio": 1.0,
+              "subckt_pin_mismatch_count": 0,
+              "added_jog_count": 4,
+              "reanchor_fallback_count": 2,
+              "transposed_pin_pair_count": 2,
+              "footprint_nudge_count": 0,
+              "isolated_device_count": 0
+            },
+            "serdes_rx_dt_slicer_5g": {
+              "upstream_wire_preserved_ratio": 1.0,
+              "subckt_pin_mismatch_count": 0,
+              "added_jog_count": 0,
+              "reanchor_fallback_count": 0,
+              "transposed_pin_pair_count": 0,
+              "footprint_nudge_count": 0,
+              "isolated_device_count": 0
+            },
+            "serdes_rx_sa_comp_5g": {
+              "upstream_wire_preserved_ratio": 1.0,
+              "subckt_pin_mismatch_count": 0,
+              "added_jog_count": 9,
+              "reanchor_fallback_count": 0,
+              "transposed_pin_pair_count": 0,
+              "footprint_nudge_count": 0,
+              "isolated_device_count": 0
+            },
+            "serdes_rx_sr_latch_5g": {
+              "upstream_wire_preserved_ratio": 1.0,
+              "subckt_pin_mismatch_count": 0,
+              "added_jog_count": 13,
+              "reanchor_fallback_count": 0,
+              "transposed_pin_pair_count": 0,
+              "footprint_nudge_count": 0,
+              "isolated_device_count": 0
+            },
+            "serdes_rx_trim_5g": {
+              "upstream_wire_preserved_ratio": 1.0,
+              "subckt_pin_mismatch_count": 2,
+              "added_jog_count": 24,
+              "reanchor_fallback_count": 0,
+              "transposed_pin_pair_count": 0,
+              "footprint_nudge_count": 0,
+              "isolated_device_count": 0
+            }
+          }
+        }
+      },
+      "readability_issues": [],
+      "ok": true
+    },
+    {
+      "block": "lc_vco_5g",
+      "top_module": "vco5g_lc_div2_oct_pdk",
+      "xschem_rc": 0,
+      "svs_equivalent": true,
+      "svs_summary": "EQUIVALENT (192 devices, 62 nets, 13 root ports)",
+      "ngspice_ok": true,
+      "ngspice_parity": {
+        "ok": true,
+        "compared_voltages": 13,
+        "compared_currents": 13,
+        "max_v_err": 0.0,
+        "max_i_abs_err": 5.55112e-17,
+        "max_i_rel_err": 0.0,
+        "mismatches": [],
+        "summary": "OP PARITY PASS (13V/13I, max_dV=0V, max_dI_rel=0.000%)",
+        "sky130_mos_defaults_aligned": true,
+        "tier": "op"
+      },
+      "g5_drilldown_ok": true,
+      "g5_svg_ok": true,
+      "g5_issues": [],
+      "fallback_auto_sketch": false,
+      "readability": {
+        "sheet_count": 7,
+        "total_wires": 597,
+        "stub_wires": 112,
+        "power_stub_wires": 104,
+        "signal_stub_wires": 8,
+        "real_wires": 485,
+        "stub_ratio": 0.1876,
+        "signal_stub_ratio": 0.0162,
+        "tier1_routed_ratio": 1.0,
+        "wrapper_box_count": 0,
+        "collision_count": 0,
+        "label_collision_count": 2,
+        "label_collisions": [
+          "vco5g_oct_div2_quad:label-body:b9(vss)->rc_p",
+          "vco5g_oct_bank_unit:label-overlap:Msw<->b5(vss)"
+        ],
+        "isolated_device_count": 0,
+        "isolated_devices": [],
+        "wrapper_syms": [],
+        "fidelity": {
+          "sheet_count": 7,
+          "min_upstream_wire_preserved_ratio": 1.0,
+          "subckt_pin_mismatch_count": 0,
+          "added_jog_count": 40,
+          "reanchor_fallback_count": 0,
+          "transposed_pin_pair_count": 0,
+          "footprint_nudge_count": 0,
+          "isolated_device_count": 0,
+          "per_sheet": {
+            "vco5g_ind_oct_2n5_pdk": {
+              "upstream_wire_preserved_ratio": 1.0,
+              "subckt_pin_mismatch_count": 0,
+              "added_jog_count": 0,
+              "reanchor_fallback_count": 0,
+              "transposed_pin_pair_count": 0,
+              "footprint_nudge_count": 0,
+              "isolated_device_count": 0
+            },
+            "vco5g_lc_core_oct_pdk": {
+              "upstream_wire_preserved_ratio": 1.0,
+              "subckt_pin_mismatch_count": 0,
+              "added_jog_count": 9,
+              "reanchor_fallback_count": 0,
+              "transposed_pin_pair_count": 0,
+              "footprint_nudge_count": 0,
+              "isolated_device_count": 0
+            },
+            "vco5g_lc_div2_oct_pdk": {
+              "upstream_wire_preserved_ratio": 1.0,
+              "subckt_pin_mismatch_count": 0,
+              "added_jog_count": 0,
+              "reanchor_fallback_count": 0,
+              "transposed_pin_pair_count": 0,
+              "footprint_nudge_count": 0,
+              "isolated_device_count": 0
+            },
+            "vco5g_oct_bank4": {
+              "upstream_wire_preserved_ratio": 1.0,
+              "subckt_pin_mismatch_count": 0,
+              "added_jog_count": 0,
+              "reanchor_fallback_count": 0,
+              "transposed_pin_pair_count": 0,
+              "footprint_nudge_count": 0,
+              "isolated_device_count": 0
+            },
+            "vco5g_oct_bank_unit": {
+              "upstream_wire_preserved_ratio": 1.0,
+              "subckt_pin_mismatch_count": 0,
+              "added_jog_count": 16,
+              "reanchor_fallback_count": 0,
+              "transposed_pin_pair_count": 0,
+              "footprint_nudge_count": 0,
+              "isolated_device_count": 0
+            },
+            "vco5g_oct_cml_latch_5g": {
+              "upstream_wire_preserved_ratio": 1.0,
+              "subckt_pin_mismatch_count": 0,
+              "added_jog_count": 9,
+              "reanchor_fallback_count": 0,
+              "transposed_pin_pair_count": 0,
+              "footprint_nudge_count": 0,
+              "isolated_device_count": 0
+            },
+            "vco5g_oct_div2_quad": {
+              "upstream_wire_preserved_ratio": 1.0,
+              "subckt_pin_mismatch_count": 0,
+              "added_jog_count": 6,
+              "reanchor_fallback_count": 0,
+              "transposed_pin_pair_count": 0,
+              "footprint_nudge_count": 0,
+              "isolated_device_count": 0
+            }
+          }
+        }
+      },
+      "readability_issues": [],
+      "ok": true
+    }
+  ]
+}
