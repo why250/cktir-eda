@@ -184,10 +184,16 @@ def parse_business_metrics(block: str, files: Mapping[str, str], *, corner: str 
             sample_t = tr + 0.35e-9
             s_idx = min(range(len(t)), key=lambda i: abs(t[i] - sample_t))
             bit = 1 if qp[s_idx] > qn[s_idx] else 0
-            if idx < len(expected) and bit == expected[idx]:
+            exp = expected[idx] if idx < len(expected) else bit
+            if idx < len(expected) and bit == exp:
                 correct += 1
+            # Skip edge 0 (unreset DC saddle-point startup) and require expected polarity
+            # so latched previous bits never trigger a false ~0 ps clk->q reading.
+            if idx == 0:
+                continue
+            sign = 1.0 if exp == 1 else -1.0
             for k in range(len(t)):
-                if t[k] > tr and abs(qp[k] - qn[k]) >= 0.5 * vdd:
+                if t[k] > tr and sign * (qp[k] - qn[k]) >= 0.5 * vdd:
                     delays_ps.append((t[k] - tr) * 1e12)
                     break
         return {
