@@ -129,9 +129,9 @@ _fmt_attr = fmt_xschem_attr
 
 
 def _append_extra_spice_params(attrs: list[str], dev: Device, rp) -> None:
-    existing = {a.split("=", 1)[0] for a in attrs}
+    existing = {a.split("=", 1)[0].lower() for a in attrs}
     for k, v in sorted(dev.params.items()):
-        if k in _EXTRA_SPICE_PARAMS and k not in existing:
+        if k in _EXTRA_SPICE_PARAMS and k.lower() not in existing:
             attrs.append(_fmt_attr(k, rp(v)))
 
 
@@ -337,12 +337,20 @@ def resolve_xschem_device_symbol(
         is_sky_var = sym_low.startswith("sky130_fd_pr/cap_var_")
         for k_src, k_dst in (("w", "W"), ("l", "L"), ("mf", "MF" if is_sky_mim else "mf"), ("vm", "VM" if is_sky_var else "vm"), ("m", "m"), ("mult", "mult")):
             if k_src in dev.params:
+                if (is_sky_mim or is_sky_var) and k_src in ("m", "mult"):
+                    continue
                 pv = rp(dev.params[k_src])
                 attrs.append(_fmt_attr(k_dst, format_sky130_micron_value(pv) if (is_sky130 and k_src in ("w", "l")) else pv))
-        if is_sky_mim and "MF" not in {a.split("=", 1)[0] for a in attrs} and "m" in dev.params:
-            attrs.append(_fmt_attr("MF", rp(dev.params["m"])))
-        if is_sky_var and "VM" not in {a.split("=", 1)[0] for a in attrs} and "m" in dev.params:
-            attrs.append(_fmt_attr("VM", rp(dev.params["m"])))
+        if is_sky_mim:
+            if "MF" not in {a.split("=", 1)[0] for a in attrs} and "m" in dev.params:
+                attrs.append(_fmt_attr("MF", rp(dev.params["m"])))
+            # Override upstream xschem_sky130 format="... MF=@MF m=@MF" to prevent ngspice double-multiplication.
+            attrs.append('format="@spiceprefix@name @pinlist sky130_fd_pr__@model W=@W L=@L MF=@MF"')
+        if is_sky_var:
+            if "VM" not in {a.split("=", 1)[0] for a in attrs} and "m" in dev.params:
+                attrs.append(_fmt_attr("VM", rp(dev.params["m"])))
+            # Override upstream xschem_sky130 format="... VM=@VM m=@VM" to prevent ngspice double-multiplication.
+            attrs.append('format="@spiceprefix@name @pinlist sky130_fd_pr__@model W=@W L=@L VM=@VM"')
         _append_extra_spice_params(attrs, dev, rp)
         return _apply_xschem_ext(XschemSymbolSpec(pdk_sym, offsets, attrs), dev, ext_override)
 
