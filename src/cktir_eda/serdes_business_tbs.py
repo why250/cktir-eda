@@ -291,7 +291,7 @@ def build_business_tb(
             "alter Vup dc=0",
             f"alter Vupb dc={vdd:g}",
             f"alter Vdn dc={vdd:g}",
-            f"alter Vdnb dc=0",
+            "alter Vdnb dc=0",
             "op",
             "let i_dn = i(Vctrl)",
             "let idd_dn = -i(Vdd)",
