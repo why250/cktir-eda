@@ -230,9 +230,10 @@ def build_tran_testbench(
     tstop: str = "4n",
     c_load: str = "10f",
     subckt_param_overrides: Mapping[str, Mapping[str, str]] | None = None,
+    align_sky130_mos_defaults: bool = False,
 ) -> tuple[str, tuple[str, ...], tuple[str, ...], dict[str, str]]:
     """Build a deterministic transient testbench with differential/single clock drive and wrdata export."""
-    body = normalize_spice_for_bench(spice_text)
+    body = normalize_spice_for_bench(spice_text, align_sky130_mos_defaults=align_sky130_mos_defaults)
     if subckt_param_overrides:
         for sub_name, ov in subckt_param_overrides.items():
             body = override_subckt_instance_params(body, sub_name, ov)
@@ -303,6 +304,7 @@ def build_paired_tran_benches(
     tstop: str = "4n",
     subckt_param_overrides: Mapping[str, Mapping[str, str]] | None = None,
     tag: str = "tran",
+    align_sky130_mos_defaults: bool = False,
 ) -> PairedTranBenches:
     g_tbl = f"{top_name}.golden.{tag}.dat"
     e_tbl = f"{top_name}.extracted.{tag}.dat"
@@ -319,6 +321,7 @@ def build_paired_tran_benches(
         tstep=tstep,
         tstop=tstop,
         subckt_param_overrides=subckt_param_overrides,
+        align_sky130_mos_defaults=align_sky130_mos_defaults,
     )
     e_bench, _, _, _ = build_tran_testbench(
         top_name,
@@ -334,6 +337,7 @@ def build_paired_tran_benches(
         tstep=tstep,
         tstop=tstop,
         subckt_param_overrides=subckt_param_overrides,
+        align_sky130_mos_defaults=align_sky130_mos_defaults,
     )
     return PairedTranBenches(
         top_name=top_name,

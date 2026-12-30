@@ -156,9 +156,10 @@ def build_ac_testbench(
     pts_per_dec: int = 20,
     r_src: float = 50.0,
     r_load: float = 50.0,
+    align_sky130_mos_defaults: bool = False,
 ) -> tuple[str, str, str, dict[str, str]]:
     """Build a deterministic ngspice AC frequency-sweep testbench writing (freq, dB, deg) to table_filename."""
-    body = normalize_spice_for_bench(spice_text)
+    body = normalize_spice_for_bench(spice_text, align_sky130_mos_defaults=align_sky130_mos_defaults)
     header_ports = extract_subckt_ports(body, top_name)
     ports = header_ports if header_ports else list(fallback_ports)
     if not ports:
@@ -223,6 +224,7 @@ def build_paired_ac_benches(
     pts_per_dec: int = 20,
     r_src: float = 50.0,
     r_load: float = 50.0,
+    align_sky130_mos_defaults: bool = False,
 ) -> PairedAcBenches:
     g_tbl = f"{top_name}.golden.ac.dat"
     e_tbl = f"{top_name}.extracted.ac.dat"
@@ -240,6 +242,7 @@ def build_paired_ac_benches(
         pts_per_dec=pts_per_dec,
         r_src=r_src,
         r_load=r_load,
+        align_sky130_mos_defaults=align_sky130_mos_defaults,
     )
     e_bench, _, _, _ = build_ac_testbench(
         top_name,
@@ -256,6 +259,7 @@ def build_paired_ac_benches(
         pts_per_dec=pts_per_dec,
         r_src=r_src,
         r_load=r_load,
+        align_sky130_mos_defaults=align_sky130_mos_defaults,
     )
     return PairedAcBenches(
         top_name=top_name,

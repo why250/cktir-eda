@@ -11,6 +11,7 @@ __all__ = [
     "OpParityMismatch",
     "OpParityResult",
     "PairedOpBenches",
+    "align_sky130_xschem_mos_defaults",
     "build_op_testbench",
     "build_paired_op_benches",
     "compare_op_parity",
@@ -130,9 +131,90 @@ _SKY130_SUBCKT_DEV_RE = re.compile(
     r"^(\s*)([MmRrCc][^\s]*\s+.*\bsky130_fd_pr__(?:(?:esd_|special_)?[np]fet|res|cap)[^\s]*.*)$",
     re.IGNORECASE,
 )
+_SKY130_MOS_MODEL_RE = re.compile(
+    r"\bsky130_fd_pr__(?:(?:esd_|special_)?[np]fet)[^\s]*",
+    re.IGNORECASE,
+)
+_PARAM_TOKEN_RE = re.compile(
+    r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(\{[^}]*\}|'[^']*'|\"[^\"]*\"|[^\s]+)"
+)
 
 
-def normalize_spice_for_bench(spice_text: str) -> str:
+def _strip_outer_braces(expr: str) -> str:
+    s = expr.strip()
+    if len(s) >= 2 and s[0] == "{" and s[-1] == "}":
+        return s[1:-1].strip()
+    return s
+
+
+def align_sky130_xschem_mos_defaults(spice_text: str) -> str:
+    """Append missing Xschem sky130_fd_pr MOS default parasitics to a bench copy only.
+
+    Matches the exact default expressions emitted by official SKY130 Xschem ``.sym`` files
+    (``ad``, ``as``, ``pd``, ``ps``, ``nrd``, ``nrs``, ``sa=0``, ``sb=0``, ``sd=0``, ``mult=1``)
+    so Golden vs. Xschem-extracted parity isolates schematic/extraction fidelity rather than
+    hand-written SPICE vs. PDK symbol defaults. Existing parameters are never overwritten.
+    """
+    lines = spice_text.splitlines()
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        raw = lines[i]
+        st = raw.strip()
+        if not st or st.startswith(("*", ".", "+", "$")) or st[0].lower() != "x":
+            out.append(raw)
+            i += 1
+            continue
+        j = i + 1
+        card_lines = [raw]
+        while j < len(lines) and lines[j].lstrip().startswith("+"):
+            card_lines.append(lines[j])
+            j += 1
+        joined = " ".join(
+            [card_lines[0].strip(), *(cl.lstrip()[1:].strip() for cl in card_lines[1:])]
+        )
+        if not _SKY130_MOS_MODEL_RE.search(joined):
+            out.extend(card_lines)
+            i = j
+            continue
+        params = {m.group(1).lower(): m.group(2).strip() for m in _PARAM_TOKEN_RE.finditer(joined)}
+        w_raw = params.get("w")
+        if not w_raw:
+            out.extend(card_lines)
+            i = j
+            continue
+        w_expr = _strip_outer_braces(w_raw)
+        nf_expr = _strip_outer_braces(params.get("nf", "1"))
+        additions: list[str] = []
+        if "ad" not in params:
+            additions.append(f"ad={{floor((({nf_expr})+1)/2)*(({w_expr})/({nf_expr}))*0.29}}")
+        if "as" not in params:
+            additions.append(f"as={{floor((({nf_expr})+2)/2)*(({w_expr})/({nf_expr}))*0.29}}")
+        if "pd" not in params:
+            additions.append(f"pd={{2*floor((({nf_expr})+1)/2)*(({w_expr})/({nf_expr})+0.29)}}")
+        if "ps" not in params:
+            additions.append(f"ps={{2*floor((({nf_expr})+2)/2)*(({w_expr})/({nf_expr})+0.29)}}")
+        if "nrd" not in params:
+            additions.append(f"nrd={{0.29/({w_expr})}}")
+        if "nrs" not in params:
+            additions.append(f"nrs={{0.29/({w_expr})}}")
+        for key in ("sa", "sb", "sd"):
+            if key not in params:
+                additions.append(f"{key}=0")
+        if "mult" not in params and "m" not in params:
+            additions.append("mult=1")
+        out.extend(card_lines)
+        if additions:
+            out.append("+ " + " ".join(additions))
+        i = j
+    return "\n".join(out)
+
+
+def normalize_spice_for_bench(
+    spice_text: str,
+    *,
+    align_sky130_mos_defaults: bool = False,
+) -> str:
     """Strip conflicting .lib/.end directives and promote Xschem **.subckt wrappers."""
     lines_clean: list[str] = []
     for raw in spice_text.splitlines():
@@ -153,7 +235,8 @@ def normalize_spice_for_bench(spice_text: str) -> str:
             lines_clean.append(_SKY130_SUBCKT_DEV_RE.sub(r"\1X\2", raw))
         else:
             lines_clean.append(raw)
-    return "\n".join(lines_clean)
+    body = "\n".join(lines_clean)
+    return align_sky130_xschem_mos_defaults(body) if align_sky130_mos_defaults else body
 
 
 def extract_subckt_ports(spice_text: str, top_name: str) -> list[str]:
@@ -197,6 +280,7 @@ def build_op_testbench(
     port_id_map: Mapping[str, str] | None = None,
     stimulus_overrides: Mapping[str, float] | None = None,
     extra_lines: Sequence[str] = (),
+    align_sky130_mos_defaults: bool = False,
 ) -> tuple[str, list[str], dict[str, str]]:
     """Wrap a SPICE netlist in a deterministic DC .op testbench aligned by port name.
 
@@ -204,7 +288,7 @@ def build_op_testbench(
     sanitized top-level node `n_<id>`. `Xdut` binds pins in the exact order declared by the
     netlist's own `.subckt <top_name>` header, making parity immune to top-level port reordering.
     """
-    body = normalize_spice_for_bench(spice_text)
+    body = normalize_spice_for_bench(spice_text, align_sky130_mos_defaults=align_sky130_mos_defaults)
     header_ports = extract_subckt_ports(body, top_name)
     ports = header_ports if header_ports else list(fallback_ports)
     if not ports:
@@ -281,6 +365,7 @@ def build_paired_op_benches(
     fallback_ports: Sequence[str] = (),
     stimulus_overrides: Mapping[str, float] | None = None,
     extra_lines: Sequence[str] = (),
+    align_sky130_mos_defaults: bool = False,
 ) -> PairedOpBenches:
     """Build matched Golden and Xschem-extracted DC .op testbenches with shared signal IDs."""
     golden_bench, g_ports, id_map = build_op_testbench(
@@ -291,6 +376,7 @@ def build_paired_op_benches(
         fallback_ports=fallback_ports,
         stimulus_overrides=stimulus_overrides,
         extra_lines=extra_lines,
+        align_sky130_mos_defaults=align_sky130_mos_defaults,
     )
     extracted_bench, e_ports, _ = build_op_testbench(
         top_name,
@@ -301,6 +387,7 @@ def build_paired_op_benches(
         port_id_map=id_map,
         stimulus_overrides=stimulus_overrides,
         extra_lines=extra_lines,
+        align_sky130_mos_defaults=align_sky130_mos_defaults,
     )
     return PairedOpBenches(
         top_name=top_name,

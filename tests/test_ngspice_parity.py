@@ -23,6 +23,7 @@ from cktir_eda.ngspice_dynamic_parity import (
 )
 from cktir_eda.ngspice_parity import (
     OpMetrics,
+    align_sky130_xschem_mos_defaults,
     build_op_testbench,
     build_paired_op_benches,
     compare_op_parity,
@@ -150,6 +151,32 @@ Rideal outp vss 1k
     assert "\nXXM_already" not in norm
     assert "\nD1 outp vss sky130_fd_pr__diode_pw2nd_05v5" in norm
     assert "\nRideal outp vss 1k" in norm
+
+
+def test_align_sky130_xschem_mos_defaults_matches_sym_formulas_and_is_idempotent() -> None:
+    raw = """.subckt demo a y vdd vss win=19.2 nfin=8
+Xu_mp1 y a vdd vdd sky130_fd_pr__pfet_01v8 w=2.4 l=0.15 nf=1
+Xip y a vss vss sky130_fd_pr__nfet_01v8_lvt w={win} l=0.15 nf={nfin}
++ ad={floor((nfin+1)/2)*(win/nfin)*0.29} as={floor((nfin+2)/2)*(win/nfin)*0.29}
++ pd={2*floor((nfin+1)/2)*(win/nfin+0.29)} ps={2*floor((nfin+2)/2)*(win/nfin+0.29)}
+Xm_mult y a vss vss sky130_fd_pr__nfet_01v8 w=3 l=0.15 nf=2 m=2
+Xr1 y vss vss sky130_fd_pr__res_high_po_2p85 l=2.83
+.ends
+"""
+    aligned = align_sky130_xschem_mos_defaults(raw)
+    # Xu_mp1 gets all missing ad/as/pd/ps/nrd/nrs/sa/sb/sd/mult defaults
+    assert "+ ad={floor(((1)+1)/2)*((2.4)/(1))*0.29}" in aligned
+    assert "nrd={0.29/(2.4)} nrs={0.29/(2.4)} sa=0 sb=0 sd=0 mult=1" in aligned
+    # Xip keeps existing ad/as/pd/ps and only appends missing nrd/nrs/sa/sb/sd/mult
+    assert "+ nrd={0.29/(win)} nrs={0.29/(win)} sa=0 sb=0 sd=0 mult=1" in aligned
+    assert aligned.count("ad=") == 3
+    # Xm_mult keeps m=2 and does NOT add mult=1
+    assert "m=2\n+ ad={floor(((2)+1)/2)*((3)/(2))*0.29}" in aligned
+    assert "m=2\n+ ad={floor(((2)+1)/2)*((3)/(2))*0.29}" in aligned and "sd=0\n" in aligned
+    # Non-MOS resistor is untouched
+    assert "Xr1 y vss vss sky130_fd_pr__res_high_po_2p85 l=2.83\n" in aligned
+    # Idempotent
+    assert align_sky130_xschem_mos_defaults(aligned) == aligned
 
 
 @pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice binary not installed")
