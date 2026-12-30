@@ -74,3 +74,78 @@ def test_g5_sky130_sim_workflow_is_manual_only_and_uploads_report() -> None:
         "scripts/run_g5_sky130_signoff.sh",
     ):
         assert token in txt, f"Missing expected workflow entry: {token}"
+
+
+def test_build_container_cmd_includes_ssh_keepalive() -> None:
+    mod = _load_verify_module()
+    cmd = mod.build_container_cmd(
+        "/tmp/demo",
+        "echo ok",
+        runtime="podman",
+        ssh_target="eda-host",
+    )
+    assert cmd[0] == "ssh"
+    assert "BatchMode=yes" in cmd
+    assert "ServerAliveInterval=15" in cmd
+    assert "ServerAliveCountMax=4" in cmd
+    assert "eda-host" in cmd
+
+
+def test_attach_runner_diag_surfaces_missing_outputs_and_stderr(tmp_path: Path) -> None:
+    mod = _load_verify_module()
+    expected = (tmp_path / "a.log", tmp_path / "b.log")
+    expected[0].write_text("ok", encoding="utf-8")
+    out: dict[str, object] = {"ok": False, "summary": "OP PARITY FAIL"}
+    res = subprocess.CompletedProcess(
+        args=["ssh"],
+        returncode=255,
+        stdout=b"",
+        stderr=b"client_loop: send disconnect: Connection reset\n",
+    )
+    mod._attach_runner_diag(out, res, expected)
+    assert out["runner_returncode"] == 255
+    assert out["missing_outputs"] == ["b.log"]
+    assert "Connection reset" in str(out["runner_stderr_tail"])
+    assert out["summary"] == "OP PARITY FAIL (runner rc=255)"
+
+    clean_out: dict[str, object] = {"ok": True, "summary": "OP PARITY PASS"}
+    expected[1].write_text("ok", encoding="utf-8")
+    mod._attach_runner_diag(clean_out, subprocess.CompletedProcess(["ssh"], 0, b"", b""), expected)
+    assert "runner_returncode" not in clean_out
+    assert "missing_outputs" not in clean_out
+
+
+def test_run_in_eda_env_surfaces_pull_ssh_failure(tmp_path: Path, monkeypatch) -> None:
+    mod = _load_verify_module()
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "demo.sch").write_text("v {xschem version=3.4.5}\n", encoding="utf-8")
+    calls: list[list[str]] = []
+
+    def _fake_run(cmd, **_kwargs):
+        calls.append(list(cmd))
+        if len(calls) == 1:  # stage
+            return subprocess.CompletedProcess(cmd, 0, b"", b"")
+        if len(calls) == 2:  # container run
+            return subprocess.CompletedProcess(cmd, 0, b"", b"")
+        if len(calls) == 3:  # pull
+            return subprocess.CompletedProcess(cmd, 255, b"", b"Connection reset")
+        return subprocess.CompletedProcess(cmd, 0, b"", b"")  # cleanup
+
+    monkeypatch.setattr(mod.subprocess, "run", _fake_run)
+    res = mod._run_in_eda_env(
+        proj,
+        "echo hi",
+        runtime="podman",
+        image="demo:latest",
+        ssh_target="eda-host",
+        pdk_root="/foss/pdks",
+        pull_files=("demo.log",),
+        remote_dir="/tmp/demo_pull_fail",
+    )
+    assert res.returncode == 255
+    assert b"[pull] Connection reset" in res.stderr
+    for c in calls:
+        assert "ServerAliveInterval=15" in c
+        assert "ServerAliveCountMax=4" in c
+

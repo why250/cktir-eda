@@ -98,6 +98,17 @@ _TASK_BY_NAME: dict[str, SerdesTaskSpec] = {t.block.lower(): t for t in SERDES_T
 _TASK_BY_NAME.update({f"sky130_serdes_{t.block}".lower(): t for t in SERDES_TASKS})
 
 
+_SSH_BASE_OPTS: tuple[str, ...] = (
+    "-T",
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "ServerAliveInterval=15",
+    "-o",
+    "ServerAliveCountMax=4",
+)
+
+
 def build_container_cmd(
     work_dir: Path | str,
     inner_bash: str,
@@ -128,7 +139,7 @@ def build_container_cmd(
         *([] if use_stdin else ["-lc", inner_bash]),
     ]
     if ssh_target:
-        return ["ssh", "-T", "-o", "BatchMode=yes", ssh_target, " ".join(shlex.quote(tok) for tok in base)]
+        return ["ssh", *_SSH_BASE_OPTS, ssh_target, " ".join(shlex.quote(tok) for tok in base)]
     return base
 
 
@@ -175,7 +186,7 @@ def _run_in_eda_env(
             if p.is_file():
                 tf.add(p, arcname=p.name)
     stage_cmd = f"rm -rf {shlex.quote(rdir)} && mkdir -p {shlex.quote(rdir)} && tar -xzf - -C {shlex.quote(rdir)}"
-    subprocess.run(["ssh", "-T", "-o", "BatchMode=yes", ssh_target, stage_cmd], input=buf.getvalue(), check=True, capture_output=True)
+    subprocess.run(["ssh", *_SSH_BASE_OPTS, ssh_target, stage_cmd], input=buf.getvalue(), check=True, capture_output=True)
 
     cmd = build_container_cmd(rdir, "", runtime=runtime, image=image, ssh_target=ssh_target, pdk_root=pdk_root, use_stdin=True)
     res = subprocess.run(cmd, input=script_bytes, capture_output=True, check=False)
@@ -183,7 +194,7 @@ def _run_in_eda_env(
     if pull_files:
         existing_expr = " ".join(shlex.quote(f) for f in pull_files)
         pull_script = f"cd {shlex.quote(rdir)} && tar -czf - --ignore-failed-read {existing_expr} 2>/dev/null || true"
-        pulled = subprocess.run(["ssh", "-T", "-o", "BatchMode=yes", ssh_target, pull_script], capture_output=True, check=False)
+        pulled = subprocess.run(["ssh", *_SSH_BASE_OPTS, ssh_target, pull_script], capture_output=True, check=False)
         if pulled.stdout:
             try:
                 with tarfile.open(fileobj=io.BytesIO(pulled.stdout), mode="r:gz") as tf:
@@ -194,8 +205,15 @@ def _run_in_eda_env(
                                 (proj_dir / Path(member.name).name).write_bytes(fobj.read())
             except tarfile.TarError:
                 pass
+        if pulled.returncode != 0 and res.returncode == 0:
+            res = subprocess.CompletedProcess(
+                res.args,
+                pulled.returncode,
+                res.stdout,
+                res.stderr + b"\n[pull] " + pulled.stderr,
+            )
     if not keep_remote:
-        subprocess.run(["ssh", "-T", "-o", "BatchMode=yes", ssh_target, f"rm -rf {shlex.quote(rdir)}"], capture_output=True, check=False)
+        subprocess.run(["ssh", *_SSH_BASE_OPTS, ssh_target, f"rm -rf {shlex.quote(rdir)}"], capture_output=True, check=False)
     return res
 
 
@@ -247,6 +265,26 @@ def _build_ngspice_op_bench(design: Design, ext_spice_text: str, pdk_root: str) 
     return bench
 
 
+def _attach_runner_diag(
+    out: dict[str, object],
+    res: subprocess.CompletedProcess[bytes],
+    expected_paths: tuple[Path, ...],
+) -> None:
+    """Attach runner exit code and stderr tail when expected simulation outputs are missing."""
+    missing = [p.name for p in expected_paths if not p.exists()]
+    if not missing and res.returncode == 0:
+        return
+    stderr_tail = res.stderr.decode("utf-8", errors="replace").strip()[-500:]
+    out["runner_returncode"] = res.returncode
+    if missing:
+        out["missing_outputs"] = missing
+    if stderr_tail:
+        out["runner_stderr_tail"] = stderr_tail
+    if not out.get("ok") and missing and res.returncode != 0:
+        base_summary = str(out.get("summary") or "").strip()
+        out["summary"] = f"{base_summary} (runner rc={res.returncode})" if base_summary else f"runner rc={res.returncode}"
+
+
 def _run_paired_ngspice_op(
     proj_dir: Path,
     top_name: str,
@@ -283,7 +321,7 @@ def _run_paired_ngspice_op(
         f"ngspice -b -o {shlex.quote(g_log)} {shlex.quote(g_tb)} || true\n"
         f"ngspice -b -o {shlex.quote(e_log)} {shlex.quote(e_tb)} || true"
     )
-    _run_in_eda_env(
+    run_res = _run_in_eda_env(
         proj_dir,
         sim_cmd,
         runtime=runtime,
@@ -297,7 +335,9 @@ def _run_paired_ngspice_op(
     g_txt = (proj_dir / g_log).read_text(encoding="utf-8", errors="replace") if (proj_dir / g_log).exists() else ""
     e_txt = (proj_dir / e_log).read_text(encoding="utf-8", errors="replace") if (proj_dir / e_log).exists() else ""
     res = compare_op_parity(parse_ngspice_op_metrics(g_txt), parse_ngspice_op_metrics(e_txt))
-    return res.ok, res.to_dict()
+    out = res.to_dict()
+    _attach_runner_diag(out, run_res, (proj_dir / g_log, proj_dir / e_log))
+    return res.ok, out
 
 
 def _run_paired_ngspice_ac(
@@ -335,7 +375,7 @@ def _run_paired_ngspice_ac(
         f"ngspice -b -o {shlex.quote(g_log)} {shlex.quote(g_tb)} || true\n"
         f"ngspice -b -o {shlex.quote(e_log)} {shlex.quote(e_tb)} || true"
     )
-    _run_in_eda_env(
+    run_res = _run_in_eda_env(
         proj_dir,
         sim_cmd,
         runtime=runtime,
@@ -352,6 +392,7 @@ def _run_paired_ngspice_ac(
     out = res.to_dict()
     out["input_port"] = paired.input_port
     out["output_port"] = paired.output_port
+    _attach_runner_diag(out, run_res, (proj_dir / paired.golden_table, proj_dir / paired.extracted_table))
     return res.ok, out
 
 
@@ -394,7 +435,7 @@ def _run_paired_ngspice_tran_once(
         f"ngspice -b -o {shlex.quote(g_log)} {shlex.quote(g_tb)} || true\n"
         f"ngspice -b -o {shlex.quote(e_log)} {shlex.quote(e_tb)} || true"
     )
-    _run_in_eda_env(
+    run_res = _run_in_eda_env(
         proj_dir,
         sim_cmd,
         runtime=runtime,
@@ -415,6 +456,7 @@ def _run_paired_ngspice_tran_once(
     out = res.to_dict()
     out["clock_ports"] = list(paired.clock_ports)
     out["output_ports"] = list(paired.output_ports)
+    _attach_runner_diag(out, run_res, (proj_dir / paired.golden_table, proj_dir / paired.extracted_table))
     return res.ok, out
 
 
