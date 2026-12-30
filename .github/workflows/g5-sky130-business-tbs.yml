@@ -1,0 +1,92 @@
+name: G5 SKY130 Business Testbenches (Tier B)
+
+on:
+  workflow_dispatch:
+    inputs:
+      blocks:
+        description: "Comma-separated SerDes block names"
+        required: true
+        default: "tcoil_5g,ctle_5g,lf_5g,cp_v5,pfd_5g,slicer_5g,lc_vco_5g"
+        type: string
+      corner:
+        description: "SKY130 ngspice corner"
+        required: true
+        default: "tt"
+        type: choice
+        options:
+          - tt
+          - ss
+          - ff
+          - sf
+          - fs
+      align_sky130_mos_defaults:
+        description: "Opt-in diagnostic MOS default alignment (false = unmasked Tier B)"
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  business-tbs:
+    name: g5-business-tbs (${{ inputs.corner }}, align=${{ inputs.align_sky130_mos_defaults }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: cktir-eda
+      - uses: actions/checkout@v4
+        with:
+          repository: why250/cktir
+          ref: main
+          path: cktir
+      - uses: actions/checkout@v4
+        with:
+          repository: why250/cktir-flow
+          ref: main
+          path: cktir-flow
+      - uses: actions/checkout@v4
+        with:
+          repository: why250/serdes_sky130
+          ref: main
+          path: serdes_sky130
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Install Python dependencies
+        run: |
+          uv pip install --system -e ./cktir
+          uv pip install --system --no-deps -e ./cktir-flow
+          uv pip install --system --no-deps -e ./cktir-eda
+      - name: Pull IIC-OSIC-Tools container
+        run: docker pull docker.io/hpretl/iic-osic-tools:latest
+      - name: Run real serdes_sky130 business-spec paired TBs
+        env:
+          BLOCKS: ${{ inputs.blocks }}
+          CORNER: ${{ inputs.corner }}
+          ALIGN: ${{ inputs.align_sky130_mos_defaults }}
+        run: |
+          extra=""
+          if [[ "${ALIGN}" == "true" ]]; then extra="--align-sky130-mos-defaults"; fi
+          mkdir -p g5-business-tbs-out
+          python3 cktir-eda/scripts/verify_serdes_business_tbs.py \
+            --serdes-repo "${{ github.workspace }}/serdes_sky130" \
+            --blocks "${BLOCKS}" \
+            --corner "${CORNER}" \
+            --runtime docker \
+            --out-dir "${{ github.workspace }}/g5-business-tbs-out" \
+            --report-json "${{ github.workspace }}/g5-business-tbs-out/g5_business_tbs_report.json" \
+            ${extra}
+      - name: Upload business TB report and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: g5-business-tbs-${{ inputs.corner }}-align-${{ inputs.align_sky130_mos_defaults }}
+          path: |
+            g5-business-tbs-out/g5_business_tbs_report.json
+            g5-business-tbs-out/**/*.log
+            g5-business-tbs-out/**/*.dat
+            g5-business-tbs-out/**/*.xschem.spice
+          retention-days: 30
