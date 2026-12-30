@@ -120,4 +120,5 @@ Evaluate every candidate across five orthogonal dimensions before admitting it t
 | **`why250/SG13G2_2.4GHz_LC_VCO_FPLL`** | Public **Tier-1 Gold** *(ephemeral clone)* | **Set A** (Blind Ref-Paired) | `IHP SG13G2` · 2.4 GHz RF PLL (multi-level) | Pure-fidelity Xschem export + `8/8` Python `1-WL SVS` + Pages dual-engine comparison (`flow_score=100.0`) complete (`#69`, `#72`); native `xschem -n -s -q` & IHP `ngspice` Tier A/B pending. Plan: [`g5-sg13g2-pll-ngspice-parity-plan.md`](plans/g5-sg13g2-pll-ngspice-parity-plan.md). |
 | **`why250/oa-gnss-lna`** | Public **Tier-2 Stress** *(Apache-2.0)* | **Set A** (Blind Ref-Paired) | `IHP SG13G2` · SiGe HBT GNSS LNA (flat CDL + PEX) | Registered for flat CDL auto-clustering/folding blind readability vs. `docs/schematic.png`, SiGe HBT (`npn13G2`/`npn13G2v`) & ESD symbol coverage, and mutual-inductance `board.spice` AC/S-param stress (not Tier-1 pre-sim due to EM-modeled coils). |
 
+- **Staged Validation Master Plan (`V0`–`V5`):** [`docs/plans/ecosystem-validation-master-plan.md`](plans/ecosystem-validation-master-plan.md).
 - **Active Milestone Tracking:** [`docs/ROADMAP.md`](ROADMAP.md).
