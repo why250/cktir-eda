@@ -304,6 +304,7 @@ def _run_paired_ngspice_op(
     corner: str = "tt",
     golden_net_override: Path | None = None,
     golden_mode: str = "ir",
+    align_sky130_mos_defaults: bool = False,
 ) -> tuple[bool, dict[str, object]]:
     """Run paired Golden SPICE vs. Xschem-extracted SPICE DC .op parity via ngspice."""
     golden_net = golden_net_override if golden_net_override is not None else (proj_dir / f"{top_name}.spice")
@@ -316,7 +317,7 @@ def _run_paired_ngspice_op(
         pdk_root=pdk_root,
         corner=corner,
         fallback_ports=list(design.root.ports.keys()),
-        align_sky130_mos_defaults=bool(pdk_root),
+        align_sky130_mos_defaults=align_sky130_mos_defaults,
     )
     g_tb, e_tb = f"{top_name}.golden.op_tb.sp", f"{top_name}.extracted.op_tb.sp"
     g_log, e_log = f"{top_name}.golden.ngspice.log", f"{top_name}.extracted.ngspice.log"
@@ -345,7 +346,7 @@ def _run_paired_ngspice_op(
     res = compare_op_parity(parse_ngspice_op_metrics(g_txt), parse_ngspice_op_metrics(e_txt))
     out = res.to_dict()
     out["golden_mode"] = golden_mode
-    out["sky130_mos_defaults_aligned"] = bool(pdk_root)
+    out["sky130_mos_defaults_aligned"] = align_sky130_mos_defaults
     _attach_runner_diag(out, run_res, (proj_dir / g_log, proj_dir / e_log))
     return res.ok, out
 
@@ -364,6 +365,7 @@ def _run_paired_ngspice_ac(
     corner: str = "tt",
     golden_net_override: Path | None = None,
     golden_mode: str = "ir",
+    align_sky130_mos_defaults: bool = False,
 ) -> tuple[bool, dict[str, object]]:
     """Run paired Golden SPICE vs. Xschem-extracted SPICE AC frequency-sweep parity via ngspice."""
     golden_net = golden_net_override if golden_net_override is not None else (proj_dir / f"{top_name}.spice")
@@ -376,7 +378,7 @@ def _run_paired_ngspice_ac(
         pdk_root=pdk_root,
         corner=corner,
         fallback_ports=list(design.root.ports.keys()),
-        align_sky130_mos_defaults=bool(pdk_root),
+        align_sky130_mos_defaults=align_sky130_mos_defaults,
     )
     g_tb, e_tb = f"{top_name}.golden.ac_tb.sp", f"{top_name}.extracted.ac_tb.sp"
     g_log, e_log = f"{top_name}.golden.ac.log", f"{top_name}.extracted.ac.log"
@@ -406,7 +408,7 @@ def _run_paired_ngspice_ac(
     out["input_port"] = paired.input_port
     out["output_port"] = paired.output_port
     out["golden_mode"] = golden_mode
-    out["sky130_mos_defaults_aligned"] = bool(pdk_root)
+    out["sky130_mos_defaults_aligned"] = align_sky130_mos_defaults
     _attach_runner_diag(out, run_res, (proj_dir / paired.golden_table, proj_dir / paired.extracted_table))
     return res.ok, out
 
@@ -427,6 +429,7 @@ def _run_paired_ngspice_tran_once(
     tag: str = "tran",
     golden_net_override: Path | None = None,
     golden_mode: str = "ir",
+    align_sky130_mos_defaults: bool = False,
 ) -> tuple[bool, dict[str, object]]:
     """Run one paired Golden vs. Xschem-extracted transient waveform parity pass via ngspice."""
     golden_net = golden_net_override if golden_net_override is not None else (proj_dir / f"{top_name}.spice")
@@ -441,7 +444,7 @@ def _run_paired_ngspice_tran_once(
         fallback_ports=list(design.root.ports.keys()),
         subckt_param_overrides=subckt_param_overrides,
         tag=tag,
-        align_sky130_mos_defaults=bool(pdk_root),
+        align_sky130_mos_defaults=align_sky130_mos_defaults,
     )
     g_tb, e_tb = f"{top_name}.golden.{tag}_tb.sp", f"{top_name}.extracted.{tag}_tb.sp"
     g_log, e_log = f"{top_name}.golden.{tag}.log", f"{top_name}.extracted.{tag}.log"
@@ -475,7 +478,7 @@ def _run_paired_ngspice_tran_once(
     out["clock_ports"] = list(paired.clock_ports)
     out["output_ports"] = list(paired.output_ports)
     out["golden_mode"] = golden_mode
-    out["sky130_mos_defaults_aligned"] = bool(pdk_root)
+    out["sky130_mos_defaults_aligned"] = align_sky130_mos_defaults
     _attach_runner_diag(out, run_res, (proj_dir / paired.golden_table, proj_dir / paired.extracted_table))
     return res.ok, out
 
@@ -496,6 +499,7 @@ def _run_paired_ngspice_parity(
     remote_dir: str | None,
     golden_net_override: Path | None = None,
     golden_mode: str = "ir",
+    align_sky130_mos_defaults: bool = False,
 ) -> tuple[bool, dict[str, object]]:
     """Dispatch Gate G5 paired ngspice parity across op, ac, or tran (+ subckt param-override) tiers."""
     tier = select_parity_tier(block_name, top_name) if sim_tier == "auto" else sim_tier
@@ -504,12 +508,14 @@ def _run_paired_ngspice_parity(
             proj_dir, top_name, design, ext_net,
             runtime=runtime, image=image, ssh_target=ssh_target, pdk_root=pdk_root, remote_dir=remote_dir,
             corner=corner, golden_net_override=golden_net_override, golden_mode=golden_mode,
+            align_sky130_mos_defaults=align_sky130_mos_defaults,
         )
     if tier == "tran":
         nom_ok, nom_res = _run_paired_ngspice_tran_once(
             proj_dir, top_name, design, ext_net,
             runtime=runtime, image=image, ssh_target=ssh_target, pdk_root=pdk_root, remote_dir=remote_dir,
             corner=corner, tag="tran", golden_net_override=golden_net_override, golden_mode=golden_mode,
+            align_sky130_mos_defaults=align_sky130_mos_defaults,
         )
         if "vco5g_oct_cml_latch_5g" in design.modules or top_name.lower() == "vco5g_oct_div2_quad":
             ov_ok, ov_res = _run_paired_ngspice_tran_once(
@@ -518,6 +524,7 @@ def _run_paired_ngspice_parity(
                 corner=corner,
                 subckt_param_overrides={"vco5g_oct_cml_latch_5g": {"wd": "20", "rlen": "6.4"}},
                 tag="tran_override", golden_net_override=golden_net_override, golden_mode=golden_mode,
+                align_sky130_mos_defaults=align_sky130_mos_defaults,
             )
             nom_res["param_override"] = ov_res
             nom_ok = nom_ok and ov_ok
@@ -527,6 +534,7 @@ def _run_paired_ngspice_parity(
         proj_dir, top_name, design, ext_net,
         runtime=runtime, image=image, ssh_target=ssh_target, pdk_root=pdk_root, remote_dir=remote_dir,
         corner=corner, golden_net_override=golden_net_override, golden_mode=golden_mode,
+        align_sky130_mos_defaults=align_sky130_mos_defaults,
     )
     op_res.setdefault("tier", "op")
     return op_ok, op_res
@@ -729,6 +737,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--sim-blocks", default=",".join(DEFAULT_SIM_BLOCKS), help="Comma-separated blocks for ngspice-47 parity.")
     ap.add_argument("--sim-tier", choices=["auto", "op", "ac", "tran"], default="auto", help="Simulation parity tier: auto (plan-tiered op/ac/tran), op, ac, or tran.")
     ap.add_argument("--golden-mode", choices=["ir", "raw"], default="ir", help="Golden netlist source: 'ir' (cktir SpiceBackend output) or 'raw' (untouched serdes_sky130 source SPICE).")
+    ap.add_argument(
+        "--align-sky130-mos-defaults",
+        dest="align_sky130_mos_defaults",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Diagnostic SKY130 MOS default alignment on bench copies (defaults to true in 'ir' Tier A, false in 'raw' Tier B).",
+    )
     ap.add_argument("--corner", default="tt", help="SKY130 ngspice corner (e.g. tt, ss, ff, sf, fs).")
     ap.add_argument("--report-json", type=Path, default=None, help="Optional path to write structured JSON parity report.")
     ap.add_argument("--runtime", choices=["native", "docker", "podman"], default=None, help="Execution runtime override.")
@@ -766,6 +781,11 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     runtime = _detect_runtime(args.runtime)
+    align_mos_defaults = (
+        bool(args.align_sky130_mos_defaults)
+        if args.align_sky130_mos_defaults is not None
+        else (bool(args.pdk_root) and args.golden_mode == "ir")
+    )
     work_root = args.out_dir or Path(tempfile.mkdtemp(prefix="cktir_serdes_g4_"))
     work_root.mkdir(parents=True, exist_ok=True)
     common_paths = [args.serdes_repo / p for p in _COMMON_LIBS if (args.serdes_repo / p).is_file()]
@@ -903,6 +923,7 @@ def main(argv: list[str] | None = None) -> int:
                         pdk_root=args.pdk_root, remote_dir=rdir,
                         golden_net_override=raw_golden if args.golden_mode == "raw" else None,
                         golden_mode=args.golden_mode,
+                        align_sky130_mos_defaults=align_mos_defaults,
                     )
                 drill_errs = check_xschem_drilldown_integrity(m_proj, mname)
                 g5_issues = list(drill_errs)
@@ -1029,6 +1050,7 @@ def main(argv: list[str] | None = None) -> int:
                 pdk_root=args.pdk_root, remote_dir=rdir,
                 golden_net_override=raw_golden if args.golden_mode == "raw" else None,
                 golden_mode=args.golden_mode,
+                align_sky130_mos_defaults=align_mos_defaults,
             )
 
         drill_errs = check_xschem_drilldown_integrity(proj_dir, top_name)
@@ -1082,6 +1104,7 @@ def main(argv: list[str] | None = None) -> int:
         "corner": args.corner,
         "sim_tier": args.sim_tier,
         "golden_mode": args.golden_mode,
+        "sky130_mos_defaults_aligned": align_mos_defaults,
         "total": len(report),
         "passed": len(report) - failures,
         "results": report,
