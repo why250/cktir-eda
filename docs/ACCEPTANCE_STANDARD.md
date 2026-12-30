@@ -13,12 +13,18 @@
 - **Allowed Input Boundary:** **Pure text netlist only** (`.spice` / `.cir` / `.cdl`) + target PDK + business simulation specs. Original schematic coordinates (`.sch` / `.icproj.json`) must **never** leak into the compilation input; if an upstream repo ships human-drawn schematics, they are used strictly post-hoc for blind readability comparison.
 - **Required Deliverable:** A real native EDA project (e.g., Xschem `.sch` / `.sym` / `xschemrc` + runnable testbenches) that a human engineer can open, inspect, modify, and sign off.
 
-A benchmark project passes end-to-end validation **only** when it clears all **four mandatory gates**:
+A benchmark project passes end-to-end validation **only** when it clears all **four mandatory gates in strict order** (`G1 -> G2 -> G3 -> G4`):
 
-1. **Structural Equivalence:** Native EDA CLI netlist extraction (`rc == 0`) + flattened `1-WL SVS == EQUIVALENT`, with zero silent fallbacks or floating/disconnected nets.
-2. **Human Readability:** Clean hierarchy decomposition, recognizable analog/RF semantic blocks (differential pairs, mirrors, bias chains, folded arrays), clear left-to-right signal flow, zero overlaps/collisions, and zero isolated devices.
-3. **Native Tool Inspectability:** Opens cleanly in the real EDA tool (e.g., Xschem), supports full hierarchical drill-down (`e`-key) to leaf modules, and exports clean visuals and netlists.
-4. **Reproducible Business Specs:** Passes the Two-Tier Simulation Parity Gate (`Tier A` Bridge Parity + `Tier B` Raw-Source & Business-Spec Testbenches) across target process corners with transparent reporting of any native PDK parameter deltas.
+1. **Structural Equivalence (`G1`):** Native EDA CLI netlist extraction (`rc == 0`) + flattened `1-WL SVS == EQUIVALENT`, with zero silent fallbacks or floating/disconnected nets.
+2. **Human Readability (`G2` — Hard Blocker Before `G4` Simulation Sign-Off):** Clean hierarchy decomposition, recognizable analog/RF semantic blocks (differential pairs, mirrors, bias chains, folded arrays), clear left-to-right signal flow, zero overlaps/collisions, and zero isolated devices **as rendered in the real native EDA tool**.
+   - **`G2-A` (Upstream Plan Coverage):** Visually approved `ModuleGeometryPlan v2` (`*.geom.json` or `*.icproj.json`) exists for **every** rendered sheet—including child subcircuits. Zero-LLM `auto_sketch` or `_build_minimal_xschem_plans` fallback grids are **never** accepted for `G2`.
+   - **`G2-B` (Native-EDA Visual & Blind Sign-Off):** Verified on native EDA renders with real PDK symbols (`sky130_fd_pr`, `sg13g2_pr`, `gf180mcu_fd_pr`), NOT solely on abstract upstream SVG scores (`cktir-flow` `flow_score=100` alone never closes `G2`). For **Set A** benchmarks, side-by-side blind comparison images against original human-drawn schematics must be reviewed by a human maintainer.
+3. **Native Tool Inspectability (`G3`):** Opens cleanly in the real EDA tool (e.g., Xschem), supports full hierarchical drill-down (`e`-key) to leaf modules, exports clean visuals and netlists, and ships ERC-clean clickable GUI testbench schematics (`tb_<block>_gui.sch`, `0` errors / `0` warnings).
+4. **Reproducible Business Specs (`G4`):** Passes the Two-Tier Simulation Parity Gate (`Tier A` Bridge Parity + `Tier B` Raw-Source & Business-Spec Testbenches) across target process corners with transparent reporting of any native PDK parameter deltas.
+
+> **Hard Sequencing Rule (`G2` Before `G4` Sign-Off):**
+> - **Never fast-forward** from netlist extraction to multi-corner business-TB sign-off (`G4`) while `G2` is missing, blocked, or failed.
+> - **Narrow PDK Bring-Up Smoke Exception:** When onboarding a **new PDK** (e.g., first contact with `IHP SG13G2` or `GF180MCU`), a single lightweight CLI/model smoke check (`xschem -n -s -q` + minimal `ngspice` check) is permitted strictly to catch hard symbol/model bugs (such as `rfcmim` vs. `cap_rfcmim`). Such runs **must be labeled `Pre-Gate Bridge Smoke Only — Gate 2 BLOCKED`**, never counted as stage sign-off or `G4` completion.
 
 ---
 
