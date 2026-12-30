@@ -1,5 +1,7 @@
 # cktir-eda
 
+> **Ultimate Tri-Repo Mission:** Turn **pure netlist input only** (LLM-generated or open-source—solving the "Lean-proof" readability gap where AI-synthesized netlists pass simulation yet cannot be audited by humans) into **real native EDA projects** that engineers can read, hierarchically drill down, and verify against real PDK business specs. See the canonical 4-gate acceptance standard & benchmark selection rubric in [`docs/ACCEPTANCE_STANDARD.md`](docs/ACCEPTANCE_STANDARD.md) and tri-repo charter in [`why250/cktir/docs/architecture.md`](https://github.com/why250/cktir/blob/main/docs/architecture.md#tri-repository-ultimate-mission-the-lean-proof-gap).
+
 **Live Interactive Showcase:** [SKY130 SerDes 5G (12/12) & SG13G2 FPLL Auto vs. Semantics Gallery & 4×4 Cross-EDA Matrix](https://why250.github.io/cktir-eda/)
 
 > **Foundational Charter:** Read the position paper on **gauge-invariant analog schematic textualization** (`I(S) = E (+) M (+) T (+) G_gauge`, dual Xschem/SPICE pipelines, and PR diff contracts) in [`why250/cktir`](https://github.com/why250/cktir/blob/main/docs/papers/gauge-invariant-analog-schematic-textualization.md).
