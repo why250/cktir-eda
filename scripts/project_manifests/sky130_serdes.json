@@ -1,0 +1,31 @@
+{
+  "schema": "cktir-eda/project-manifest/v1",
+  "project_id": "sky130_serdes",
+  "repo": "why250/serdes_sky130",
+  "commit": "a941169",
+  "license": "UNSPECIFIED_DO_NOT_VENDOR",
+  "vendoring_allowed": false,
+  "benchmark_set": "B",
+  "tier": 1,
+  "pdk": "sky130",
+  "common_lib_paths": [
+    "analog/common/devices/spice/sky130_primitives.spice",
+    "analog/common/devices/spice/sky130_pfet_lvt.spice",
+    "analog/common/devices/spice/cmos_logic.spice",
+    "analog/common/devices/spice/cmos_dff_reset.spice"
+  ],
+  "blocks": [
+    {"id": "lc_vco_5g", "spice_path": "analog/pll/vco_5g/spice/lc_5g_div2_oct_pdk.spice", "top_module": "vco5g_lc_div2_oct_pdk", "lib_paths": [], "geom_plan_dir": "docs/schematics/cktir_flow/lc_vco_5g", "ref_schematic_path": null, "business_tb_spec": "serdes_business_tbs:lc_vco_5g"},
+    {"id": "sspd_5g", "spice_path": "analog/pll/sspd/spice/sspd_5g_pdk.spice", "top_module": "sspd_5g_pdk", "lib_paths": [], "geom_plan_dir": "docs/schematics/cktir_flow/sspd_5g", "ref_schematic_path": null, "business_tb_spec": null},
+    {"id": "div_ab_5g", "spice_path": "analog/pll/divider/spice/pll_div_ab_5g_v2.spice", "top_module": "pll_div_ab_5g_v2", "lib_paths": [], "geom_plan_dir": "docs/schematics/cktir_flow/div_ab_5g", "ref_schematic_path": null, "business_tb_spec": null},
+    {"id": "pfd_5g", "spice_path": "analog/pll/pfd/spice/pfd_sc_prog.spice", "top_module": "pfd_5g_prog_pdk", "lib_paths": [], "geom_plan_dir": "docs/schematics/cktir_flow/pfd_5g", "ref_schematic_path": null, "business_tb_spec": "serdes_business_tbs:pfd_5g"},
+    {"id": "cp_v5", "spice_path": "analog/pll/cp/spice/charge_pump_steer_v5_prog.spice", "top_module": "cp_5g_prog_pdk", "lib_paths": [], "geom_plan_dir": "docs/schematics/cktir_flow/cp_v5", "ref_schematic_path": null, "business_tb_spec": "serdes_business_tbs:cp_v5"},
+    {"id": "lf_5g", "spice_path": "analog/pll/loop_filter/spice/passive_rc_5g_prog.spice", "top_module": "lf_5g_prog_pdk", "lib_paths": [], "geom_plan_dir": "docs/schematics/cktir_flow/lf_5g", "ref_schematic_path": null, "business_tb_spec": "serdes_business_tbs:lf_5g"},
+    {"id": "ctle_5g", "spice_path": "analog/rx/cmos_rx/spice/rx_ctle_shunt_5g_pdk.spice", "top_module": "serdes_rx_ctle_shunt_5g_w3_pdk", "lib_paths": [], "geom_plan_dir": "docs/schematics/cktir_flow/ctle_5g", "ref_schematic_path": null, "business_tb_spec": "serdes_business_tbs:ctle_5g"},
+    {"id": "pi_v4_5g", "spice_path": "analog/rx/cmos_rx/spice/rx_pi_4ph_iq_5g_v4.spice", "top_module": "serdes_rx_pi_4ph_iq_8ph", "lib_paths": [], "geom_plan_dir": "docs/schematics/cktir_flow/pi_v4_5g", "ref_schematic_path": null, "business_tb_spec": null},
+    {"id": "slicer_5g", "spice_path": "analog/rx/cmos_rx/spice/rx_dt_sampler_5g.spice", "top_module": "serdes_rx_dt_slicer_5g", "lib_paths": [], "geom_plan_dir": "docs/schematics/cktir_flow/slicer_5g", "ref_schematic_path": null, "business_tb_spec": "serdes_business_tbs:slicer_5g"},
+    {"id": "ldo_hv18", "spice_path": "analog/ldo/spice/pll_supply_hv18_v2_cur.spice", "top_module": "serdes_pll_supply_hv18_v2_cur_probe", "lib_paths": ["analog/ldo/spice/ldo_v2_passives.spice", "analog/ldo/spice/ldo_hv18_core_v2.spice"], "geom_plan_dir": "docs/schematics/cktir_flow/ldo_hv18", "ref_schematic_path": null, "business_tb_spec": null},
+    {"id": "tcoil_5g", "spice_path": "analog/io/hs_5g/spice/hs_tcoil_m5m4_em.spice", "top_module": "hs_tcoil_m5m4_em", "lib_paths": [], "geom_plan_dir": "docs/schematics/cktir_flow/tcoil_5g", "ref_schematic_path": null, "business_tb_spec": "serdes_business_tbs:tcoil_5g"},
+    {"id": "hs_esd_5g", "spice_path": "analog/io/hs_5g/spice/hs_io_esd_5g.spice", "top_module": "hbm_source_2kv", "lib_paths": [], "geom_plan_dir": "docs/schematics/cktir_flow/hs_esd_5g", "ref_schematic_path": null, "business_tb_spec": null}
+  ]
+}
