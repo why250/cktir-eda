@@ -199,48 +199,23 @@ def _resolve_bulk_tie_positions(
             # For horizontal (R90/R270) MOSFETs, exit vertically outward from the bulk pin
             if rail_style == "label" or pl.sym_path.startswith("sg13g2_pr/"):
                 ideal_pts: tuple[tuple[int, int], ...] = (
-                    (0, dir_y * 80),
-                    (0, dir_y * 100),
-                    (0, dir_y * 120),
-                    (0, dir_y * 140),
-                    (0, dir_y * 160),
-                    (0, dir_y * 180),
-                    (0, dir_y * 60),
-                    (0, dir_y * 40),
-                    (20, dir_y * 80),
-                    (-20, dir_y * 80),
+                    (0, dir_y * 80), (0, dir_y * 100), (0, dir_y * 120),
+                    (0, dir_y * 140), (0, dir_y * 160), (0, dir_y * 180),
+                    (0, dir_y * 60), (0, dir_y * 40), (20, dir_y * 80), (-20, dir_y * 80),
                 )
                 fallback_pts: tuple[tuple[int, int], ...] = ((0, dir_y * 80), (0, dir_y * 60), (0, dir_y * 40))
             else:
-                ideal_pts = (
-                    (0, dir_y * 20),
-                    (0, dir_y * 30),
-                    (0, dir_y * 40),
-                    (20, dir_y * 20),
-                    (-20, dir_y * 20),
-                )
+                ideal_pts = ((0, dir_y * 20), (0, dir_y * 30), (0, dir_y * 40), (20, dir_y * 20), (-20, dir_y * 20))
                 fallback_pts = ((0, dir_y * 20), (0, dir_y * 30))
         else:
             dir_x = 1 if (pl is None or bx >= pl.x) else -1
             # Prefer compact outward horizontal or short L-bend before long horizontal runs
             ideal_pts = (
-                (dir_x * 40, 0),
-                (dir_x * 20, v_sign * 30),
-                (dir_x * 30, v_sign * 30),
-                (dir_x * 20, v_sign * 40),
-                (dir_x * 60, 0),
-                (dir_x * 80, 0),
-                (dir_x * 100, 0),
-                (dir_x * 120, 0),
-                (dir_x * 30, 0),
-                (dir_x * 20, 0),
+                (dir_x * 40, 0), (dir_x * 20, v_sign * 30), (dir_x * 30, v_sign * 30),
+                (dir_x * 20, v_sign * 40), (dir_x * 60, 0), (dir_x * 80, 0),
+                (dir_x * 100, 0), (dir_x * 120, 0), (dir_x * 30, 0), (dir_x * 20, 0),
             )
-            fallback_pts = (
-                (dir_x * 40, 0),
-                (dir_x * 20, v_sign * 30),
-                (dir_x * 30, 0),
-                (dir_x * 20, 0),
-            )
+            fallback_pts = ((dir_x * 40, 0), (dir_x * 20, v_sign * 30), (dir_x * 30, 0), (dir_x * 20, 0))
             if pl is not None and (rail_style == "label" or pl.sym_path.startswith("sg13g2_pr/")):
                 ideal_pts = ((dir_x * 100, 0), (dir_x * 120, 0), (dir_x * 140, 0), (dir_x * 80, 0)) + ideal_pts
         chosen_tx, chosen_ty = bx, by
@@ -558,23 +533,25 @@ def render_xschem_fidelity_sch(
             r_rot, r_mir = _port_rot_mir((rail.x_span[1], ry), (ex, ry), sym)
             lines.append(f"C {{{sym}}} {ex} {ry} {r_rot} {r_mir} {{name=p{p_idx} lab={rail.net}}}")
 
+    def _emit_label_port_or_pin(net: str, anchor_pt: tuple[int, int], tip_pt: tuple[int, int], fallback_name: str) -> None:
+        nonlocal p_idx
+        if net in sanitized_ports and net not in emitted_ports:
+            p_idx += 1
+            sym = _PORT_SYMS.get(sanitized_ports[net].direction, "devices/iopin.sym")
+            emitted_ports.add(net)
+            nm = f"p{p_idx}"
+        else:
+            sym, nm = "devices/lab_pin.sym", fallback_name
+        r_rot, r_mir = _port_rot_mir(anchor_pt, tip_pt, sym)
+        lines.append(f"C {{{sym}}} {tip_pt[0]} {tip_pt[1]} {r_rot} {r_mir} {{name={nm} lab={net}}}")
+
     # 5. Compact local markers
     for mk in sheet.markers:
         rail_idx += 1
         ax, ay = int(round(mk.anchor[0])), int(round(mk.anchor[1]))
         tx, ty = int(round(mk.tip[0])), int(round(mk.tip[1]))
         if rail_style == "label":
-            if mk.net in sanitized_ports and mk.net not in emitted_ports:
-                p_idx += 1
-                pdir = sanitized_ports[mk.net].direction
-                sym = _PORT_SYMS.get(pdir, "devices/iopin.sym")
-                emitted_ports.add(mk.net)
-                r_rot, r_mir = _port_rot_mir((ax, ay), (tx, ty), sym)
-                lines.append(f"C {{{sym}}} {tx} {ty} {r_rot} {r_mir} {{name=p{p_idx} lab={mk.net}}}")
-            else:
-                sym = "devices/lab_pin.sym"
-                r_rot, r_mir = _port_rot_mir((ax, ay), (tx, ty), sym)
-                lines.append(f"C {{{sym}}} {tx} {ty} {r_rot} {r_mir} {{name=m{rail_idx} lab={mk.net}}}")
+            _emit_label_port_or_pin(mk.net, (ax, ay), (tx, ty), f"m{rail_idx}")
             continue
         rsym = _rail_sym_for(mk.net, mk.role, collected_stubs, rail_style=rail_style)
         lines.append(f"C {{{rsym}}} {tx} {ty} 0 0 {{name=m{rail_idx} lab={mk.net}}}")
@@ -590,17 +567,7 @@ def render_xschem_fidelity_sch(
         rail_idx += 1
         if rail_style == "label":
             anchor_pt = (kx, by) if (kx, by) != (tx, ty) else (bx, by)
-            if bnet in sanitized_ports and bnet not in emitted_ports:
-                p_idx += 1
-                pdir = sanitized_ports[bnet].direction
-                sym = _PORT_SYMS.get(pdir, "devices/iopin.sym")
-                emitted_ports.add(bnet)
-                r_rot, r_mir = _port_rot_mir(anchor_pt, (tx, ty), sym)
-                lines.append(f"C {{{sym}}} {tx} {ty} {r_rot} {r_mir} {{name=p{p_idx} lab={bnet}}}")
-            else:
-                sym = "devices/lab_pin.sym"
-                r_rot, r_mir = _port_rot_mir(anchor_pt, (tx, ty), sym)
-                lines.append(f"C {{{sym}}} {tx} {ty} {r_rot} {r_mir} {{name=b{rail_idx} lab={bnet}}}")
+            _emit_label_port_or_pin(bnet, anchor_pt, (tx, ty), f"b{rail_idx}")
             continue
         lines.append(f"C {{{rsym}}} {tx} {ty} 0 0 {{name=b{rail_idx} lab={bnet}}}")
 
