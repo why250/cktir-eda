@@ -22,6 +22,7 @@ if str(REPO_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from cktir_eda.g2_review_pack import G2ReviewRecord, write_g2_review_pack  # noqa: E402
+from cktir_eda.gate_execution import execute_block_gates  # noqa: E402
 from cktir_eda.pdk_profile import (  # noqa: E402
     PdkProfile,
     get_pdk_profile,
@@ -32,7 +33,7 @@ from cktir_eda.pdk_profile import (  # noqa: E402
 MANIFEST_SCHEMA = "cktir-eda/project-manifest/v1"
 REPORT_SCHEMA = "cktir-eda/gate-report/v1"
 PRE_GATE_SMOKE_LABEL = "Pre-Gate Bridge Smoke Only — Gate 2 BLOCKED"
-VALID_GATES = ("g1", "g2", "g3", "g4")
+VALID_GATES = ("g1", "g2", "g3", "g4", "g1-g3", "g1-g4")
 VALID_GOLDEN_MODES = ("ir", "raw")
 VALID_RECEIPT_STATUSES = {"PASS", "SIGNED_OFF"}
 
@@ -168,6 +169,7 @@ def build_gate_report(
     g2_receipt_detail: str,
     repo_root: Path | None,
     overall_status: str,
+    out_dir: Path | None = None,
 ) -> dict[str, Any]:
     common_libs = list(manifest.get("common_lib_paths", []))
     lib_directives = {
@@ -176,7 +178,7 @@ def build_gate_report(
     }
     if pre_gate_smoke_only:
         gate_label: str | None = PRE_GATE_SMOKE_LABEL
-    elif gate == "g4" and g2_receipt_ok:
+    elif gate in {"g4", "g1-g4"} and g2_receipt_ok:
         gate_label = "Gate 4 Sign-Off"
     else:
         gate_label = None
@@ -196,20 +198,36 @@ def build_gate_report(
         else:
             blk_status = "READY_FOR_EXECUTION"
 
-        block_rows.append(
-            {
-                "id": blk["id"],
-                "top_module": blk["top_module"],
-                "spice_path": blk["spice_path"],
-                "spice_present": spice_present,
-                "lib_paths": common_libs + list(blk.get("lib_paths", [])),
-                "geom_plan_dir": geom_resolved,
-                "geom_plan_present": geom_present,
-                "ref_schematic_path": blk.get("ref_schematic_path"),
-                "business_tb_spec": blk.get("business_tb_spec"),
-                "status": blk_status,
-            }
-        )
+        all_libs = common_libs + list(blk.get("lib_paths", []))
+        exec_payload: dict[str, Any] = {}
+        if blk_status == "READY_FOR_EXECUTION" and gate in VALID_GATES and repo_root is not None and out_dir is not None:
+            exec_payload = execute_block_gates(
+                blk,
+                gate=gate,
+                profile=profile,
+                repo_root=repo_root,
+                lib_paths=all_libs,
+                geom_dir=Path(geom_resolved) if (geom_present and geom_resolved) else None,
+                out_dir=out_dir,
+                golden_mode=golden_mode,
+                corners=corners,
+            )
+            blk_status = exec_payload.pop("status", blk_status)
+
+        row: dict[str, Any] = {
+            "id": blk["id"],
+            "top_module": blk["top_module"],
+            "spice_path": blk["spice_path"],
+            "spice_present": spice_present,
+            "lib_paths": all_libs,
+            "geom_plan_dir": geom_resolved,
+            "geom_plan_present": geom_present,
+            "ref_schematic_path": blk.get("ref_schematic_path"),
+            "business_tb_spec": blk.get("business_tb_spec"),
+            "status": blk_status,
+        }
+        row.update(exec_payload)
+        block_rows.append(row)
 
     return {
         "schema": REPORT_SCHEMA,
@@ -227,7 +245,7 @@ def build_gate_report(
         "dry_run": dry_run,
         "pre_gate_smoke_only": pre_gate_smoke_only,
         "gate_label": gate_label,
-        "signoff_eligible": bool(gate != "g4" or (g2_receipt_ok and not pre_gate_smoke_only)),
+        "signoff_eligible": bool(gate not in {"g4", "g1-g4"} or (g2_receipt_ok and not pre_gate_smoke_only)),
         "g2_receipt_ok": g2_receipt_ok,
         "g2_receipt_detail": g2_receipt_detail,
         "status": overall_status,
@@ -261,19 +279,27 @@ def emit_g2_review_pack_for_report(report: dict[str, Any], *, out_path: Path, re
     """Build and write an offline `g2_review_pack.html` from a gate runner report."""
     records: list[G2ReviewRecord] = []
     for blk in report["blocks"]:
+        g1_info = blk.get("g1") if isinstance(blk.get("g1"), dict) else {}
+        g2_info = blk.get("g2") if isinstance(blk.get("g2"), dict) else {}
         ref_path = blk.get("ref_schematic_path")
-        human_ref = (repo_root / ref_path) if (repo_root is not None and ref_path) else None
-        if human_ref is not None and human_ref.suffix.lower() not in {".svg", ".png"}:
-            human_ref = None
+        human_ref: Path | str | None = g2_info.get("human_ref_svg")
+        if human_ref is None and repo_root is not None and ref_path:
+            cand = repo_root / ref_path
+            if cand.suffix.lower() in {".svg", ".png"} and cand.is_file():
+                human_ref = cand
         records.append(
             G2ReviewRecord(
                 block_id=blk["id"],
                 top_module=blk["top_module"],
                 pdk=report["pdk"],
                 benchmark_set=report["benchmark_set"],
-                native_svg_or_png=None,
+                native_svg_or_png=g2_info.get("native_svg"),
                 human_ref_svg_or_png=human_ref,
-                g1_svs_ok=report["status"] != "BLOCKED",
+                g1_svs_ok=bool(g1_info.get("g1_ok", report["status"] != "BLOCKED")),
+                collision_count=int(g2_info.get("collision_count", 0)),
+                isolated_device_count=int(g2_info.get("isolated_device_count", 0)),
+                pin_mismatch_count=int(g2_info.get("pin_mismatch_count", 0)),
+                wire_preserved_ratio=float(g2_info.get("wire_preserved_ratio", 1.0)),
                 geom_source="geom_plan_v2" if blk.get("geom_plan_present") else "missing_geom_plan",
             )
         )
@@ -292,7 +318,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     report_path = out_dir / f"{manifest['project_id']}_{args.gate}_report.json"
 
     g2_ok, g2_detail = validate_g2_receipt(args.g2_receipt, project_id=manifest["project_id"])
-    blocked = args.gate == "g4" and not g2_ok and not args.pre_gate_smoke_only
+    blocked = args.gate in {"g4", "g1-g4"} and not g2_ok and not args.pre_gate_smoke_only
     overall_status = "BLOCKED" if blocked else ("DRY_RUN_READY" if args.dry_run else "READY")
 
     report = build_gate_report(
@@ -308,7 +334,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         g2_receipt_detail=g2_detail,
         repo_root=args.repo_root,
         overall_status=overall_status,
+        out_dir=out_dir,
     )
+    if not blocked and not args.dry_run and args.repo_root is not None and args.gate in VALID_GATES:
+        blk_statuses = [b["status"] for b in report["blocks"]]
+        if blk_statuses and all(s == "PASS" for s in blk_statuses):
+            report["status"] = "PASS"
+        elif any(s in {"MISSING_PDK_MODELS", "MISSING_NGSPICE"} for s in blk_statuses) and not any(s == "FAIL" for s in blk_statuses):
+            report["status"] = "MISSING_PDK_MODELS" if "MISSING_PDK_MODELS" in blk_statuses else "MISSING_NGSPICE"
+        elif any(s in {"FAIL", "MISSING_GEOM_PLAN", "MISSING_SPICE_FILE", "MISSING_SCHEMATIC"} for s in blk_statuses):
+            report["status"] = "FAIL"
+    overall_status = report["status"]
     if args.emit_g2_pack:
         pack_path = emit_g2_review_pack_for_report(
             report,
@@ -328,6 +364,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     label_note = f" [{report['gate_label']}]" if report["gate_label"] else ""
     print(f"[{overall_status}] {manifest['project_id']} gate={args.gate} pdk={profile.name} blocks={len(blocks)}{label_note} -> {report_path}")
+    if overall_status == "FAIL":
+        return 1
+    if overall_status in {"MISSING_PDK_MODELS", "MISSING_NGSPICE"}:
+        return 3
     return 0
 
 
