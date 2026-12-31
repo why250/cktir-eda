@@ -7,6 +7,7 @@
 - **Ultimate Tri-Repo Mission:** Turn pure netlist input (LLM-generated or open-source) into human-readable, drillable, spec-verified real EDA projects ([`docs/ACCEPTANCE_STANDARD.md#0-ultimate-validation-mission--four-mandatory-gates`](ACCEPTANCE_STANDARD.md#0-ultimate-validation-mission--four-mandatory-gates)).
 - **Staged Validation Master Plan (`V0`–`V5`):** [`docs/plans/ecosystem-validation-master-plan.md`](plans/ecosystem-validation-master-plan.md).
 - **Multi-PDK Decoupling Plan (`PdkProfile` Registry):** [`docs/plans/pdk-profile-decoupling-plan.md`](plans/pdk-profile-decoupling-plan.md).
+- **Validation Infrastructure Improvement Plan (Wave 0):** [`docs/plans/multi-pdk-sandbox-and-unified-gate-runner-plan.md`](plans/multi-pdk-sandbox-and-unified-gate-runner-plan.md) (Multi-PDK sandbox `.sym` bundle + unified manifest gate runner + `G2-B` human review pack).
 - **Ecosystem allocation:** Primary investment pillar (`~45%` ecosystem effort) alongside `why250/cktir` (`~45%`); `why250/cktir-flow` (`<= 10%` Maintenance Mode)
 
 ---
