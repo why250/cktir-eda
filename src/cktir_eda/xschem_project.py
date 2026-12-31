@@ -5,6 +5,8 @@ from pathlib import Path
 
 from cktir.model import Design
 
+from .xschem_libcells import IHP_STDCELL_SCH_REL, IHP_STDCELL_SYM_REL
+
 _PDK_XSCHEM_PATHS: dict[str, str] = {
     "sky130": "$env(PDK_ROOT)/sky130A/libs.tech/xschem",
     "gf180mcu": "$env(PDK_ROOT)/gf180mcuD/libs.tech/xschem",
@@ -39,6 +41,13 @@ def write_xschemrc(out_dir: Path, *, pdk: str | None = None, overwrite: bool = T
             f"  append XSCHEM_LIBRARY_PATH :{pdk_dir}",
             "}",
         ])
+        if pdk_key == "ihp_sg13g2":
+            lines.extend([
+                "if {[info exists env(PDK_ROOT)]} {",
+                f"  append XSCHEM_LIBRARY_PATH :$env(PDK_ROOT)/{IHP_STDCELL_SYM_REL}",
+                f"  append XSCHEM_LIBRARY_PATH :$env(PDK_ROOT)/{IHP_STDCELL_SCH_REL}",
+                "}",
+            ])
     lines.extend([
         "if {[info exists XSCHEM_SHAREDIR]} {",
         "  append XSCHEM_LIBRARY_PATH :${XSCHEM_SHAREDIR}/xschem_library/devices",

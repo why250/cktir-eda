@@ -235,6 +235,21 @@ def _parse_si_number(val: str) -> float | None:
     return num * scale
 
 
+def format_ihp_tcleval_geom(val: str) -> str:
+    """Emit tap/MIM/rfcmim w/l in meters so PDK `tcleval` can evaluate `@w`/`@l`.
+
+    IHP `rppd`/`rhigh`/`rsil` `expr_eng` values already accept micron suffixes, so
+    those poly resistors keep the imported `u` spelling.
+    """
+    meters = _parse_si_number(val)
+    if meters is None or meters <= 0.0:
+        return val
+    text = f"{meters:.12g}"
+    if meters < 1e-3 and "e" not in text.lower():
+        text = f"{meters:.8e}"
+    return text
+
+
 def tap_wl_from_area_perimeter(area: str, perim: str) -> tuple[str, str] | None:
     """Recover IHP tap `w`/`l` from imported `A`/`P` (`A=w*l`, `P=2*(w+l)`)."""
     a = _parse_si_number(area)
@@ -401,8 +416,9 @@ def resolve_xschem_device_symbol(
         elif is_ihp and "svaricap" in pdk_sym.lower():
             sym_model = md if md.lower().startswith("sg13_") else "sg13_hv_svaricap"
         elif is_ihp and pdk_sym.lower() == "sg13g2_pr/cap_rfcmim.sym":
-            # Native IHP SPICE model name is `rfcmim`; the Xschem symbol file is `cap_rfcmim.sym`.
-            sym_model = "rfcmim"
+            # IHP capacitors_mod.lib instantiates `.subckt cap_rfcmim`; Magic LVS writes `rfcmim`.
+            # Native ngspice needs the PDK subckt name. SVS aliases `rfcmim` -> `cap_rfcmim`.
+            sym_model = "cap_rfcmim"
         elif is_ihp and pdk_sym.lower() == "sg13g2_pr/cap_cmim.sym":
             sym_model = "cap_cmim"
         else:
@@ -472,6 +488,11 @@ def resolve_xschem_device_symbol(
                 recovered = tap_wl_from_area_perimeter(rp(dev.params["A"]), rp(dev.params["P"]))
                 if recovered is not None:
                     w_val, l_val = recovered
+            if md_low in _SG13G2_TAP_RES or md_low in {"cap_cmim", "cmim", "cap_rfcmim", "rfcmim"} or "cmim" in sym_low:
+                if w_val:
+                    w_val = format_ihp_tcleval_geom(w_val)
+                if l_val:
+                    l_val = format_ihp_tcleval_geom(l_val)
             if w_val:
                 attrs.append(_fmt_attr("w", w_val))
             if l_val:
@@ -502,6 +523,12 @@ def resolve_xschem_device_symbol(
                 # Override upstream xschem_sky130 format="... VM=@VM m=@VM" to prevent ngspice double-multiplication.
                 attrs.append('format="@spiceprefix@name @pinlist sky130_fd_pr__@model W=@W L=@L VM=@VM"')
         _append_extra_spice_params(attrs, dev, rp)
+        if is_ihp and md_low in _SG13G2_TAP_RES:
+            # Native ntap1/ptap1 extract w/l; A/P are rebuilt on import and only clutter the symbol text.
+            attrs[:] = [a for a in attrs if a.split("=", 1)[0] not in {"A", "P"}]
+        from .xschem_sym_contract import ensure_required_format_params
+
+        attrs = ensure_required_format_params(attrs, pdk_sym)
         return _apply_xschem_ext(XschemSymbolSpec(pdk_sym, offsets, attrs), dev, ext_override)
 
     sym = _GENERIC_SYM_MAP.get(dev.kind, "devices/res.sym")

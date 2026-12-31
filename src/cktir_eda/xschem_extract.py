@@ -31,7 +31,11 @@ _IHP_POLY_BODY_RE = re.compile(
 
 
 def prepare_native_xschem_spice(text: str) -> str:
-    """Rewrite native IHP Xschem SPICE so `$SUB` body pins and `**.subckt` survive import."""
+    """Rewrite native IHP Xschem SPICE so `$SUB` body pins and `**.subckt` survive import.
+
+    `cap_rfcmim` is rewritten to `rfcmim` only for CktIR import: `import_spice_pdk`
+    currently recognizes `rfcmim`, while native ngspice needs the PDK name `cap_rfcmim`.
+    """
     out: list[str] = []
     for raw in text.splitlines():
         line = raw.replace("**.subckt", ".subckt").replace("**.ends", ".ends").replace(" cap_rfcmim", " rfcmim")
@@ -89,6 +93,9 @@ def _norm_design_for_xschem_svs(design: Design, *, native_lvs: bool = False) -> 
                 md_low = "rppd"
             if dev.kind == "res" and md_low in {"rppd", "rhigh", "rsil"}:
                 val = None
+                body_net = str(dev.pins.get("SUB") or dev.pins.get("B") or np.get("body") or "").strip()
+                if body_net and "$SUB" not in np and "$sub" not in np:
+                    np["$SUB"] = body_net
                 np.pop("body", None)
             if dev.kind == "res" and md_low in {"ntap1", "ptap1"}:
                 val = None
@@ -212,7 +219,14 @@ def _resolve_sym_file(sym: str, schematic: Path) -> Path | None:
         p for p in sorted(root.rglob(rel.name))
         if not any(part.lower() in skip_dirs for part in p.relative_to(root).parts[:-1])
     ]
-    return hits[0] if hits else None
+    if hits:
+        return hits[0]
+    from .xschem_libcells import is_ihp_stdcell_name, resolve_ihp_stdcell_sym_file
+
+    stem = rel.stem
+    if is_ihp_stdcell_name(stem):
+        return resolve_ihp_stdcell_sym_file(stem)
+    return None
 
 
 def _resolve_sub_sch_file(sub_name: str, sym_file: Path | None, schematic: Path) -> Path | None:
@@ -501,6 +515,13 @@ def _extract_xschem_module(
             pname: _net_at(int(round(ox + apply_d4(dx, dy, orient)[0])), int(round(oy + apply_d4(dx, dy, orient)[1])))
             for pname, (dx, dy) in sub_pins.items()
         }
+        attr_ci = {key.lower(): val for key, val in attrs.items()}
+        for supply in ("VDD", "VSS"):
+            if supply in bindings or supply.lower() in {name.lower() for name in bindings}:
+                continue
+            supply_net = attrs.get(supply) or attr_ci.get(supply.lower())
+            if supply_net:
+                bindings[supply] = supply_net
         inst_pbind = {
             k: (expand_hoisted_param_ref(v, hoisted_mod_params) if hoisted_mod_params else v)
             for k, v in attrs.items()

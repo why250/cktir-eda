@@ -74,6 +74,8 @@ class NativeSymbolMetrics:
     default_convex_normal: tuple[float, float] | None = None
     attrs: tuple[str, ...] = ()
     inline_sym_text: str | None = None
+    clearance_bbox: tuple[float, float, float, float] | None = None
+    virtual_attr_pins: frozenset[str] = frozenset()
 
 
 @runtime_checkable
