@@ -21,6 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "src"))
 
+from cktir_eda.g2_review_pack import G2ReviewRecord, write_g2_review_pack  # noqa: E402
 from cktir_eda.pdk_profile import (  # noqa: E402
     PdkProfile,
     get_pdk_profile,
@@ -251,8 +252,32 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--repo-root", type=Path, default=None, help="Local checkout of the benchmark repo.")
     parser.add_argument("--dry-run", action="store_true", help="Validate manifest/gates and emit plan JSON only.")
+    parser.add_argument("--emit-g2-pack", action="store_true", help="Emit offline g2_review_pack.html alongside report.")
     return parser.parse_args(argv)
 
+
+
+def emit_g2_review_pack_for_report(report: dict[str, Any], *, out_path: Path, repo_root: Path | None) -> Path:
+    """Build and write an offline `g2_review_pack.html` from a gate runner report."""
+    records: list[G2ReviewRecord] = []
+    for blk in report["blocks"]:
+        ref_path = blk.get("ref_schematic_path")
+        human_ref = (repo_root / ref_path) if (repo_root is not None and ref_path) else None
+        if human_ref is not None and human_ref.suffix.lower() not in {".svg", ".png"}:
+            human_ref = None
+        records.append(
+            G2ReviewRecord(
+                block_id=blk["id"],
+                top_module=blk["top_module"],
+                pdk=report["pdk"],
+                benchmark_set=report["benchmark_set"],
+                native_svg_or_png=None,
+                human_ref_svg_or_png=human_ref,
+                g1_svs_ok=report["status"] != "BLOCKED",
+                geom_source="geom_plan_v2" if blk.get("geom_plan_present") else "missing_geom_plan",
+            )
+        )
+    return write_g2_review_pack(records, out_path, title=f"{report['project_id']} G2-B Human Review Pack")
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
@@ -284,6 +309,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         repo_root=args.repo_root,
         overall_status=overall_status,
     )
+    if args.emit_g2_pack:
+        pack_path = emit_g2_review_pack_for_report(
+            report,
+            out_path=out_dir / f"{manifest['project_id']}_g2_review_pack.html",
+            repo_root=args.repo_root,
+        )
+        report["g2_review_pack_html"] = str(pack_path)
     report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
     if blocked:
