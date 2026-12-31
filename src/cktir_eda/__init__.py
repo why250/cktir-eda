@@ -71,6 +71,20 @@ from .layout_constraints import (
     export_netgen_lvs_bundle,
     validate_align_constraints,
 )
+from .pdk_profile import (
+    GF180MCU_PROFILE,
+    IHP_SG13G2_PROFILE,
+    SKY130_PROFILE,
+    BasePdkProfile,
+    PdkProfile,
+    PdkSimConfig,
+    SymbolGeometryMetrics,
+    get_pdk_profile,
+    infer_pdk_profile,
+    list_pdk_profiles,
+    register_pdk_profile,
+    resolve_profile_for_sym,
+)
 from .xschem_extract import verify_xschem_extraction
 from .xschem_fidelity import XschemSymbolProfile, render_xschem_fidelity_sch
 from .xschem_params import (
@@ -116,6 +130,13 @@ __all__ = [
     "VlsirUnavailableError",
     "XschemBackend",
     "XschemFrontend",
+    "BasePdkProfile",
+    "GF180MCU_PROFILE",
+    "IHP_SG13G2_PROFILE",
+    "PdkProfile",
+    "PdkSimConfig",
+    "SKY130_PROFILE",
+    "SymbolGeometryMetrics",
     "XschemSymbolSpec",
     "EdaSymbolProfile",
     "FidelityMetrics",
@@ -144,7 +165,12 @@ __all__ = [
     "extract_subcircuit_symbol_geometry",
     "import_vlsir_proto",
     "hoist_module_formula_params",
+    "get_pdk_profile",
     "infer_pdk",
+    "infer_pdk_profile",
+    "list_pdk_profiles",
+    "register_pdk_profile",
+    "resolve_profile_for_sym",
     "is_hoistable_formula",
     "load_icproj_geometry_plans",
     "parse_xschem_sym_pins",
