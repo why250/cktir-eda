@@ -99,6 +99,31 @@ def ihp_body_net(dev: Device) -> str:
     return ""
 
 
+
+def _strip_expr_eng(line: str) -> str:
+    """Remove unexpanded IHP `expr_eng( ... )` value expressions from native Xschem LVS lines."""
+    while True:
+        idx = line.find("expr_eng(")
+        if idx < 0:
+            return line
+        depth = 0
+        end = idx + len("expr_eng(") - 1
+        for pos in range(end, len(line)):
+            ch = line[pos]
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth == 0:
+                    end = pos + 1
+                    break
+        else:
+            return line
+        before = line[:idx].rstrip()
+        after = line[end:].lstrip()
+        line = f"{before} {after}".strip() if after else before
+
+
 class IhpSg13g2Profile(BasePdkProfile):
     """IHP SG13G2 (ihp-sg13g2 / sg13g2_pr) Xschem & ngspice OSDI profile."""
 
@@ -284,7 +309,10 @@ class IhpSg13g2Profile(BasePdkProfile):
     def normalize_svs_device(self, dev: Device, *, native_lvs: bool = False) -> Device:
         np = dict(dev.params)
         val = dev.value
-        md_low = np.get("md", "").lower()
+        md_raw = str(np.get("md", "")).strip()
+        if md_raw.startswith("$[") and md_raw.endswith("]"):
+            np["md"] = md_raw[2:-1].strip()
+        md_low = str(np.get("md", "")).lower()
         if dev.kind == "res" and not md_low and ("$SUB" in np or "$sub" in np) and "w" in np and "l" in np:
             np["md"] = "rppd"
             md_low = "rppd"
@@ -339,7 +367,7 @@ class IhpSg13g2Profile(BasePdkProfile):
         return (body[0], min(body[1], -32.0), max(body[2], 48.0 + tw), max(body[3], 32.0))
 
     def rewrite_native_spice_line(self, line: str) -> str:
-        line = line.replace(" cap_rfcmim", " rfcmim")
+        line = _strip_expr_eng(line).replace(" cap_rfcmim", " rfcmim")
         stripped = line.lstrip()
         if stripped.startswith(("*", ".")):
             return line
