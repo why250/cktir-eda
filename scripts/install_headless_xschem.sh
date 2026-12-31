@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Install the prebuilt relocatable cktir-eda headless Xschem + SKY130 symbol bundle
-# into a Debian 12 (bookworm) x86_64 sandbox or Linux environment without Docker.
+# Install the prebuilt relocatable cktir-eda headless Xschem + multi-PDK symbol bundle
+# (sky130A, ihp-sg13g2, gf180mcuD) into a Debian 12 x86_64 sandbox without Docker.
 set -euo pipefail
 
 REPO="${CKTIR_EDA_REPO:-why250/cktir-eda}"
@@ -18,7 +18,7 @@ for arg in "$@"; do
       cat <<'USAGE'
 Usage: install_headless_xschem.sh [--install-deps] [--prefix=DIR] [--tag=RELEASE_TAG]
 
-Downloads and unpacks the prebuilt relocatable Xschem + lightweight SKY130 symbol bundle.
+Downloads and unpacks the prebuilt relocatable Xschem + lightweight multi-PDK symbol bundle.
   --install-deps   Install minimal Debian/Ubuntu runtime packages via sudo apt-get.
   --prefix=DIR     Installation directory (default: $HOME/.local/cktir-xschem).
   --tag=TAG        GitHub Release tag (default: headless-xschem-latest).
@@ -52,6 +52,19 @@ tar -xzf "$TMP_TAR" -C "$PREFIX"
 
 echo "Installed headless Xschem bundle to ${PREFIX}:"
 "${PREFIX}/bin/xschem" --version | head -n 1
+if [ -f "${PREFIX}/BUNDLE_VERSION" ]; then
+  cat "${PREFIX}/BUNDLE_VERSION"
+fi
+echo "Verified PDK symbol directories:"
+for pdk in sky130A ihp-sg13g2 gf180mcuD; do
+  pdk_dir="${PREFIX}/share/pdk/${pdk}/libs.tech/xschem"
+  if [ -d "${pdk_dir}" ]; then
+    echo "  [OK] ${pdk}: ${pdk_dir}"
+  else
+    echo "  [MISSING] ${pdk}: ${pdk_dir}" >&2
+    exit 1
+  fi
+done
 
 cat <<EOF
 
