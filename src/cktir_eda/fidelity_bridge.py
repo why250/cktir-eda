@@ -95,6 +95,43 @@ def _lookup_pin_net(pin_map: Mapping[str, str], pin_name: str) -> str | None:
     return val if isinstance(val, str) else None
 
 
+_D4_ORIENTS = ("R0", "R90", "R180", "R270", "MX", "MY", "MXR90", "MYR90")
+
+
+def _select_subckt_orient_and_pins(
+    ox: float,
+    oy: float,
+    base_orient: str,
+    pin_offsets: Mapping[str, tuple[float, float]],
+    up_pins: Mapping[str, tuple[float, float]],
+    vpins_ci: set[str],
+) -> tuple[str, dict[str, tuple[float, float]]]:
+    def _pw(o: str) -> dict[str, tuple[float, float]]:
+        return {
+            pn: (round(ox + apply_d4(dx, dy, o)[0], 4), round(oy + apply_d4(dx, dy, o)[1], 4))
+            for pn, (dx, dy) in pin_offsets.items()
+        }
+
+    def _score(o: str) -> tuple[int, float, int]:
+        pw = _pw(o)
+        mism, l1 = 0, 0.0
+        for pn, upt in up_pins.items():
+            if pn.lower() in vpins_ci:
+                continue
+            npt = _lookup_pin_val(pw, pn)
+            if isinstance(npt, tuple):
+                err = abs(npt[0] - upt[0]) + abs(npt[1] - upt[1])
+                if abs(npt[0] - upt[0]) > 1e-3 or abs(npt[1] - upt[1]) > 1e-3:
+                    mism += 1
+                l1 += err
+        return (mism, round(l1, 4), 0 if o == base_orient else 1)
+
+    chosen = base_orient
+    if _score(chosen)[0] > 0:
+        chosen = min(_D4_ORIENTS, key=_score)
+    return chosen, _pw(chosen)
+
+
 def translate_module_fidelity(
     mod: Module,
     plan: ModuleGeometryPlan,
@@ -139,11 +176,9 @@ def translate_module_fidelity(
         orient = str(gp.orient or "R0").upper()
         ox = snap_to_grid(gp.x * scale, snap_grid)
         oy = snap_to_grid(gp.y * scale * y_sign, snap_grid)
-        pin_world: dict[str, tuple[float, float]] = {}
-        for pn, (dx, dy) in native.pin_offsets.items():
-            tdx, tdy = apply_d4(dx, dy, orient)
-            pin_world[pn] = (round(ox + tdx, 4), round(oy + tdy, 4))
         up_pins = {pn: _scale_pt(px, py, scale, y_sign) for pn, (px, py) in gp.pins}
+
+        orient, pin_world = _select_subckt_orient_and_pins(ox, oy, orient, native.pin_offsets, up_pins, vpins_ci)
         upstream_pins_by_ref[iname] = up_pins
         for pn, upt in up_pins.items():
             if pn.lower() in vpins_ci:
@@ -562,6 +597,11 @@ def translate_module_fidelity(
     for w in reanchor.wires:
         wired_pts.add((w.x1, w.y1))
         wired_pts.add((w.x2, w.y2))
+    if len(placements_list) == 1:
+        for _, (sx1, sy1, sx2, sy2) in accepted_stub_segs:
+            if (sx1, sy1) != (sx2, sy2):
+                wired_pts.add((sx1, sy1))
+                wired_pts.add((sx2, sy2))
     stub_pts = {s.anchor for s in port_stubs_out}
     isolated_cnt = 0
     for pl in placements_list:

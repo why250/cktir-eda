@@ -324,6 +324,54 @@ def _run_ngspice_batch(ngspice_bin: str, cir_path: Path, cwd: Path) -> tuple[int
     return cp.returncode, (cp.stdout or "") + "\n" + (cp.stderr or "")
 
 
+def _extract_top_level_model_cards(spice_text: str) -> list[str]:
+    """Extract file-scope `.model` cards (with `+` continuations) outside `.subckt` blocks."""
+    cards: list[str] = []
+    depth = 0
+    cur: list[str] | None = None
+    for raw in spice_text.splitlines():
+        s = raw.strip()
+        if not s or s.startswith("*"):
+            continue
+        low = s.lower()
+        if cur is not None:
+            if s.startswith("+"):
+                cur.append(raw)
+                continue
+            cards.append("\n".join(cur))
+            cur = None
+        if low.startswith(".subckt"):
+            depth += 1
+        elif low.startswith(".ends"):
+            depth = max(0, depth - 1)
+        elif depth == 0 and low.startswith(".model"):
+            cur = [raw]
+    if cur is not None:
+        cards.append("\n".join(cur))
+    return cards
+
+
+def _prepend_missing_models(spice_text: str, model_cards: Sequence[str]) -> str:
+    """Prepend top-level `.model` cards absent from *spice_text*."""
+    if not model_cards:
+        return spice_text
+    existing: set[str] = set()
+    for raw in spice_text.splitlines():
+        parts = raw.strip().split()
+        if len(parts) >= 2 and parts[0].lower() == ".model":
+            existing.add(parts[1].lower())
+    missing: list[str] = []
+    for card in model_cards:
+        parts = card.strip().split()
+        mname = parts[1].lower() if len(parts) >= 2 else ""
+        if mname and mname not in existing:
+            missing.append(card)
+            existing.add(mname)
+    if not missing:
+        return spice_text
+    return "\n".join(missing) + "\n" + spice_text
+
+
 def run_block_g4(
     blk: Mapping[str, Any],
     *,
@@ -362,13 +410,18 @@ def run_block_g4(
             }
     sim_pdk_root = pdk_root if needs_pdk else None
 
+    staged = stage_block_spice(repo_root, blk["spice_path"], lib_paths, work_dir)
+    staged_spice = staged.read_text(encoding="utf-8", errors="ignore")
+    top_models = _extract_top_level_model_cards(staged_spice)
     if golden_mode == "raw":
-        staged = stage_block_spice(repo_root, blk["spice_path"], lib_paths, work_dir)
-        golden_spice = staged.read_text(encoding="utf-8", errors="ignore")
+        golden_spice = staged_spice
     else:
-        golden_spice = SpiceBackend().emit_netlist(design)
+        golden_spice = _prepend_missing_models(SpiceBackend().emit_netlist(design), top_models)
 
-    extracted_spice = _extract_sim_spice_from_sch(top_sch, design, work_dir)
+    extracted_spice = _prepend_missing_models(
+        _extract_sim_spice_from_sch(top_sch, design, work_dir),
+        top_models,
+    )
     top_name = design.root.name
     fallback_ports = list(design.root.ports.keys())
     corner_results: dict[str, dict[str, Any]] = {}
