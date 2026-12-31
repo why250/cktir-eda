@@ -1,0 +1,130 @@
+name: G5 IHP SG13G2 ngspice Parity Sign-Off
+
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        description: "IHP SG13G2 benchmark project to verify"
+        required: true
+        default: "tinywhisper_v1"
+        type: choice
+        options:
+          - tinywhisper_v1
+      corner:
+        description: "IHP SG13G2 ngspice process corner"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - tt
+          - ss
+          - ff
+          - sf
+          - fs
+
+jobs:
+  sg13g2-ngspice-parity:
+    name: g5-sg13g2-sim (${{ inputs.project }}, ${{ inputs.corner }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: cktir-eda
+      - uses: actions/checkout@v4
+        with:
+          repository: why250/cktir
+          ref: main
+          path: cktir
+      - uses: actions/checkout@v4
+        with:
+          repository: why250/cktir-flow
+          ref: main
+          path: cktir-flow
+      # Ephemeral clone only (Solderpad Hardware License v2.1; never vendored into repo)
+      - name: Ephemerally clone pinned iic-jku/TinyWhisper
+        if: inputs.project == 'tinywhisper_v1'
+        run: |
+          git clone --filter=blob:none --no-checkout https://github.com/iic-jku/TinyWhisper.git tinywhisper
+          git -C tinywhisper sparse-checkout init --cone
+          git -C tinywhisper sparse-checkout set ihp130/macros/iqmod/netlist/schematic
+          git -C tinywhisper checkout fef492849a00dcef4131a521c1c025411b5aa68d
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Install Python dependencies
+        run: |
+          uv pip install --system -e ./cktir
+          uv pip install --system --no-deps -e ./cktir-flow
+          uv pip install --system --no-deps -e ./cktir-eda
+      - name: Pull IIC-OSIC-Tools container (Xschem + ngspice + ihp-sg13g2)
+        run: docker pull docker.io/hpretl/iic-osic-tools:latest
+      - name: Run IHP SG13G2 G1/G4 native Xschem + ngspice Tier A/B parity
+        env:
+          CORNER_SEL: ${{ inputs.corner }}
+          OUT_DIR: ${{ github.workspace }}/g5-sg13g2-sim-signoff
+          TW_NETLIST_DIR: ${{ github.workspace }}/tinywhisper/ihp130/macros/iqmod/netlist/schematic
+        run: |
+          mkdir -p "$OUT_DIR/raw" "$OUT_DIR/ir_golden" "$OUT_DIR/work"
+          cp "$TW_NETLIST_DIR/iqmod_mixer_magic.spice" "$TW_NETLIST_DIR/iqmod_mfb_lpf_magic.spice" "$OUT_DIR/raw/"
+          cp cktir-eda/scripts/verify_sg13g2_tinywhisper_parity.py "$OUT_DIR/verify_sg13g2_tinywhisper_parity.py"
+          python3 - <<'PY'
+          import os, tempfile
+          from pathlib import Path
+          from cktir.import_spice import import_spice_file
+          from cktir.parser import load_design
+          from cktir.backend import SpiceBackend
+          from cktir_eda.backend_xschem import XschemBackend
+          out = Path(os.environ["OUT_DIR"])
+          sb = SpiceBackend()
+          xb = XschemBackend()
+          for mod in ("iqmod_mixer", "iqmod_mfb_lpf"):
+              raw_p = out / "raw" / f"{mod}_magic.spice"
+              with tempfile.TemporaryDirectory() as td:
+                  import_spice_file(str(raw_p), td)
+                  d = load_design(str(Path(td) / f"{mod}.ckt.json"))
+              (out / "ir_golden" / f"{mod}.ir.spice").write_text(sb.emit_netlist(d), encoding="utf-8")
+              # Extraction + Tier A/B numerical parity check (G2-B signed-off
+              # geometry lockfiles are tracked in scripts/geom_plans/tinywhisper_v1/).
+              xb.materialize(d, out / "work" / mod, pdk="ihp_sg13g2", pure_fidelity=False)
+          PY
+          if [ "$CORNER_SEL" = "all" ]; then
+            CORNERS="tt,ss,ff,sf,fs"
+          else
+            CORNERS="$CORNER_SEL"
+          fi
+          docker run --rm \
+            -e PDK_ROOT=/foss/pdks \
+            -e PDK=ihp-sg13g2 \
+            -e SPICE_USERINIT_DIR=/foss/pdks/ihp-sg13g2/libs.tech/ngspice \
+            -e CORNERS="$CORNERS" \
+            -v "$OUT_DIR:/work" \
+            docker.io/hpretl/iic-osic-tools:latest --skip bash -lc '
+              set -euo pipefail
+              for mod in iqmod_mixer iqmod_mfb_lpf; do
+                cd "/work/work/$mod"
+                xschem --rcfile "/work/work/$mod/xschemrc" -n -s -q -x \
+                  --netlist_path "/work/work/$mod" \
+                  --netlist_filename "${mod}.xschem.spice" \
+                  "${mod}.sch"
+                [ "$(grep -c '#net' "${mod}.xschem.spice" || true)" -eq 0 ]
+              done
+              python3 /work/verify_sg13g2_tinywhisper_parity.py \
+                --work-root /work \
+                --corners "$CORNERS" \
+                --report-json /work/g4_v1_report.json
+            '
+      - name: Upload SG13G2 parity artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: g5-sg13g2-sim-${{ inputs.project }}-${{ inputs.corner }}
+          path: |
+            g5-sg13g2-sim-signoff/work/**/*.xschem.spice
+            g5-sg13g2-sim-signoff/**/*.log
+            g5-sg13g2-sim-signoff/**/*.json
+          retention-days: 30
