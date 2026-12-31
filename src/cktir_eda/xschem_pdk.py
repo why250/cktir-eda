@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from cktir.model import Design, Device, Module
 
+from ._pdk_builtins import format_ihp_tcleval_geom, ihp_body_net, tap_wl_from_area_perimeter
 from .pdk_profile import (
     _PDK_MOS_OFFSETS,
     _PDK_PMOS_OFFSETS,
@@ -14,6 +15,7 @@ from .pdk_profile import (
     _SG13G2_SVARICAP_OFFSETS,
     format_sky130_micron_value,
     infer_pdk_profile,
+    resolve_profile_for_device,
     resolve_profile_for_model,
     resolve_profile_for_sym,
     sky130_micron_to_si,
@@ -29,13 +31,16 @@ __all__ = [
     "_SG13G2_RFCMIM_OFFSETS",
     "_SG13G2_SVARICAP_OFFSETS",
     "fmt_xschem_attr",
+    "format_ihp_tcleval_geom",
     "format_sky130_micron_value",
+    "ihp_body_net",
     "infer_kind_and_pins_from_sym",
     "infer_pdk",
     "normalize_xschem_spiceprefix_ref",
     "resolve_xschem_device_symbol",
     "resolve_xschem_symbol",
     "sky130_micron_to_si",
+    "tap_wl_from_area_perimeter",
 ]
 
 
@@ -234,14 +239,21 @@ def resolve_xschem_device_symbol(
         attrs.extend([_fmt_attr("l1", l1), _fmt_attr("l2", l2), _fmt_attr("value", val)])
         return _apply_xschem_ext(XschemSymbolSpec("cktir_mutual.sym", dict(_MUTUAL_OFFSETS), attrs, _MUTUAL_SYM_TEXT), dev, ext_override)
 
-    md = rp(dev.params.get("md", ""))
-    profile = resolve_profile_for_model(md, pdk) if md else None
-    pdk_sym = profile.resolve_sym_path(md) if profile is not None else None
+    profile, raw_md = resolve_profile_for_device(dev, pdk)
+    md = rp(raw_md) if raw_md else ""
+    if profile is None and md:
+        profile = resolve_profile_for_model(md, pdk)
+    pdk_sym = profile.resolve_sym_path(md) if (profile is not None and md) else None
 
     if profile is not None and pdk_sym is not None:
         metrics = profile.get_symbol_metrics(pdk_sym, dev_kind=dev.kind, pin_names=dev.pins.keys())
         pdk_attrs = profile.format_export_attrs(dev, pdk_sym, rp, _fmt_attr)
         _append_extra_spice_params(pdk_attrs, dev, rp)
+        if profile.name == "ihp_sg13g2" and md.lower() in {"ntap1", "ptap1"}:
+            pdk_attrs[:] = [a for a in pdk_attrs if a.split("=", 1)[0] not in {"A", "P"}]
+        from .xschem_sym_contract import ensure_required_format_params
+
+        pdk_attrs = ensure_required_format_params(pdk_attrs, pdk_sym)
         return _apply_xschem_ext(XschemSymbolSpec(pdk_sym, dict(metrics.pin_offsets), pdk_attrs), dev, ext_override)
 
     sym = _GENERIC_SYM_MAP.get(dev.kind, "devices/res.sym")

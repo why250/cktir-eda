@@ -58,8 +58,10 @@ Before running live PDK simulation, every materialized project must clear all st
 1. **Pure-Fidelity Geometry & Readability**:
    - `min_upstream_wire_preserved_ratio == 1.0`, `reanchor_fallback_count == 0`, `subckt_pin_mismatch_count == 0`.
    - `collision_count == 0` and `isolated_device_count == 0` on signed sheets; zero green-box single-device wrappers (`wrapper_box_count == 0`).
+   - **Subcircuit supply port convention (`rail_style="label"`):** In hierarchical subcircuit `.sch` sheets where `VDD`/`VSS` are ordinary module ports (not global ideal node `0`), emit native `devices/iopin.sym` (once per port) and `devices/lab_pin.sym` labels—never unlabeled earth-ground triangles (`cktir_gnd.sym`) or supply bars (`cktir_vdd.sym`). Reserve `devices/gnd.sym` strictly for global `0` in top-level testbenches.
 2. **Native EDA CLI Extraction & Hierarchy Drill-Down**:
    - Native tool opens the generated project, drills through every subcircuit hierarchy level cleanly, exports visual SVG/PNG with verified non-blank geometry, and extracts a SPICE netlist with `rc == 0` (zero floating/undriven `#net` warnings or pin-direction mismatches).
+   - **`xschem -n -s -q -x` `RC=10` triage rule:** Always investigate non-zero `RC=10` even when `#net == 0` and SVS passes. Re-run without `-q` (`--no_x`) to catch `Error: overlapped instance found` (e.g., co-located supply markers), and verify every custom `.sym` pin `dir=` matches its `.sch` `ipin`/`opin`/`iopin` symbol.
 3. **1-WL SVS Structural Equivalence**:
    - Flattened cross-netlist SVS between the extracted netlist and reference netlist must report `EQUIVALENT` with exact device, net, and root-port counts.
 

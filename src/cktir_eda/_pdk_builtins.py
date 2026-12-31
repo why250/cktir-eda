@@ -2,16 +2,19 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import replace
 
 from cktir.model import Device
 
+from ._pdk_ihp_sg13g2 import (
+    IhpSg13g2Profile,
+    format_ihp_tcleval_geom,
+    ihp_body_net,
+    tap_wl_from_area_perimeter,
+)
 from .pdk_profile import (
     _DEFAULT_CORNER_SUPPLIES,
-    _SG13G2_CORNER_SUPPLIES,
-    _SG13G2_RFCMIM_OFFSETS,
-    _SG13G2_SVARICAP_OFFSETS,
     BasePdkProfile,
     PdkSimConfig,
     SymbolGeometryMetrics,
@@ -26,8 +29,11 @@ __all__ = [
     "SKY130_PROFILE",
     "Sky130Profile",
     "align_sky130_xschem_mos_defaults",
+    "format_ihp_tcleval_geom",
     "format_sky130_micron_value",
+    "ihp_body_net",
     "sky130_micron_to_si",
+    "tap_wl_from_area_perimeter",
 ]
 
 _SI_NUM_RE = re.compile(r"^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*([a-zA-Z\u00b5]*)$")
@@ -311,76 +317,6 @@ class Sky130Profile(BasePdkProfile):
                 out.append(raw)
         body = "\n".join(out)
         return align_sky130_xschem_mos_defaults(body) if align_defaults else body
-
-
-class IhpSg13g2Profile(BasePdkProfile):
-    """IHP SG13G2 (ihp-sg13g2 / sg13g2_pr) Xschem & ngspice OSDI profile."""
-
-    name = "ihp_sg13g2"
-    model_prefixes = ("sg13g2_", "sg13_")
-    sym_lib_prefixes = ("sg13g2_pr/",)
-    sim = PdkSimConfig(
-        pdk_env_name="ihp-sg13g2",
-        xschem_lib_relpath="ihp-sg13g2/libs.tech/xschem",
-        ngspice_lib_relpath="ihp-sg13g2/libs.tech/ngspice",
-        default_lib_directive=".lib $::env(PDK_ROOT)/ihp-sg13g2/libs.tech/ngspice/models/cornerMOSlv.lib mos_tt",
-        bench_lib_template=".lib {pdk_root}/ihp-sg13g2/libs.tech/ngspice/models/cornerMOSlv.lib {corner}",
-        bench_lib_strip_markers=("cornermoslv.lib",),
-        corner_supplies=_SG13G2_CORNER_SUPPLIES,
-        osdi_models=("psp103", "r3_cmc", "mosvar"),
-    )
-
-    _MODEL_ALIASES: dict[str, str] = {
-        "rfcmim": "cap_rfcmim",
-        "cmim": "cap_cmim",
-        "cap_rfcmim": "cap_rfcmim",
-        "cap_cmim": "cap_cmim",
-    }
-
-    def resolve_sym_path(self, model: str) -> str | None:
-        low = model.lower()
-        if low in self._MODEL_ALIASES:
-            return f"sg13g2_pr/{self._MODEL_ALIASES[low]}.sym"
-        if low.startswith(("sg13g2_", "sg13_")):
-            return f"sg13g2_pr/{model}.sym"
-        return None
-
-    def normalize_export_model(self, model: str) -> str:
-        return self._MODEL_ALIASES.get(model.lower(), model)
-
-    def get_symbol_metrics(
-        self, sym_path: str, *, dev_kind: str = "", pin_names: Collection[str] = ()
-    ) -> SymbolGeometryMetrics:
-        sym_low = sym_path.lower()
-        if "svaricap" in sym_low:
-            offs = dict(_SG13G2_SVARICAP_OFFSETS)
-            return SymbolGeometryMetrics(pin_offsets=offs, body_bbox=_bbox_from_pins(offs))
-        if "rfcmim" in sym_low:
-            offs = dict(_SG13G2_RFCMIM_OFFSETS)
-            return SymbolGeometryMetrics(pin_offsets=offs, body_bbox=_bbox_from_pins(offs))
-        return super().get_symbol_metrics(sym_path, dev_kind=dev_kind, pin_names=pin_names)
-
-    def infer_kind_and_pins(
-        self, sym_path: str, attrs: Mapping[str, str]
-    ) -> tuple[str, dict[str, tuple[float, float]]] | None:
-        if not self.matches_sym_path(sym_path):
-            return None
-        low_sym = sym_path.lower()
-        low = (attrs.get("model", "") or sym_path).lower()
-        if "svaricap" in low_sym or "svaricap" in low:
-            return "cap", dict(_SG13G2_SVARICAP_OFFSETS)
-        if "rfcmim" in low_sym or "rfcmim" in low:
-            return "cap", dict(_SG13G2_RFCMIM_OFFSETS)
-        return super().infer_kind_and_pins(sym_path, attrs)
-
-    def normalize_svs_device(self, dev: Device, *, native_lvs: bool = False) -> Device:
-        md = dev.params.get("md", "")
-        canon = self._MODEL_ALIASES.get(md.lower())
-        if canon and canon != md:
-            np = dict(dev.params)
-            np["md"] = canon
-            return replace(dev, params=np)
-        return dev
 
 
 class Gf180mcuProfile(BasePdkProfile):

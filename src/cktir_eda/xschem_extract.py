@@ -10,7 +10,13 @@ from pathlib import Path
 from cktir.model import Design, Device, Instance, Module, Port
 from cktir.svs import SvsResult, check_svs
 
-from .pdk_profile import all_pdk_sym_lib_prefixes, resolve_profile_for_model, resolve_profile_for_sym
+from .pdk_profile import (
+    all_pdk_sym_lib_prefixes,
+    get_pdk_profile,
+    list_pdk_profiles,
+    resolve_profile_for_device,
+    resolve_profile_for_sym,
+)
 from .xschem_params import (
     _HOISTED_NAME_RE,
     expand_hoisted_param_ref,
@@ -18,6 +24,18 @@ from .xschem_params import (
 )
 from .xschem_pdk import _EXTRA_SPICE_PARAMS, _GENERIC_SYM_MAP, infer_kind_and_pins_from_sym
 from .xschem_sym import parse_xschem_sym_pins
+
+
+def prepare_native_xschem_spice(text: str) -> str:
+    """Rewrite native Xschem SPICE via registered PDK profiles so body pins and `**.subckt` survive import."""
+    profiles = [get_pdk_profile(name) for name in list_pdk_profiles()]
+    out: list[str] = []
+    for raw in text.splitlines():
+        line = raw.replace("**.subckt", ".subckt").replace("**.ends", ".ends")
+        for prof in profiles:
+            line = prof.rewrite_native_spice_line(line)
+        out.append(line)
+    return "\n".join(out) + ("\n" if text.endswith("\n") else "")
 
 
 def _norm_design_for_xschem_svs(design: Design, *, native_lvs: bool = False) -> Design:
@@ -33,7 +51,6 @@ def _norm_design_for_xschem_svs(design: Design, *, native_lvs: bool = False) -> 
         }
         norm_devs = {}
         for dref, dev in mod.devices.items():
-            pins = {k: v for k, v in dev.pins.items() if k not in ("B", "SUB")} if dev.kind in ("res", "cap", "ind") else dev.pins
             np: dict[str, str] = {}
             val = expand_hoisted_param_ref(dev.value, hoisted_mod) if (dev.value is not None and hoisted_mod) else dev.value
             for k, raw_v in dev.params.items():
@@ -50,10 +67,13 @@ def _norm_design_for_xschem_svs(design: Design, *, native_lvs: bool = False) -> 
             if native_lvs and dev.kind in ("nmos", "pmos"):
                 for pk in ("ad", "as", "pd", "ps", "nrd", "nrs", "sa", "sb", "sd"):
                     np.pop(pk, None)
-            cand_dev = replace(dev, pins=pins, value=val, params=np)
-            md_prof = resolve_profile_for_model(np.get("md", ""))
+            cand_dev = replace(dev, value=val, params=np)
+            md_prof, _ = resolve_profile_for_device(cand_dev)
             if md_prof is not None:
                 cand_dev = md_prof.normalize_svs_device(cand_dev, native_lvs=native_lvs)
+            if cand_dev.kind in ("res", "cap", "ind"):
+                pins = {k: v for k, v in cand_dev.pins.items() if k not in ("B", "SUB")}
+                cand_dev = replace(cand_dev, pins=pins)
             norm_devs[dref] = cand_dev
         norm_insts = (
             {
@@ -475,7 +495,10 @@ def verify_xschem_extraction(
         spice_files = sorted(ext_dir.glob("*.spice")) + sorted(ext_dir.glob("*.sp"))
         if cp.returncode not in (0, 10) or not spice_files:
             raise RuntimeError(f"Native xschem extraction failed (rc={cp.returncode}): {(cp.stderr or cp.stdout).strip()[:400]}")
-        reimp_files = import_spice_file(spice_files[0], work_dir / "reimp_native")
+        native_spice = work_dir / "reimp_native" / spice_files[0].name
+        native_spice.parent.mkdir(parents=True, exist_ok=True)
+        native_spice.write_text(prepare_native_xschem_spice(spice_files[0].read_text(encoding="utf-8", errors="ignore")), encoding="utf-8")
+        reimp_files = import_spice_file(native_spice, work_dir / "reimp_native")
         target = next((f for f in reimp_files if f.stem.startswith(design.root.name.lower())), reimp_files[0])
         res = check_svs(_norm_design_for_xschem_svs(ref_design, native_lvs=True), _norm_design_for_xschem_svs(load_design(target), native_lvs=True), allow_port_rename=allow_port_rename)
         if cp.returncode == 10 and res.equivalent:

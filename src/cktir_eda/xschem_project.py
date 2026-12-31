@@ -23,11 +23,10 @@ def write_xschemrc(out_dir: Path, *, pdk: str | None = None, overwrite: bool = T
         "append XSCHEM_LIBRARY_PATH :.",
     ]
     if profile is not None:
-        lines.extend([
-            "if {[info exists env(PDK_ROOT)]} {",
-            f"  append XSCHEM_LIBRARY_PATH :{profile.sim.xschem_lib_env_path}",
-            "}",
-        ])
+        pdk_paths = (profile.sim.xschem_lib_env_path, *profile.sim.xschem_extra_lib_env_paths)
+        lines.append("if {[info exists env(PDK_ROOT)]} {")
+        lines.extend(f"  append XSCHEM_LIBRARY_PATH :{pth}" for pth in pdk_paths)
+        lines.append("}")
     lines.extend([
         "if {[info exists XSCHEM_SHAREDIR]} {",
         "  append XSCHEM_LIBRARY_PATH :${XSCHEM_SHAREDIR}/xschem_library/devices",

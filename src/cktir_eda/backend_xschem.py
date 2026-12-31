@@ -14,9 +14,16 @@ from ._eda_routing import ModuleGeometryPlan
 from .fidelity_types import FidelityMetrics
 from .icproj_geometry import load_icproj_geometry_plans
 from .xschem_extract import _extract_xschem_sch_design, _norm_design_for_xschem_svs, verify_xschem_extraction
-from .xschem_fidelity import XSCHEM_FIDELITY_SCALE, render_xschem_fidelity_sch
+from .xschem_fidelity import render_xschem_fidelity_sch
+from .xschem_libcells import (
+    ihp_stdcell_pin_offsets,
+    is_ihp_stdcell_name,
+    library_bound_module_names,
+    library_symbol_binding,
+)
 from .xschem_pdk import infer_pdk
 from .xschem_project import render_code_blocks, write_xschemrc
+from .xschem_scale import infer_design_xschem_scale
 from .xschem_sym import fold_module_port_buses, render_xschem_sym
 from .xschem_sym_upstream import extract_subcircuit_symbol_geometry
 
@@ -288,12 +295,14 @@ class XschemBackend:
     def render_xschem_sch(
         self, mod: Module, *, geometry_plan: ModuleGeometryPlan | None = None,
         sub_pin_offsets: Mapping[str, Mapping[str, tuple[float, float]]] | None = None,
+        sub_sym_paths: Mapping[str, str] | None = None,
         pdk: str | None = None, code_blocks: list[str] | None = None,
         collected_stubs: dict[str, str] | None = None,
         fold_arrays: bool | None = None,
         sub_modules: Mapping[str, Module] | None = None,
         hoist_formula_params: bool = True,
         metrics_out: dict[str, FidelityMetrics] | None = None,
+        scale: float | None = None,
     ) -> str:
         plan = _require_geometry_plan(mod.name, geometry_plan)
         use_fold = bool(fold_arrays) if fold_arrays is not None else _has_folded_plan_anchors(mod, plan)
@@ -303,9 +312,11 @@ class XschemBackend:
             plan,
             pdk=pdk,
             sub_pin_offsets=sub_pin_offsets,
+            sub_sym_paths=sub_sym_paths,
             code_blocks=code_blocks,
             collected_stubs=collected_stubs,
             hoist_formula_params=hoist_formula_params,
+            scale=scale,
         )
         if metrics_out is not None:
             metrics_out[mod.name] = sheet_plan.metrics
@@ -339,11 +350,13 @@ class XschemBackend:
             design, inline_renames = _inline_design_wrappers(design)
         if inline_renames:
             geometry_plan = remap_inlined_geometry_plans(geometry_plan, inline_renames)  # type: ignore[assignment]
+        eff_pdk = pdk or infer_pdk(design)
+        lib_mods = library_bound_module_names(design, pdk=eff_pdk)
         for mod in design.modules.values():
-            _require_geometry_plan(mod.name, geometry_plan.get(mod.name))
+            if mod.name not in lib_mods:
+                _require_geometry_plan(mod.name, geometry_plan.get(mod.name))
 
         out_dir.mkdir(parents=True, exist_ok=True)
-        eff_pdk = pdk or infer_pdk(design)
         written: list[Path] = []
         sp_path = out_dir / f"{design.root.name}.spice"
         sp_path.write_text(self.emit_netlist(design), encoding="utf-8")
@@ -352,27 +365,56 @@ class XschemBackend:
         any_folded = bool(fold_arrays) if fold_arrays is not None else any(
             _has_folded_plan_anchors(m, geometry_plan.get(m.name))
             for m in design.modules.values()
+            if m.name not in lib_mods
         )
-        sub_upstreams = extract_subcircuit_symbol_geometry(geometry_plan)
+        sub_upstreams = extract_subcircuit_symbol_geometry(geometry_plan, design=design)
+        lib_pin_offsets = {
+            name: ihp_stdcell_pin_offsets(name)
+            for name in lib_mods
+            if is_ihp_stdcell_name(name)
+        }
+        sheet_scale = infer_design_xschem_scale(
+            design, geometry_plan, pdk=eff_pdk, sub_pin_offsets=lib_pin_offsets,
+        )
         sub_pin_offsets: dict[str, dict[str, tuple[float, float]]] = {}
+        sub_sym_paths: dict[str, str] = {}
         for mod in design.modules.values():
-            if mod.name != design.root.name:
-                sym_text, offs = render_xschem_sym(
-                    mod, fold_buses=any_folded, upstream_geom=sub_upstreams.get(mod.name), scale=XSCHEM_FIDELITY_SCALE,
+            if mod.name == design.root.name:
+                continue
+            if mod.name in lib_mods:
+                sym_path_name, offs, emit_local, local_sym = library_symbol_binding(
+                    mod,
+                    pdk=eff_pdk,
+                    fold_buses=any_folded,
+                    upstream_geom=sub_upstreams.get(mod.name),
+                    scale=sheet_scale,
                 )
-                sym_path = out_dir / f"{mod.name}.sym"
-                sym_path.write_text(sym_text, encoding="utf-8")
-                written.append(sym_path)
                 sub_pin_offsets[mod.name] = offs
+                sub_sym_paths[mod.name] = sym_path_name
+                if emit_local and local_sym is not None:
+                    dest = out_dir / f"{mod.name}.sym"
+                    dest.write_text(local_sym, encoding="utf-8")
+                    written.append(dest)
+                continue
+            sym_text, offs = render_xschem_sym(
+                mod, fold_buses=any_folded, upstream_geom=sub_upstreams.get(mod.name), scale=sheet_scale,
+            )
+            sym_path = out_dir / f"{mod.name}.sym"
+            sym_path.write_text(sym_text, encoding="utf-8")
+            written.append(sym_path)
+            sub_pin_offsets[mod.name] = offs
 
         collected_stubs: dict[str, str] = {}
         root_code = render_code_blocks(design, pdk=eff_pdk)
         for mod in design.modules.values():
+            if mod.name in lib_mods:
+                continue
             sch_path = out_dir / f"{mod.name}.sch"
             sch_text = self.render_xschem_sch(
                 mod,
                 geometry_plan=geometry_plan[mod.name],
                 sub_pin_offsets=sub_pin_offsets,
+                sub_sym_paths=sub_sym_paths,
                 pdk=eff_pdk,
                 code_blocks=root_code if mod.name == design.root.name else [],
                 collected_stubs=collected_stubs,
@@ -380,6 +422,7 @@ class XschemBackend:
                 sub_modules=design.modules,
                 hoist_formula_params=hoist_formula_params,
                 metrics_out=metrics_out,
+                scale=sheet_scale,
             )
             sch_path.write_text(sch_text, encoding="utf-8")
             written.append(sch_path)

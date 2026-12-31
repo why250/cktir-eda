@@ -31,6 +31,7 @@ __all__ = [
     "list_pdk_profiles",
     "register_pdk_profile",
     "render_pdk_lib_directive",
+    "resolve_profile_for_device",
     "resolve_profile_for_model",
     "resolve_profile_for_sym",
     "sky130_micron_to_si",
@@ -99,6 +100,7 @@ class PdkSimConfig:
     bench_lib_strip_markers: tuple[str, ...] = ()
     corner_supplies: Mapping[str, tuple[float, float]] = None  # type: ignore[assignment]
     osdi_models: tuple[str, ...] = ()
+    xschem_extra_lib_relpaths: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.corner_supplies is None:
@@ -108,6 +110,11 @@ class PdkSimConfig:
     def xschem_lib_env_path(self) -> str:
         """Return ``$env(PDK_ROOT)/<xschem_lib_relpath>`` for project-local xschemrc files."""
         return f"$env(PDK_ROOT)/{self.xschem_lib_relpath}"
+
+    @property
+    def xschem_extra_lib_env_paths(self) -> tuple[str, ...]:
+        """Return additional ``$env(PDK_ROOT)/<relpath>`` entries for project-local xschemrc."""
+        return tuple(f"$env(PDK_ROOT)/{rel}" for rel in self.xschem_extra_lib_relpaths)
 
     def format_lib_directive(self, pdk_root: str, corner: str = "tt") -> str:
         """Render a concrete ``.lib`` / ``.include`` bench header line for *pdk_root* and *corner*."""
@@ -127,6 +134,9 @@ class PdkProfile(Protocol):
 
     def matches_model(self, model: str) -> bool: ...
     def matches_sym_path(self, sym_path: str) -> bool: ...
+    def effective_model(self, dev: Device) -> str:
+        return str(dev.params.get("md", "")).strip()
+
     def resolve_sym_path(self, model: str) -> str | None: ...
     def normalize_export_model(self, model: str) -> str: ...
     def normalize_import_model(self, sym_path: str, raw_model: str) -> str: ...
@@ -157,6 +167,14 @@ class PdkProfile(Protocol):
     def normalize_import_param(self, sym_path: str, key: str, value: str) -> str: ...
     def normalize_svs_device(self, dev: Device, *, native_lvs: bool = False) -> Device: ...
     def normalize_bench_spice(self, spice_text: str, *, align_defaults: bool = False) -> str: ...
+    def needs_wide_bulk_tie_clearance(self, sym_path: str) -> bool: ...
+    def get_text_clearance_bbox(
+        self,
+        body: tuple[float, float, float, float],
+        attrs: Sequence[str],
+        sym_path: str,
+    ) -> tuple[float, float, float, float] | None: ...
+    def rewrite_native_spice_line(self, line: str) -> str: ...
 
 
 class BasePdkProfile:
@@ -289,6 +307,23 @@ class BasePdkProfile:
     def normalize_bench_spice(self, spice_text: str, *, align_defaults: bool = False) -> str:
         return spice_text
 
+    def effective_model(self, dev: Device) -> str:
+        return str(dev.params.get('md', '')).strip()
+
+    def needs_wide_bulk_tie_clearance(self, sym_path: str) -> bool:
+        return False
+
+    def get_text_clearance_bbox(
+        self,
+        body: tuple[float, float, float, float],
+        attrs: Sequence[str],
+        sym_path: str,
+    ) -> tuple[float, float, float, float] | None:
+        return None
+
+    def rewrite_native_spice_line(self, line: str) -> str:
+        return line
+
 
 from ._pdk_builtins import (  # noqa: E402
     GF180MCU_PROFILE,
@@ -332,15 +367,13 @@ def get_pdk_profile(name: str | None) -> PdkProfile | None:
 
 
 def infer_pdk_profile(design_or_mod: Design | Module) -> PdkProfile | None:
-    """Infer the active ``PdkProfile`` from device model prefixes when not explicitly provided."""
+    """Infer the active ``PdkProfile`` from device models when not explicitly provided."""
     mods = design_or_mod.modules.values() if isinstance(design_or_mod, Design) else (design_or_mod,)
     for mod in mods:
         for dev in mod.devices.values():
-            md = dev.params.get("md", "")
-            if not md:
-                continue
             for profile in _PDK_REGISTRY.values():
-                if profile.matches_model(md):
+                md = profile.effective_model(dev) if hasattr(profile, "effective_model") else dev.params.get("md", "")
+                if md and profile.matches_model(md):
                     return profile
     return None
 
@@ -374,6 +407,23 @@ def resolve_profile_for_model(model: str, pdk: str | None = None) -> PdkProfile 
         if profile.matches_model(model) and profile.resolve_sym_path(model) is not None:
             return profile
     return None
+
+
+def resolve_profile_for_device(dev: Device, pdk: str | None = None) -> tuple[PdkProfile | None, str]:
+    """Resolve ``(PdkProfile, effective_model)`` for *dev*, recovering implicit PDK models."""
+    raw_md = str(dev.params.get("md", "")).strip()
+    if raw_md:
+        prof = resolve_profile_for_model(raw_md, pdk)
+        if prof is not None:
+            return prof, raw_md
+    candidates = [get_pdk_profile(pdk)] if pdk else list(_PDK_REGISTRY.values())
+    for profile in candidates:
+        if profile is None:
+            continue
+        eff = profile.effective_model(dev) if hasattr(profile, "effective_model") else raw_md
+        if eff and profile.matches_model(eff) and profile.resolve_sym_path(eff) is not None:
+            return profile, eff
+    return None, raw_md
 
 
 def all_pdk_sym_lib_prefixes() -> tuple[str, ...]:

@@ -69,20 +69,51 @@ def resolve_xschem_plan_scale(geometry_plans: Mapping[str, Any] | None) -> float
     return (20.0 / base_step) if 0.0 < base_step < 20.0 else 1.0
 
 
+def _infer_pin_sides_from_keepout(
+    local_pins: Mapping[str, tuple[float, float]],
+    local_ko: tuple[float, float, float, float],
+) -> dict[str, str]:
+    """Infer pin side (left/right/top/bottom) from position relative to local keepout."""
+    kx1, ky1, kx2, ky2 = local_ko
+    inferred: dict[str, str] = {}
+    for pname, (lx, ly) in local_pins.items():
+        dists = {
+            "left": abs(lx - kx1),
+            "right": abs(lx - kx2),
+            "top": abs(ly - ky1),
+            "bottom": abs(ly - ky2),
+        }
+        inferred[pname] = min(dists.items(), key=lambda kv: kv[1])[0]
+    return inferred
+
+
 def extract_subcircuit_symbol_geometry(
     geometry_plans: Mapping[str, Any] | None,
+    *,
+    design: Any | None = None,
 ) -> dict[str, UpstreamSubcircuitGeometry]:
-    """Extract canonical local-space subcircuit symbol geometry per module_name from geometry plans."""
+    """Extract canonical local-space subcircuit symbol geometry per module_name from geometry plans.
+
+    When upstream converters such as ``cktir_flow.sketch.lock_to_geometry_plan`` strip
+    ``is_instance``, ``module_name``, or ``pin_sides``, pass *design* so instance identity
+    is recovered from the IR and pin sides are inferred from local pin offsets vs. keepout.
+    """
     if not geometry_plans:
         return {}
+    design_mods = getattr(design, "modules", None) or {}
     sig_counts: dict[str, Counter[tuple[Any, ...]]] = {}
     sig_payload: dict[tuple[str, tuple[Any, ...]], UpstreamSubcircuitGeometry] = {}
-    for plan in geometry_plans.values():
+    for plan_name, plan in geometry_plans.items():
         placements = getattr(plan, "placements", None) or {}
-        for p in placements.values():
-            if not getattr(p, "is_instance", False):
+        mod = design_mods.get(plan_name) or design_mods.get(getattr(plan, "module_name", ""))
+        mod_instances = getattr(mod, "instances", None) or {}
+        for p_key, p in placements.items():
+            ref = str(getattr(p, "ref", "") or p_key)
+            ir_inst = mod_instances.get(ref) or (mod_instances.get(ref[5:]) if ref.startswith("inst:") else None)
+            is_inst = bool(getattr(p, "is_instance", False)) or (ir_inst is not None)
+            if not is_inst:
                 continue
-            mod_name = str(getattr(p, "module_name", "") or "").strip()
+            mod_name = str(getattr(p, "module_name", "") or (ir_inst.module_name if ir_inst is not None else "")).strip()
             raw_pins = getattr(p, "pins", ()) or ()
             if not mod_name or not raw_pins:
                 continue
@@ -110,6 +141,8 @@ def extract_subcircuit_symbol_geometry(
                 ys = [pt[1] for pt in local_pins.values()]
                 local_ko = (min(xs), min(ys), max(xs), max(ys))
             pin_sides = {str(pn): str(sd).lower() for pn, sd in (getattr(p, "pin_sides", ()) or ())}
+            if not pin_sides:
+                pin_sides = _infer_pin_sides_from_keepout(local_pins, local_ko)
             hint = str(getattr(p, "symbol_hint", "") or "box").strip().lower()
             sig = (
                 tuple(sorted(local_pins.items())),

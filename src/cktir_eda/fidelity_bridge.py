@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Mapping
+from dataclasses import replace
 
 from cktir.model import Module
 from cktir.motifs import classify_rails
@@ -27,7 +28,9 @@ from .fidelity_routes import (
     _seg_hits_foreign_pin,
     _segs_short_collide,
     detect_transposed_side_pairs,
+    join_renamed_net_islands,
     merge_and_reanchor_net_routes,
+    remap_lock_nets_to_ir_pins,
 )
 from .fidelity_types import (
     D4_ORIENTS,
@@ -118,6 +121,9 @@ def translate_module_fidelity(
     placements_list: list[MaterializedPlacement] = []
     upstream_pins_by_ref: dict[str, dict[str, tuple[float, float]]] = {}
     ref_pin_nets: dict[str, dict[str, str]] = {}
+    native_by_ref: dict[str, NativeSymbolMetrics] = {}
+    virtual_attr_pin_refs: dict[str, frozenset[str]] = {}
+    virtual_attr_pin_pts: set[tuple[str, tuple[float, float]]] = set()
     subckt_mismatch_cnt = 0
 
     # 1. Subcircuit instances: exact scaled origin + upstream D4 orient (0 offset error by construction)
@@ -126,6 +132,10 @@ def translate_module_fidelity(
         if gp is None:
             raise ValueError(f"Module '{mod.name}' missing upstream placement for instance '{iname}'.")
         native = profile.resolve_subcircuit_symbol(inst)
+        native_by_ref[iname] = native
+        vpins_ci = {vp.lower() for vp in native.virtual_attr_pins}
+        if vpins_ci:
+            virtual_attr_pin_refs[iname] = frozenset(vpins_ci)
         orient = str(gp.orient or "R0").upper()
         ox = snap_to_grid(gp.x * scale, snap_grid)
         oy = snap_to_grid(gp.y * scale * y_sign, snap_grid)
@@ -136,6 +146,12 @@ def translate_module_fidelity(
         up_pins = {pn: _scale_pt(px, py, scale, y_sign) for pn, (px, py) in gp.pins}
         upstream_pins_by_ref[iname] = up_pins
         for pn, upt in up_pins.items():
+            if pn.lower() in vpins_ci:
+                bound_net = _lookup_pin_net(inst.pin_bindings, pn)
+                if bound_net:
+                    virtual_attr_pin_pts.add((_snet(bound_net), upt))
+                virtual_attr_pin_pts.add((_snet(pn), upt))
+                continue
             npt = _lookup_pin_val(pin_world, pn)
             if isinstance(npt, tuple) and (abs(npt[0] - upt[0]) > 1e-3 or abs(npt[1] - upt[1]) > 1e-3):
                 subckt_mismatch_cnt += 1
@@ -162,6 +178,7 @@ def translate_module_fidelity(
         gp = plan.placements.get(ref)
         if gp is None and dev.kind == "mutual" and not dev.pins:
             native = profile.resolve_device_symbol(ref, dev)
+            native_by_ref[ref] = native
             ox = snap_to_grid(mutual_idx * 120.0, major_grid)
             oy = snap_to_grid(-80.0, major_grid)
             mutual_idx += 1
@@ -182,6 +199,7 @@ def translate_module_fidelity(
         if gp is None:
             raise ValueError(f"Module '{mod.name}' missing upstream placement for device '{ref}'.")
         native = profile.resolve_device_symbol(ref, dev)
+        native_by_ref[ref] = native
         orient = select_best_d4_orient(gp, native, scale=scale, y_axis_sign=y_sign)
         t_offs = {pn: apply_d4(dx, dy, orient) for pn, (dx, dy) in native.pin_offsets.items()}
         up_pins = {pn: _scale_pt(px, py, scale, y_sign) for pn, (px, py) in (getattr(gp, "pins", ()) or ())}
@@ -219,10 +237,21 @@ def translate_module_fidelity(
         placements_list, ref_pin_nets, upstream_origins, native_bodies, major_grid=major_grid,
     )
 
-    # 3. Overlap-only footprint nudge (0-op on normal circuits)
+    # 3. Overlap-only footprint nudge. Use optional clearance boxes so IHP
+    # parameter text can separate devices without widening collision body_bbox.
+    nudge_input = []
+    for pl in placements_list:
+        native = native_by_ref.get(pl.ref)
+        box = native.clearance_bbox if native is not None and native.clearance_bbox is not None else None
+        nudge_input.append(replace(pl, body_world=transform_bbox(box, pl.x, pl.y, pl.orient)) if box else pl)
     placements_list, nudge_cnt = nudge_overlapping_footprints(
-        placements_list, major_grid=major_grid, snap_grid=snap_grid,
+        nudge_input, major_grid=major_grid, snap_grid=snap_grid,
     )
+    placements_list = [
+        replace(pl, body_world=transform_bbox(native_by_ref[pl.ref].body_bbox, pl.x, pl.y, pl.orient))
+        if pl.ref in native_by_ref else pl
+        for pl in placements_list
+    ]
     pl_by_ref = {pl.ref: pl for pl in placements_list}
 
     # 4. Collect pin shifts, all_pin_nets, and transposed side pairs
@@ -255,6 +284,18 @@ def translate_module_fidelity(
             if p1 != p2:
                 net_segments[snet].append((p1[0], p1[1], p2[0], p2[1]))
 
+    # 5b. Relabel stale lockfile nets whose wire vertices sit on IR device pins.
+    pin_nets_at_upstream: dict[tuple[float, float], str] = {}
+    for ref, up_pins in upstream_pins_by_ref.items():
+        p_nets = ref_pin_nets.get(ref, {})
+        for pn, upt in up_pins.items():
+            net = _lookup_pin_net(p_nets, pn)
+            if net:
+                pin_nets_at_upstream[(round(upt[0], 4), round(upt[1], 4))] = net
+    remapped_nets, renamed_dests = remap_lock_nets_to_ir_pins(net_segments, pin_nets_at_upstream)
+    net_segments = defaultdict(list, remapped_nets)
+    join_renamed_net_islands(net_segments, renamed_dests, all_pin_nets)
+
     rails_out: list[MaterializedRail] = []
     rail_net_set: set[str] = set()
     for rail in getattr(plan, "rails", ()) or ():
@@ -264,8 +305,12 @@ def translate_module_fidelity(
         rx0 = snap_to_grid(rail.x_span[0] * scale, snap_grid)
         rx1 = snap_to_grid(rail.x_span[1] * scale, snap_grid)
         rmx = snap_to_grid(rail.marker_x * scale, snap_grid)
-        # Ensure continuous horizontal rail spans all tapped native pins
+        # Ensure continuous horizontal rail spans all tapped native pins (skip attribute-only virtual pins)
+        active_taps: list[tuple[str, str]] = []
         for tref, tpin in rail.taps:
+            if tpin.lower() in virtual_attr_pin_refs.get(tref, frozenset()):
+                continue
+            active_taps.append((tref, tpin))
             pl = pl_by_ref.get(tref)
             tpt = _lookup_pin_val(pl.pin_world, tpin) if pl else None
             if isinstance(tpt, tuple):
@@ -277,7 +322,7 @@ def translate_module_fidelity(
         if abs(rx1 - rx0) > 1e-4:
             net_segments[snet].append((rx0, ry, rx1, ry))
         protected_by_net[snet].add((rmx, ry))
-        rails_out.append(MaterializedRail(net=snet, role=rail.role, y=ry, x_span=(rx0, rx1), marker_x=rmx, taps=rail.taps))
+        rails_out.append(MaterializedRail(net=snet, role=rail.role, y=ry, x_span=(rx0, rx1), marker_x=rmx, taps=tuple(active_taps)))
 
     # Protect stub anchors so collinear merge never swallows a port/stub tap
     shift_lookup_by_net = {
@@ -382,13 +427,17 @@ def translate_module_fidelity(
             seen_fb.add((fnet, fpt))
             port_stubs_out.append(MaterializedPortStub(net=fnet, direction="inout", anchor=fpt, tip=fpt, is_fallback=True))
 
-    # 7. Normalize markers & implicit bulk ties
+    # 7. Normalize markers & implicit bulk ties (skip markers attached to attribute-only virtual pins)
     markers_out: list[MaterializedMarker] = []
     for mk in getattr(plan, "markers", ()) or ():
         snet = _snet(mk.net)
         anc = _scale_pt(mk.anchor[0], mk.anchor[1], scale, y_sign)
+        if (snet, anc) in virtual_attr_pin_pts:
+            continue
         tip = _scale_pt(mk.tip[0], mk.tip[1], scale, y_sign)
         nat_anc = shift_lookup_by_net.get(snet, {}).get(anc, anc)
+        if (snet, nat_anc) in virtual_attr_pin_pts:
+            continue
         dx, dy = tip[0] - anc[0], tip[1] - anc[1]
         nat_tip = (snap_to_grid(nat_anc[0] + dx, snap_grid), snap_to_grid(nat_anc[1] + dy, snap_grid))
         def _tip_conflicts(pt: tuple[float, float], target_net: str = snet) -> bool:
@@ -455,6 +504,58 @@ def translate_module_fidelity(
             else:
                 port_stubs_out.append(MaterializedPortStub(net=snet, direction="inout", anchor=pos, tip=pos, is_fallback=True))
             connected_pts.add(pos)
+
+    # 7c. Label any remaining unconnected device pin with its IR net so stale lockfile
+    # net names cannot leave conduction pins floating after native pin re-anchoring.
+    for pl in placements_list:
+        pin_nets = ref_pin_nets.get(pl.ref, {})
+        for pn, pos in pl.pin_world.items():
+            raw_net = pin_nets.get(pn) or _lookup_pin_net(pin_nets, pn)
+            if not raw_net:
+                continue
+            if pos in connected_pts:
+                continue
+            snet = _snet(raw_net)
+            if any(w.net == snet and _pt_on_ortho_seg(pos[0], pos[1], (w.x1, w.y1, w.x2, w.y2)) for w in reanchor.wires):
+                continue
+            if any(fn != snet for fn in all_pin_nets.get(pos, ())):
+                continue
+            port_stubs_out.append(MaterializedPortStub(net=snet, direction="inout", anchor=pos, tip=pos, is_fallback=True))
+            connected_pts.add(pos)
+
+    # 7d. Move zero-length fallback lab_pins off the device pin so labels clear sg13g2_pr text.
+    pin_origin: dict[tuple[float, float], tuple[float, float]] = {}
+    for pl in placements_list:
+        for pos in pl.pin_world.values():
+            pin_origin[pos] = (pl.x, pl.y)
+    occupied_tips = {st.tip for st in port_stubs_out}
+    extended_stubs: list[MaterializedPortStub] = []
+    for st in port_stubs_out:
+        if not st.is_fallback or st.tip != st.anchor:
+            extended_stubs.append(st)
+            continue
+        ax, ay = st.anchor
+        ox, oy = pin_origin.get(st.anchor, st.anchor)
+        outward_x = 1.0 if ax >= ox else -1.0
+        outward_y = 1.0 if ay >= oy else -1.0
+        signs = ((outward_x, 0.0), (0.0, outward_y), (-outward_x, 0.0), (0.0, -outward_y))
+        chosen = st.tip
+        for dist in (40.0, 60.0, 20.0):
+            for sx, sy in signs:
+                cand = (snap_to_grid(ax + sx * dist, snap_grid), snap_to_grid(ay + sy * dist, snap_grid))
+                if cand == (ax, ay) or cand in occupied_tips or cand in all_pin_nets:
+                    continue
+                if _stub_seg_conflicts(st.net, (ax, ay, cand[0], cand[1])):
+                    continue
+                chosen = cand
+                break
+            if chosen != st.tip:
+                break
+        occupied_tips.add(chosen)
+        if chosen != st.anchor:
+            accepted_stub_segs.append((st.net, (ax, ay, chosen[0], chosen[1])))
+        extended_stubs.append(MaterializedPortStub(net=st.net, direction=st.direction, anchor=st.anchor, tip=chosen, is_fallback=True))
+    port_stubs_out = extended_stubs
 
     # 8. Compute FidelityMetrics
     wired_pts: set[tuple[float, float]] = set()
