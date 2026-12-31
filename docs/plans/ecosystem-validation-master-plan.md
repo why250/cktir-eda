@@ -50,3 +50,9 @@ For each stage `V1`–`V4`, execute in **three sequential hard-gated checkpoints
 3. **Checkpoint 3 — GUI Inspectability & Live PDK Simulation Sign-Off (`G3` -> `G4`):**
    - Export ERC-clean clickable GUI testbenches (`tb_<block>_gui.sch`, `xschem_rc == 0`, `0` errors / `0` warnings) and verify `e`-key drill-down (`G3`).
    - Run `Tier A` (IR Golden vs. Xschem-extracted) -> `Tier B` (unmodified upstream raw source netlist + real business-spec TBs across corners) with zero silent masking, then archive signed JSON + Markdown reports + readability PNGs in `docs/reports/` and update the table above (`G4`).
+
+### 3.1 Multi-PDK Sandbox & Unified Gate Runner SOP
+
+1. **Install 3-PDK headless bundle** (`sky130A`, `ihp-sg13g2`, `gf180mcuD`, `<= 10 MB`): `bash scripts/install_headless_xschem.sh --install-deps`
+2. **Run manifest-driven `G1`/`G2` and emit offline review pack:** `python3 scripts/verify_project_gates.py --manifest scripts/project_manifests/<project>.json --gate g1 --emit-g2-pack`
+3. **Unlock `G4` only with a signed `G2` receipt** (or explicit `--pre-gate-smoke-only`, stamped `Pre-Gate Bridge Smoke Only — Gate 2 BLOCKED`): `python3 scripts/verify_project_gates.py --manifest scripts/project_manifests/<project>.json --gate g4 --g2-receipt <g2_receipt.json>`

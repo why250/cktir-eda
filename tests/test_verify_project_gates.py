@@ -180,3 +180,20 @@ def test_offline_g1_dry_run_across_two_distinct_pdks(tmp_path: Path) -> None:
     assert len(rep_sky["blocks"]) == 2
     assert "sky130.lib.spice" in rep_sky["lib_directives"]["tt"]
     assert "mos_tt" in rep_ihp["lib_directives"]["tt"]
+
+
+def test_emit_g2_pack_writes_offline_html_for_set_a_and_set_b(tmp_path: Path) -> None:
+    for fname, pid, pane_cls in (
+        ("ihp_tinywhisper.json", "ihp_tinywhisper", "panes-set-a"),
+        ("sky130_serdes.json", "sky130_serdes", "panes-set-b"),
+    ):
+        out_dir = tmp_path / pid
+        rc = runner.main(
+            ["--manifest", str(MANIFEST_DIR / fname), "--gate", "g1", "--out-dir", str(out_dir), "--dry-run", "--emit-g2-pack"]
+        )
+        assert rc == 0
+        rep = json.loads((out_dir / f"{pid}_g1_report.json").read_text(encoding="utf-8"))
+        pack = Path(rep["g2_review_pack_html"])
+        assert pack.is_file()
+        html_text = pack.read_text(encoding="utf-8")
+        assert pane_cls in html_text and "http://" not in html_text.lower() and "https://" not in html_text.lower()
