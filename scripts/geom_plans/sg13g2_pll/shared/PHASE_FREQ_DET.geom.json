@@ -1,0 +1,507 @@
+{
+  "module_name": "PHASE_FREQ_DET",
+  "grid_step": 10,
+  "geometry_plan_version": 2,
+  "elements": [
+    {
+      "ref": "FREF",
+      "kind": "port",
+      "x": 40,
+      "y": 90,
+      "orient": "R0",
+      "pins": [
+        [
+          "P",
+          [
+            40,
+            90
+          ]
+        ]
+      ],
+      "keepout": [
+        34,
+        84,
+        46,
+        96
+      ],
+      "cohort": "",
+      "explicit_bulk": false,
+      "is_instance": false,
+      "module_name": "",
+      "pin_sides": [],
+      "symbol_hint": "box"
+    },
+    {
+      "ref": "FDIV",
+      "kind": "port",
+      "x": 40,
+      "y": 210,
+      "orient": "R0",
+      "pins": [
+        [
+          "P",
+          [
+            40,
+            210
+          ]
+        ]
+      ],
+      "keepout": [
+        34,
+        204,
+        46,
+        216
+      ],
+      "cohort": "",
+      "explicit_bulk": false,
+      "is_instance": false,
+      "module_name": "",
+      "pin_sides": [],
+      "symbol_hint": "box"
+    },
+    {
+      "ref": "VDD",
+      "kind": "port",
+      "x": 40,
+      "y": 40,
+      "orient": "R0",
+      "pins": [
+        [
+          "P",
+          [
+            40,
+            40
+          ]
+        ]
+      ],
+      "keepout": [
+        34,
+        34,
+        46,
+        46
+      ],
+      "cohort": "",
+      "explicit_bulk": false,
+      "is_instance": false,
+      "module_name": "",
+      "pin_sides": [],
+      "symbol_hint": "box"
+    },
+    {
+      "ref": "GND",
+      "kind": "port",
+      "x": 40,
+      "y": 280,
+      "orient": "R0",
+      "pins": [
+        [
+          "P",
+          [
+            40,
+            280
+          ]
+        ]
+      ],
+      "keepout": [
+        34,
+        274,
+        46,
+        286
+      ],
+      "cohort": "",
+      "explicit_bulk": false,
+      "is_instance": false,
+      "module_name": "",
+      "pin_sides": [],
+      "symbol_hint": "box"
+    },
+    {
+      "ref": "x1",
+      "kind": "subckt",
+      "x": 160,
+      "y": 100,
+      "orient": "R0",
+      "pins": [
+        [
+          "CLK",
+          [
+            115,
+            90
+          ]
+        ],
+        [
+          "D",
+          [
+            115,
+            100
+          ]
+        ],
+        [
+          "RESET_B",
+          [
+            115,
+            110
+          ]
+        ],
+        [
+          "Q",
+          [
+            205,
+            90
+          ]
+        ],
+        [
+          "Q_N",
+          [
+            205,
+            100
+          ]
+        ]
+      ],
+      "keepout": [
+        115,
+        80,
+        205,
+        120
+      ],
+      "cohort": "",
+      "explicit_bulk": false,
+      "is_instance": true,
+      "module_name": "sg13g2_dfrbp_2",
+      "pin_sides": [],
+      "symbol_hint": "box"
+    },
+    {
+      "ref": "x2",
+      "kind": "subckt",
+      "x": 160,
+      "y": 220,
+      "orient": "R0",
+      "pins": [
+        [
+          "CLK",
+          [
+            115,
+            210
+          ]
+        ],
+        [
+          "D",
+          [
+            115,
+            220
+          ]
+        ],
+        [
+          "RESET_B",
+          [
+            115,
+            230
+          ]
+        ],
+        [
+          "Q",
+          [
+            205,
+            210
+          ]
+        ],
+        [
+          "Q_N",
+          [
+            205,
+            220
+          ]
+        ]
+      ],
+      "keepout": [
+        115,
+        200,
+        205,
+        240
+      ],
+      "cohort": "",
+      "explicit_bulk": false,
+      "is_instance": true,
+      "module_name": "sg13g2_dfrbp_2",
+      "pin_sides": [],
+      "symbol_hint": "box"
+    },
+    {
+      "ref": "x3",
+      "kind": "subckt",
+      "x": 310,
+      "y": 160,
+      "orient": "R0",
+      "pins": [
+        [
+          "A",
+          [
+            280,
+            150
+          ]
+        ],
+        [
+          "B",
+          [
+            280,
+            170
+          ]
+        ],
+        [
+          "Y",
+          [
+            340,
+            160
+          ]
+        ]
+      ],
+      "keepout": [
+        280,
+        140,
+        340,
+        180
+      ],
+      "cohort": "",
+      "explicit_bulk": false,
+      "is_instance": true,
+      "module_name": "sg13g2_nand2_2",
+      "pin_sides": [],
+      "symbol_hint": "box"
+    },
+    {
+      "ref": "UP",
+      "kind": "port",
+      "x": 400,
+      "y": 100,
+      "orient": "MY",
+      "pins": [
+        [
+          "P",
+          [
+            400,
+            100
+          ]
+        ]
+      ],
+      "keepout": [
+        394,
+        94,
+        406,
+        106
+      ],
+      "cohort": "",
+      "explicit_bulk": false,
+      "is_instance": false,
+      "module_name": "",
+      "pin_sides": [],
+      "symbol_hint": "box"
+    },
+    {
+      "ref": "DN",
+      "kind": "port",
+      "x": 400,
+      "y": 210,
+      "orient": "MY",
+      "pins": [
+        [
+          "P",
+          [
+            400,
+            210
+          ]
+        ]
+      ],
+      "keepout": [
+        394,
+        204,
+        406,
+        216
+      ],
+      "cohort": "",
+      "explicit_bulk": false,
+      "is_instance": false,
+      "module_name": "",
+      "pin_sides": [],
+      "symbol_hint": "box"
+    }
+  ],
+  "wires": [
+    [
+      "FREF",
+      [
+        [
+          40,
+          90,
+          115,
+          90
+        ]
+      ]
+    ],
+    [
+      "FDIV",
+      [
+        [
+          40,
+          210,
+          115,
+          210
+        ]
+      ]
+    ],
+    [
+      "VDD",
+      [
+        [
+          40,
+          40,
+          90,
+          40
+        ],
+        [
+          90,
+          40,
+          90,
+          220
+        ],
+        [
+          90,
+          100,
+          115,
+          100
+        ],
+        [
+          90,
+          220,
+          115,
+          220
+        ]
+      ]
+    ],
+    [
+      "UP",
+      [
+        [
+          205,
+          100,
+          400,
+          100
+        ]
+      ]
+    ],
+    [
+      "net1",
+      [
+        [
+          205,
+          90,
+          250,
+          90
+        ],
+        [
+          250,
+          90,
+          250,
+          150
+        ],
+        [
+          250,
+          150,
+          280,
+          150
+        ]
+      ]
+    ],
+    [
+      "DN",
+      [
+        [
+          205,
+          210,
+          400,
+          210
+        ],
+        [
+          250,
+          210,
+          250,
+          170
+        ],
+        [
+          250,
+          170,
+          280,
+          170
+        ]
+      ]
+    ],
+    [
+      "nRST",
+      [
+        [
+          340,
+          160,
+          360,
+          160
+        ],
+        [
+          360,
+          160,
+          360,
+          260
+        ],
+        [
+          100,
+          260,
+          360,
+          260
+        ],
+        [
+          100,
+          110,
+          100,
+          260
+        ],
+        [
+          100,
+          110,
+          115,
+          110
+        ],
+        [
+          100,
+          230,
+          115,
+          230
+        ]
+      ]
+    ]
+  ],
+  "junctions": [
+    [
+      90,
+      100
+    ],
+    [
+      250,
+      210
+    ],
+    [
+      100,
+      230
+    ]
+  ],
+  "stubs": [],
+  "rails": [],
+  "labels": [],
+  "implicit_ties": [],
+  "viewbox": [
+    0,
+    0,
+    440,
+    320
+  ],
+  "markers": [],
+  "route_labels": [],
+  "stub_port_circles": []
+}

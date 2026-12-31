@@ -2,7 +2,7 @@
   "schema": "cktir-eda/project-manifest/v1",
   "project_id": "ihp_sg13g2_pll",
   "repo": "why250/SG13G2_2.4GHz_LC_VCO_FPLL",
-  "commit": "dd4be9d",
+  "commit": "8c3c243",
   "license": "UNSPECIFIED_DO_NOT_VENDOR",
   "vendoring_allowed": false,
   "benchmark_set": "A",
@@ -10,13 +10,77 @@
   "pdk": "ihp_sg13g2",
   "common_lib_paths": [],
   "blocks": [
-    {"id": "BANDGAP_REF", "spice_path": "spice/BANDGAP_REF.spice", "top_module": "BANDGAP_REF", "lib_paths": [], "geom_plan_dir": null, "ref_schematic_path": "xschem/BANDGAP_REF/BANDGAP_REF.sch", "business_tb_spec": "tb_BGR:dc_temp_sweep"},
-    {"id": "CHARGE_PUMP", "spice_path": "spice/CHARGE_PUMP.spice", "top_module": "CHARGE_PUMP", "lib_paths": [], "geom_plan_dir": null, "ref_schematic_path": "xschem/CHARGE_PUMP/CHARGE_PUMP.sch", "business_tb_spec": "tb_CP:dc_iup_idn"},
-    {"id": "LOOP_FILTER", "spice_path": "spice/LOOP_FILTER.spice", "top_module": "LOOP_FILTER", "lib_paths": [], "geom_plan_dir": null, "ref_schematic_path": "xschem/LOOP_FILTER/LOOP_FILTER.sch", "business_tb_spec": "ac_rc_3rd_order"},
-    {"id": "PHASE_FREQ_DET", "spice_path": "spice/PHASE_FREQ_DET.spice", "top_module": "PHASE_FREQ_DET", "lib_paths": [], "geom_plan_dir": null, "ref_schematic_path": "xschem/PHASE_FREQ_DET/PHASE_FREQ_DET.sch", "business_tb_spec": "tb_PHASE_FREQ_DET:tran"},
-    {"id": "PFD_CP_LF", "spice_path": "spice/PFD_CP_LF.spice", "top_module": "PFD_CP_LF", "lib_paths": [], "geom_plan_dir": null, "ref_schematic_path": "xschem/PFD_CP_LF/PFD_CP_LF.sch", "business_tb_spec": "open_loop_vctrl_ramp:tran"},
-    {"id": "LC_VCO_NOIND", "spice_path": "spice/LC_VCO_NOIND.spice", "top_module": "LC_VCO_NOIND", "lib_paths": [], "geom_plan_dir": null, "ref_schematic_path": "xschem/LC_VCO_NOIND/LC_VCO_NOIND.sch", "business_tb_spec": "op_neg_gm_bias"},
-    {"id": "LC_VCO", "spice_path": "spice/LC_VCO.spice", "top_module": "LC_VCO", "lib_paths": [], "geom_plan_dir": null, "ref_schematic_path": "xschem/LC_VCO/LC_VCO.sch", "business_tb_spec": "LC_VCO_standalone_tb:tran_kvco"},
-    {"id": "LC_VCO_FPLL", "spice_path": "spice/LC_VCO_FPLL.spice", "top_module": "LC_VCO_FPLL", "lib_paths": [], "geom_plan_dir": null, "ref_schematic_path": "xschem/LC_VCO_FPLL/LC_VCO_FPLL.sch", "business_tb_spec": "LC_VCO_PLL_op_tb:op"}
+    {
+      "id": "BANDGAP_REF",
+      "spice_path": "spice/BANDGAP_REF.spice",
+      "top_module": "BANDGAP_REF",
+      "lib_paths": [],
+      "geom_plan_dir": "scripts/geom_plans/sg13g2_pll/shared",
+      "ref_schematic_path": "xschem/bgr/BANDGAP_REF.sch",
+      "business_tb_spec": "tb_BGR:dc_temp_sweep"
+    },
+    {
+      "id": "CHARGE_PUMP",
+      "spice_path": "spice/CHARGE_PUMP.spice",
+      "top_module": "CHARGE_PUMP",
+      "lib_paths": [],
+      "geom_plan_dir": "scripts/geom_plans/sg13g2_pll/shared",
+      "ref_schematic_path": "xschem/charge-pump/CHARGE_PUMP.sch",
+      "business_tb_spec": "tb_CP:dc_iup_idn"
+    },
+    {
+      "id": "LOOP_FILTER",
+      "spice_path": "spice/LOOP_FILTER.spice",
+      "top_module": "LOOP_FILTER",
+      "lib_paths": [],
+      "geom_plan_dir": "scripts/geom_plans/sg13g2_pll/loop_filter",
+      "ref_schematic_path": "xschem/loop-filter/LOOP_FILTER.sch",
+      "business_tb_spec": "ac_rc_3rd_order"
+    },
+    {
+      "id": "PHASE_FREQ_DET",
+      "spice_path": "spice/PHASE_FREQ_DET.spice",
+      "top_module": "PHASE_FREQ_DET",
+      "lib_paths": [],
+      "geom_plan_dir": "scripts/geom_plans/sg13g2_pll/shared",
+      "ref_schematic_path": "xschem/phase-freq-detector/PHASE_FREQ_DET.sch",
+      "business_tb_spec": "tb_PHASE_FREQ_DET:tran"
+    },
+    {
+      "id": "PFD_CP_LF",
+      "spice_path": "spice/PFD_CP_LF.spice",
+      "top_module": "PFD_CP_LF",
+      "lib_paths": [],
+      "geom_plan_dir": "scripts/geom_plans/sg13g2_pll/pfd_cp_lf",
+      "ref_schematic_path": "xschem/PFD_CP_LF.sch",
+      "business_tb_spec": "open_loop_vctrl_ramp:tran"
+    },
+    {
+      "id": "LC_VCO_NOIND",
+      "spice_path": "spice/LC_VCO_NOIND.spice",
+      "top_module": "LC_VCO_NOIND",
+      "lib_paths": [],
+      "geom_plan_dir": "scripts/geom_plans/sg13g2_pll/shared",
+      "ref_schematic_path": "xschem/lc-vco/LC_VCO_NOIND.sch",
+      "business_tb_spec": "op_neg_gm_bias"
+    },
+    {
+      "id": "LC_VCO",
+      "spice_path": "spice/LC_VCO.spice",
+      "top_module": "LC_VCO",
+      "lib_paths": [],
+      "geom_plan_dir": "scripts/geom_plans/sg13g2_pll/shared",
+      "ref_schematic_path": "xschem/lc-vco/LC_VCO.sch",
+      "business_tb_spec": "LC_VCO_standalone_tb:tran_kvco"
+    },
+    {
+      "id": "LC_VCO_FPLL",
+      "spice_path": "spice/LC_VCO_FPLL.spice",
+      "top_module": "LC_VCO_FPLL",
+      "lib_paths": [],
+      "geom_plan_dir": null,
+      "ref_schematic_path": "xschem/top-pll/LC_VCO_FPLL.sch",
+      "business_tb_spec": "LC_VCO_PLL_op_tb:op"
+    }
   ]
 }

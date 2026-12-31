@@ -1,0 +1,695 @@
+{
+  "module_name": "PFD_CP_LF",
+  "grid_step": 10,
+  "geometry_plan_version": 2,
+  "elements": [
+    {
+      "ref": "CLK_IN",
+      "kind": "port",
+      "x": 40,
+      "y": 130,
+      "orient": "R0",
+      "pins": [
+        [
+          "P",
+          [
+            40,
+            130
+          ]
+        ]
+      ],
+      "keepout": [
+        34,
+        124,
+        46,
+        136
+      ],
+      "cohort": "",
+      "explicit_bulk": false,
+      "is_instance": false,
+      "module_name": "",
+      "pin_sides": [],
+      "symbol_hint": "box"
+    },
+    {
+      "ref": "CLK_FB",
+      "kind": "port",
+      "x": 40,
+      "y": 150,
+      "orient": "R0",
+      "pins": [
+        [
+          "P",
+          [
+            40,
+            150
+          ]
+        ]
+      ],
+      "keepout": [
+        34,
+        144,
+        46,
+        156
+      ],
+      "cohort": "",
+      "explicit_bulk": false,
+      "is_instance": false,
+      "module_name": "",
+      "pin_sides": [],
+      "symbol_hint": "box"
+    },
+    {
+      "ref": "x1",
+      "kind": "subckt",
+      "x": 140,
+      "y": 150,
+      "orient": "R0",
+      "pins": [
+        [
+          "FREF",
+          [
+            100,
+            130
+          ]
+        ],
+        [
+          "FDIV",
+          [
+            100,
+            150
+          ]
+        ],
+        [
+          "DN",
+          [
+            100,
+            170
+          ]
+        ],
+        [
+          "UP",
+          [
+            180,
+            150
+          ]
+        ],
+        [
+          "VDD",
+          [
+            140,
+            110
+          ]
+        ],
+        [
+          "GND",
+          [
+            140,
+            190
+          ]
+        ]
+      ],
+      "keepout": [
+        100,
+        110,
+        180,
+        190
+      ],
+      "cohort": "",
+      "explicit_bulk": false,
+      "is_instance": true,
+      "module_name": "PHASE_FREQ_DET",
+      "pin_sides": [
+        [
+          "FREF",
+          "left"
+        ],
+        [
+          "FDIV",
+          "left"
+        ],
+        [
+          "DN",
+          "left"
+        ],
+        [
+          "UP",
+          "right"
+        ],
+        [
+          "VDD",
+          "top"
+        ],
+        [
+          "GND",
+          "bottom"
+        ]
+      ],
+      "symbol_hint": "box"
+    },
+    {
+      "ref": "x2",
+      "kind": "subckt",
+      "x": 320,
+      "y": 150,
+      "orient": "R0",
+      "pins": [
+        [
+          "VCP",
+          [
+            280,
+            130
+          ]
+        ],
+        [
+          "VBGR",
+          [
+            280,
+            150
+          ]
+        ],
+        [
+          "DN",
+          [
+            280,
+            170
+          ]
+        ],
+        [
+          "UP",
+          [
+            360,
+            150
+          ]
+        ],
+        [
+          "VDD",
+          [
+            320,
+            110
+          ]
+        ],
+        [
+          "GND",
+          [
+            310,
+            190
+          ]
+        ],
+        [
+          "SUB!",
+          [
+            330,
+            190
+          ]
+        ]
+      ],
+      "keepout": [
+        280,
+        110,
+        360,
+        190
+      ],
+      "cohort": "",
+      "explicit_bulk": false,
+      "is_instance": true,
+      "module_name": "CHARGE_PUMP",
+      "pin_sides": [
+        [
+          "VCP",
+          "left"
+        ],
+        [
+          "VBGR",
+          "left"
+        ],
+        [
+          "DN",
+          "left"
+        ],
+        [
+          "UP",
+          "right"
+        ],
+        [
+          "VDD",
+          "top"
+        ],
+        [
+          "GND",
+          "bottom"
+        ],
+        [
+          "SUB!",
+          "bottom"
+        ]
+      ],
+      "symbol_hint": "box"
+    },
+    {
+      "ref": "x3",
+      "kind": "subckt",
+      "x": 500,
+      "y": 150,
+      "orient": "R0",
+      "pins": [
+        [
+          "IN",
+          [
+            460,
+            150
+          ]
+        ],
+        [
+          "OUT",
+          [
+            540,
+            150
+          ]
+        ],
+        [
+          "GND",
+          [
+            490,
+            180
+          ]
+        ],
+        [
+          "SUB!",
+          [
+            510,
+            180
+          ]
+        ]
+      ],
+      "keepout": [
+        460,
+        120,
+        540,
+        180
+      ],
+      "cohort": "",
+      "explicit_bulk": false,
+      "is_instance": true,
+      "module_name": "LOOP_FILTER",
+      "pin_sides": [
+        [
+          "IN",
+          "left"
+        ],
+        [
+          "OUT",
+          "right"
+        ],
+        [
+          "GND",
+          "bottom"
+        ],
+        [
+          "SUB!",
+          "bottom"
+        ]
+      ],
+      "symbol_hint": "box"
+    },
+    {
+      "ref": "VBGR",
+      "kind": "port",
+      "x": 230,
+      "y": 150,
+      "orient": "R0",
+      "pins": [
+        [
+          "P",
+          [
+            230,
+            150
+          ]
+        ]
+      ],
+      "keepout": [
+        224,
+        144,
+        236,
+        156
+      ],
+      "cohort": "",
+      "explicit_bulk": false,
+      "is_instance": false,
+      "module_name": "",
+      "pin_sides": [],
+      "symbol_hint": "box"
+    },
+    {
+      "ref": "VCTRL",
+      "kind": "port",
+      "x": 590,
+      "y": 150,
+      "orient": "MY",
+      "pins": [
+        [
+          "P",
+          [
+            590,
+            150
+          ]
+        ]
+      ],
+      "keepout": [
+        584,
+        144,
+        596,
+        156
+      ],
+      "cohort": "",
+      "explicit_bulk": false,
+      "is_instance": false,
+      "module_name": "",
+      "pin_sides": [],
+      "symbol_hint": "box"
+    }
+  ],
+  "wires": [
+    [
+      "CLK_FB",
+      [
+        [
+          40,
+          150,
+          100,
+          150
+        ]
+      ]
+    ],
+    [
+      "CLK_IN",
+      [
+        [
+          40,
+          130,
+          100,
+          130
+        ]
+      ]
+    ],
+    [
+      "DN",
+      [
+        [
+          100,
+          170,
+          90,
+          170
+        ],
+        [
+          90,
+          170,
+          90,
+          200
+        ],
+        [
+          90,
+          200,
+          270,
+          200
+        ],
+        [
+          270,
+          200,
+          270,
+          170
+        ],
+        [
+          270,
+          170,
+          280,
+          170
+        ]
+      ]
+    ],
+    [
+      "UP",
+      [
+        [
+          180,
+          150,
+          220,
+          150
+        ],
+        [
+          220,
+          150,
+          220,
+          100
+        ],
+        [
+          220,
+          100,
+          370,
+          100
+        ],
+        [
+          370,
+          100,
+          370,
+          150
+        ],
+        [
+          370,
+          150,
+          360,
+          150
+        ]
+      ]
+    ],
+    [
+      "VBGR",
+      [
+        [
+          230,
+          150,
+          280,
+          150
+        ]
+      ]
+    ],
+    [
+      "VCP",
+      [
+        [
+          280,
+          130,
+          270,
+          130
+        ],
+        [
+          270,
+          130,
+          270,
+          80
+        ],
+        [
+          270,
+          80,
+          450,
+          80
+        ],
+        [
+          450,
+          80,
+          450,
+          150
+        ],
+        [
+          450,
+          150,
+          460,
+          150
+        ]
+      ]
+    ],
+    [
+      "VCTRL",
+      [
+        [
+          540,
+          150,
+          590,
+          150
+        ]
+      ]
+    ],
+    [
+      "VDD",
+      [
+        [
+          100,
+          50,
+          540,
+          50
+        ],
+        [
+          140,
+          110,
+          140,
+          50
+        ],
+        [
+          320,
+          110,
+          320,
+          50
+        ]
+      ]
+    ],
+    [
+      "VSS",
+      [
+        [
+          100,
+          250,
+          540,
+          250
+        ],
+        [
+          140,
+          190,
+          140,
+          250
+        ],
+        [
+          310,
+          190,
+          310,
+          250
+        ],
+        [
+          490,
+          180,
+          490,
+          250
+        ]
+      ]
+    ]
+  ],
+  "junctions": [
+    [
+      "VDD",
+      [
+        140,
+        50
+      ]
+    ],
+    [
+      "VDD",
+      [
+        320,
+        50
+      ]
+    ],
+    [
+      "VSS",
+      [
+        140,
+        250
+      ]
+    ],
+    [
+      "VSS",
+      [
+        310,
+        250
+      ]
+    ],
+    [
+      "VSS",
+      [
+        490,
+        250
+      ]
+    ]
+  ],
+  "stubs": [],
+  "rails": [
+    {
+      "net": "VDD",
+      "role": "power",
+      "y": 50,
+      "x_span": [
+        100,
+        540
+      ],
+      "marker_x": 320,
+      "taps": [
+        [
+          "x1",
+          "VDD"
+        ],
+        [
+          "x2",
+          "VDD"
+        ]
+      ]
+    },
+    {
+      "net": "VSS",
+      "role": "ground",
+      "y": 250,
+      "x_span": [
+        100,
+        540
+      ],
+      "marker_x": 320,
+      "taps": [
+        [
+          "x1",
+          "GND"
+        ],
+        [
+          "x2",
+          "GND"
+        ],
+        [
+          "x3",
+          "GND"
+        ]
+      ]
+    }
+  ],
+  "labels": [],
+  "implicit_ties": [],
+  "viewbox": [
+    0,
+    0,
+    0,
+    0
+  ],
+  "markers": [
+    {
+      "net": "VSS",
+      "role": "ground",
+      "anchor": [
+        330,
+        190
+      ],
+      "tip": [
+        330,
+        200
+      ]
+    },
+    {
+      "net": "VSS",
+      "role": "ground",
+      "anchor": [
+        510,
+        180
+      ],
+      "tip": [
+        510,
+        190
+      ]
+    }
+  ],
+  "route_labels": [],
+  "stub_port_circles": []
+}

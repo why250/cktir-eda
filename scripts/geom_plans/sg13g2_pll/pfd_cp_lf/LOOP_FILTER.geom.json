@@ -1,0 +1,487 @@
+{
+  "module_name": "LOOP_FILTER",
+  "grid_step": 10,
+  "geometry_plan_version": 2,
+  "elements": [
+    {
+      "ref": "IN",
+      "kind": "port",
+      "x": 40,
+      "y": 80,
+      "orient": "R0",
+      "pins": [
+        [
+          "P",
+          [
+            40,
+            80
+          ]
+        ]
+      ],
+      "keepout": [
+        34,
+        74,
+        46,
+        86
+      ],
+      "cohort": "",
+      "explicit_bulk": false,
+      "is_instance": false,
+      "module_name": "",
+      "pin_sides": [],
+      "symbol_hint": "box"
+    },
+    {
+      "ref": "RR1",
+      "kind": "res",
+      "x": 140,
+      "y": 120,
+      "orient": "R180",
+      "pins": [
+        [
+          "P",
+          [
+            140,
+            140
+          ]
+        ],
+        [
+          "N",
+          [
+            140,
+            100
+          ]
+        ]
+      ],
+      "keepout": [
+        132,
+        100,
+        148,
+        140
+      ],
+      "cohort": "",
+      "explicit_bulk": false,
+      "is_instance": false,
+      "module_name": "",
+      "pin_sides": [],
+      "symbol_hint": "box"
+    },
+    {
+      "ref": "CC1",
+      "kind": "cap",
+      "x": 140,
+      "y": 180,
+      "orient": "R0",
+      "pins": [
+        [
+          "P",
+          [
+            140,
+            160
+          ]
+        ],
+        [
+          "N",
+          [
+            140,
+            200
+          ]
+        ]
+      ],
+      "keepout": [
+        132,
+        160,
+        148,
+        200
+      ],
+      "cohort": "",
+      "explicit_bulk": false,
+      "is_instance": false,
+      "module_name": "",
+      "pin_sides": [],
+      "symbol_hint": "box"
+    },
+    {
+      "ref": "RR2",
+      "kind": "res",
+      "x": 220,
+      "y": 80,
+      "orient": "R270",
+      "pins": [
+        [
+          "P",
+          [
+            240,
+            80
+          ]
+        ],
+        [
+          "N",
+          [
+            200,
+            80
+          ]
+        ]
+      ],
+      "keepout": [
+        200,
+        72,
+        240,
+        88
+      ],
+      "cohort": "",
+      "explicit_bulk": false,
+      "is_instance": false,
+      "module_name": "",
+      "pin_sides": [],
+      "symbol_hint": "box"
+    },
+    {
+      "ref": "CC2",
+      "kind": "cap",
+      "x": 290,
+      "y": 140,
+      "orient": "R0",
+      "pins": [
+        [
+          "P",
+          [
+            290,
+            120
+          ]
+        ],
+        [
+          "N",
+          [
+            290,
+            160
+          ]
+        ]
+      ],
+      "keepout": [
+        282,
+        120,
+        298,
+        160
+      ],
+      "cohort": "",
+      "explicit_bulk": false,
+      "is_instance": false,
+      "module_name": "",
+      "pin_sides": [],
+      "symbol_hint": "box"
+    },
+    {
+      "ref": "OUT",
+      "kind": "port",
+      "x": 350,
+      "y": 80,
+      "orient": "MY",
+      "pins": [
+        [
+          "P",
+          [
+            350,
+            80
+          ]
+        ]
+      ],
+      "keepout": [
+        344,
+        74,
+        356,
+        86
+      ],
+      "cohort": "",
+      "explicit_bulk": false,
+      "is_instance": false,
+      "module_name": "",
+      "pin_sides": [],
+      "symbol_hint": "box"
+    },
+    {
+      "ref": "RR3",
+      "kind": "res",
+      "x": 390,
+      "y": 150,
+      "orient": "R0",
+      "pins": [
+        [
+          "P",
+          [
+            390,
+            130
+          ]
+        ],
+        [
+          "N",
+          [
+            390,
+            170
+          ]
+        ]
+      ],
+      "keepout": [
+        382,
+        130,
+        398,
+        170
+      ],
+      "cohort": "",
+      "explicit_bulk": false,
+      "is_instance": false,
+      "module_name": "",
+      "pin_sides": [],
+      "symbol_hint": "box"
+    },
+    {
+      "ref": "RR4",
+      "kind": "res",
+      "x": 440,
+      "y": 150,
+      "orient": "R0",
+      "pins": [
+        [
+          "P",
+          [
+            440,
+            130
+          ]
+        ],
+        [
+          "N",
+          [
+            440,
+            170
+          ]
+        ]
+      ],
+      "keepout": [
+        432,
+        130,
+        448,
+        170
+      ],
+      "cohort": "",
+      "explicit_bulk": false,
+      "is_instance": false,
+      "module_name": "",
+      "pin_sides": [],
+      "symbol_hint": "box"
+    },
+    {
+      "ref": "SUB!",
+      "kind": "port",
+      "x": 490,
+      "y": 190,
+      "orient": "MY",
+      "pins": [
+        [
+          "P",
+          [
+            490,
+            190
+          ]
+        ]
+      ],
+      "keepout": [
+        484,
+        184,
+        496,
+        196
+      ],
+      "cohort": "",
+      "explicit_bulk": false,
+      "is_instance": false,
+      "module_name": "",
+      "pin_sides": [],
+      "symbol_hint": "box"
+    },
+    {
+      "ref": "GND",
+      "kind": "port",
+      "x": 40,
+      "y": 230,
+      "orient": "R0",
+      "pins": [
+        [
+          "P",
+          [
+            40,
+            230
+          ]
+        ]
+      ],
+      "keepout": [
+        34,
+        224,
+        46,
+        236
+      ],
+      "cohort": "",
+      "explicit_bulk": false,
+      "is_instance": false,
+      "module_name": "",
+      "pin_sides": [],
+      "symbol_hint": "box"
+    }
+  ],
+  "wires": [
+    [
+      "IN",
+      [
+        [
+          40,
+          80,
+          200,
+          80
+        ],
+        [
+          140,
+          100,
+          140,
+          80
+        ]
+      ]
+    ],
+    [
+      "net1",
+      [
+        [
+          140,
+          140,
+          140,
+          160
+        ]
+      ]
+    ],
+    [
+      "OUT",
+      [
+        [
+          240,
+          80,
+          350,
+          80
+        ],
+        [
+          290,
+          120,
+          290,
+          80
+        ]
+      ]
+    ],
+    [
+      "GND",
+      [
+        [
+          40,
+          230,
+          390,
+          230
+        ],
+        [
+          140,
+          200,
+          140,
+          230
+        ],
+        [
+          290,
+          160,
+          290,
+          230
+        ],
+        [
+          390,
+          130,
+          390,
+          110
+        ],
+        [
+          390,
+          110,
+          440,
+          110
+        ],
+        [
+          440,
+          110,
+          440,
+          130
+        ],
+        [
+          370,
+          110,
+          390,
+          110
+        ],
+        [
+          370,
+          110,
+          370,
+          230
+        ]
+      ]
+    ],
+    [
+      "SUB!",
+      [
+        [
+          390,
+          170,
+          390,
+          190
+        ],
+        [
+          390,
+          190,
+          490,
+          190
+        ],
+        [
+          440,
+          170,
+          440,
+          190
+        ]
+      ]
+    ]
+  ],
+  "junctions": [
+    [
+      140,
+      80
+    ],
+    [
+      290,
+      80
+    ],
+    [
+      140,
+      230
+    ],
+    [
+      290,
+      230
+    ],
+    [
+      440,
+      190
+    ]
+  ],
+  "stubs": [],
+  "rails": [],
+  "labels": [],
+  "implicit_ties": [],
+  "viewbox": [
+    0,
+    0,
+    530,
+    270
+  ],
+  "markers": [],
+  "route_labels": [],
+  "stub_port_circles": []
+}

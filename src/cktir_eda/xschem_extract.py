@@ -29,8 +29,14 @@ from .xschem_sym import parse_xschem_sym_pins
 def prepare_native_xschem_spice(text: str) -> str:
     """Rewrite native Xschem SPICE via registered PDK profiles so body pins and `**.subckt` survive import."""
     profiles = [get_pdk_profile(name) for name in list_pdk_profiles()]
-    out: list[str] = []
+    logical_lines: list[str] = []
     for raw in text.splitlines():
+        if raw.startswith("+") and logical_lines and not logical_lines[-1].lstrip().startswith("*"):
+            logical_lines[-1] = f"{logical_lines[-1]} {raw[1:].lstrip()}"
+        else:
+            logical_lines.append(raw)
+    out: list[str] = []
+    for raw in logical_lines:
         line = raw.replace("**.subckt", ".subckt").replace("**.ends", ".ends")
         for prof in profiles:
             line = prof.rewrite_native_spice_line(line)
@@ -474,6 +480,43 @@ def _extract_xschem_sch_design(
     return Design(root=root_mod, modules=loaded)
 
 
+
+def _hydrate_missing_pdk_leaf_subckts(native_spice_text: str, ref_design: Design) -> str:
+    """Append reference `.subckt` bodies for PDK library leaves omitted by symbol-only headless bundles."""
+    from cktir.backend import SpiceBackend
+
+    from .pdk_profile import resolve_profile_for_model
+
+    defined = {
+        m.group(1).lower()
+        for m in re.finditer(r"^\.subckt\s+(\S+)", native_spice_text, re.IGNORECASE | re.MULTILINE)
+    }
+    referenced: set[str] = set()
+    for line in native_spice_text.splitlines():
+        s = line.strip()
+        if not s or s[0] not in ("x", "X"):
+            continue
+        toks = [t for t in s.split() if "=" not in t]
+        if len(toks) >= 2:
+            referenced.add(toks[-1].lower())
+
+    missing_names = [
+        mname for mname in ref_design.modules
+        if mname != ref_design.root.name
+        and mname.lower() in referenced
+        and mname.lower() not in defined
+        and resolve_profile_for_model(mname) is not None
+    ]
+    if not missing_names:
+        return native_spice_text
+    spice_backend = SpiceBackend()
+    extra_blocks: list[str] = []
+    for mname in missing_names:
+        sub_design = Design(root=ref_design.modules[mname], modules={mname: ref_design.modules[mname]})
+        extra_blocks.append(spice_backend.emit_netlist(sub_design))
+    return native_spice_text.rstrip() + "\n\n" + "\n\n".join(extra_blocks) + "\n"
+
+
 def verify_xschem_extraction(
     design: Design, schematic: Path, work_dir: Path, *, require_native: bool = False, allow_port_rename: bool = False,
 ) -> SvsResult:
@@ -497,7 +540,9 @@ def verify_xschem_extraction(
             raise RuntimeError(f"Native xschem extraction failed (rc={cp.returncode}): {(cp.stderr or cp.stdout).strip()[:400]}")
         native_spice = work_dir / "reimp_native" / spice_files[0].name
         native_spice.parent.mkdir(parents=True, exist_ok=True)
-        native_spice.write_text(prepare_native_xschem_spice(spice_files[0].read_text(encoding="utf-8", errors="ignore")), encoding="utf-8")
+        cleaned_native = prepare_native_xschem_spice(spice_files[0].read_text(encoding="utf-8", errors="ignore"))
+        cleaned_native = _hydrate_missing_pdk_leaf_subckts(cleaned_native, design)
+        native_spice.write_text(cleaned_native, encoding="utf-8")
         reimp_files = import_spice_file(native_spice, work_dir / "reimp_native")
         target = next((f for f in reimp_files if f.stem.startswith(design.root.name.lower())), reimp_files[0])
         res = check_svs(_norm_design_for_xschem_svs(ref_design, native_lvs=True), _norm_design_for_xschem_svs(load_design(target), native_lvs=True), allow_port_rename=allow_port_rename)
