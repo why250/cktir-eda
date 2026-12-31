@@ -15,6 +15,7 @@ from .fidelity_bridge import (
 )
 from .fidelity_routes import _split_same_net_crossings
 from .fidelity_types import D4_ORIENTS
+from .pdk_profile import all_pdk_sym_lib_prefixes, resolve_profile_for_sym
 from .xschem_libcells import is_ihp_stdcell_name, stdcell_instance_attrs
 from .xschem_params import (
     DEFAULT_MAX_INLINE_PARAM_LEN,
@@ -109,7 +110,8 @@ def _resolve_bulk_tie_positions(
     for pl in sheet.placements:
         for px, py in pl.pin_world.values():
             pin_pts.add((int(round(px)), int(round(py))))
-        is_builtin = pl.sym_path.startswith(("devices/", "sky130_fd_pr/", "gf180mcu_fd_pr/", "sg13g2_pr/", "cktir_"))
+        pdk_prof = resolve_profile_for_sym(pl.sym_path)
+        is_builtin = pdk_prof is not None or pl.sym_path.startswith(("devices/", "cktir_", *all_pdk_sym_lib_prefixes()))
         hw, hh = (20.0, 24.0) if is_builtin else (40.0, 30.0)
         bw = pl.body_world
         body_boxes.append((
@@ -118,34 +120,12 @@ def _resolve_bulk_tie_positions(
             max(bw[2], pl.x + hw),
             max(bw[3], pl.y + hh),
         ))
-        if pl.sym_path.startswith("sky130_fd_pr/") and any(t in pl.sym_path.lower() for t in ("nfet", "pfet")):
-            # SKY130 MOS symbols render ref/model/W/L text on the bulk side (right in R0, left in MY).
-            model_len = max(len(pl.ref), 10)
-            for attr in pl.attrs:
-                if attr.startswith("model="):
-                    model_len = max(model_len, len(attr) - len("model="))
-            tw = model_len * 6.5 + 8.0
-            is_left = pl.orient.upper() in {"MY", "R180"}
-            if is_left:
-                model_text_boxes.append((pl.x - 24.0 - tw, pl.y - 26.0, pl.x - 24.0, pl.y + 24.0))
-            else:
-                model_text_boxes.append((pl.x + 24.0, pl.y - 26.0, pl.x + 24.0 + tw, pl.y + 24.0))
-        elif pl.sym_path.startswith("sg13g2_pr/") and any(t in pl.sym_path.lower() for t in ("nmos", "pmos", "ntap1", "ptap1", "rppd")):
-            # IHP symbols park name/model/w/l text to the right of the body (x ~= 15..31).
-            tw = 24.0
-            for attr in pl.attrs:
-                if not attr.startswith(("name=", "format=", "body=", "$SUB=")):
-                    tw = max(tw, len(attr) * 6.0)
-            tw = min(tw, 140.0)
-            ori = pl.orient.upper()
-            if ori in {"MY", "R180"}:
-                model_text_boxes.append((pl.x - 28.0 - tw, pl.y - 32.0, pl.x - 12.0, pl.y + 32.0))
-            elif ori in {"R90", "MYR90"}:
-                model_text_boxes.append((pl.x - 32.0, pl.y + 16.0, pl.x + 32.0, pl.y + 28.0 + tw))
-            elif ori in {"R270", "MXR90"}:
-                model_text_boxes.append((pl.x - 32.0, pl.y - 28.0 - tw, pl.x + 32.0, pl.y - 16.0))
-            else:
-                model_text_boxes.append((pl.x + 16.0, pl.y - 32.0, pl.x + 28.0 + tw, pl.y + 32.0))
+        if pdk_prof is not None:
+            model_text_boxes.extend(
+                pdk_prof.get_label_keepout_boxes(
+                    pl.sym_path, ref=pl.ref, orient=pl.orient, x=pl.x, y=pl.y, attrs=pl.attrs
+                )
+            )
 
     segs_by_net: list[tuple[str, tuple[float, float, float, float]]] = [
         (w.net, (w.x1, w.y1, w.x2, w.y2)) for w in sheet.wires
@@ -197,7 +177,8 @@ def _resolve_bulk_tie_positions(
         if is_horiz_mos and pl is not None:
             dir_y = 1 if by >= pl.y else -1
             # For horizontal (R90/R270) MOSFETs, exit vertically outward from the bulk pin
-            if rail_style == "label" or pl.sym_path.startswith("sg13g2_pr/"):
+            pl_prof = resolve_profile_for_sym(pl.sym_path)
+            if rail_style == "label" or (pl_prof is not None and pl_prof.needs_wide_bulk_tie_clearance(pl.sym_path)):
                 ideal_pts: tuple[tuple[int, int], ...] = (
                     (0, dir_y * 80), (0, dir_y * 100), (0, dir_y * 120),
                     (0, dir_y * 140), (0, dir_y * 160), (0, dir_y * 180),
@@ -216,7 +197,8 @@ def _resolve_bulk_tie_positions(
                 (dir_x * 100, 0), (dir_x * 120, 0), (dir_x * 30, 0), (dir_x * 20, 0),
             )
             fallback_pts = ((dir_x * 40, 0), (dir_x * 20, v_sign * 30), (dir_x * 30, 0), (dir_x * 20, 0))
-            if pl is not None and (rail_style == "label" or pl.sym_path.startswith("sg13g2_pr/")):
+            pl_prof = resolve_profile_for_sym(pl.sym_path) if pl is not None else None
+            if pl is not None and (rail_style == "label" or (pl_prof is not None and pl_prof.needs_wide_bulk_tie_clearance(pl.sym_path))):
                 ideal_pts = ((dir_x * 100, 0), (dir_x * 120, 0), (dir_x * 140, 0), (dir_x * 80, 0)) + ideal_pts
         chosen_tx, chosen_ty = bx, by
         chosen_box: tuple[float, float, float, float] | None = None
@@ -261,23 +243,6 @@ def _bbox_from_offsets(offsets: Mapping[str, tuple[float, float]], pad: float = 
     if y2 - y1 < 20.0:
         y1, y2 = y1 - pad, y2 + pad
     return (x1, y1, x2, y2)
-
-
-def _ihp_text_clearance_bbox(
-    body: tuple[float, float, float, float],
-    attrs: tuple[str, ...] | list[str],
-    sym_path: str,
-) -> tuple[float, float, float, float] | None:
-    """Symbol-local box covering IHP name/model/w/l text to the right of the body."""
-    low = sym_path.lower()
-    if not low.startswith("sg13g2_pr/") or not any(t in low for t in ("nmos", "pmos", "ntap1", "ptap1", "rppd")):
-        return None
-    tw = 24.0
-    for attr in attrs:
-        if not str(attr).startswith(("name=", "format=", "body=", "$SUB=")):
-            tw = max(tw, len(str(attr)) * 6.0)
-    tw = min(tw, 140.0)
-    return (body[0], min(body[1], -32.0), max(body[2], 48.0 + tw), max(body[3], 32.0))
 
 
 class XschemSymbolProfile:
@@ -343,7 +308,7 @@ class XschemSymbolProfile:
             default_convex_normal=default_cn,
             attrs=tuple(spec.attrs),
             inline_sym_text=spec.inline_sym_text,
-            clearance_bbox=_ihp_text_clearance_bbox(body, spec.attrs, spec.sym_path) if self._pdk == "ihp_sg13g2" else None,
+            clearance_bbox=(pprof.get_text_clearance_bbox(body, spec.attrs, spec.sym_path) if (pprof := resolve_profile_for_sym(spec.sym_path)) is not None else None),
         )
 
     def resolve_subcircuit_symbol(self, inst: Instance) -> NativeSymbolMetrics:
@@ -572,21 +537,9 @@ def render_xschem_fidelity_sch(
         lines.append(f"C {{{rsym}}} {tx} {ty} 0 0 {{name=b{rail_idx} lab={bnet}}}")
 
     # 7. Guarantee every module port is represented in .sch (e.g. rail/bulk-only ports)
-    env_xs: list[float] = [pl.body_world[0] for pl in sheet.placements]
-    env_ys: list[float] = [pl.body_world[1] for pl in sheet.placements]
-    env_max_ys: list[float] = [pl.body_world[3] for pl in sheet.placements]
-    for w in sheet.wires:
-        env_xs.extend((w.x1, w.x2))
-        env_ys.extend((w.y1, w.y2))
-        env_max_ys.extend((w.y1, w.y2))
-    for st in sheet.port_stubs:
-        env_xs.extend((st.anchor[0], st.tip[0]))
-        env_ys.extend((st.anchor[1], st.tip[1]))
-        env_max_ys.extend((st.anchor[1], st.tip[1]))
-    for rail in sheet.rails:
-        env_xs.extend((rail.x_span[0], rail.x_span[1]))
-        env_ys.append(rail.y)
-        env_max_ys.append(rail.y)
+    env_xs = [pl.body_world[0] for pl in sheet.placements] + [x for w in sheet.wires for x in (w.x1, w.x2)] + [x for st in sheet.port_stubs for x in (st.anchor[0], st.tip[0])] + [x for r in sheet.rails for x in r.x_span]
+    env_ys = [pl.body_world[1] for pl in sheet.placements] + [y for w in sheet.wires for y in (w.y1, w.y2)] + [y for st in sheet.port_stubs for y in (st.anchor[1], st.tip[1])] + [r.y for r in sheet.rails]
+    env_max_ys = [pl.body_world[3] for pl in sheet.placements] + env_ys[len(sheet.placements):]
     min_x = int(round(min(env_xs, default=0.0)))
     min_y = int(round(min(env_ys, default=0.0)))
     max_y = int(round(max(env_max_ys, default=0.0)))
@@ -631,12 +584,7 @@ def render_xschem_fidelity_sch(
             vm = re.search(r'value="([^"]*)"', cb)
             est_w = int(len(vm.group(1)) * 7.2) + 80 if vm else 380
             header_x += max(380, est_w)
-    param_block = format_hoisted_param_block(
-        hoisted_params,
-        existing_mod_params=mod.params if code_blocks is None else None,
-        x=header_x,
-        y=header_y,
-    )
+    param_block = format_hoisted_param_block(hoisted_params, existing_mod_params=mod.params if code_blocks is None else None, x=header_x, y=header_y)
     if param_block is not None:
         lines.append(param_block)
     return "\n".join(lines) + "\n", sheet

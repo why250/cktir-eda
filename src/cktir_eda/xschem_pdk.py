@@ -1,11 +1,47 @@
-"""PDK symbol catalog (sky130/gf180mcu/ihp_sg13g2) and SerDes K/S/B primitive stubs for Xschem."""
+"""PDK symbol catalog facade (via pdk_profile) and SerDes K/S/B primitive stubs for Xschem."""
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
 from cktir.model import Design, Device, Module
+
+from ._pdk_builtins import format_ihp_tcleval_geom, ihp_body_net, tap_wl_from_area_perimeter
+from .pdk_profile import (
+    _PDK_MOS_OFFSETS,
+    _PDK_PMOS_OFFSETS,
+    _PDK_TWO_PIN_OFFSETS,
+    _SG13G2_RFCMIM_OFFSETS,
+    _SG13G2_SVARICAP_OFFSETS,
+    format_sky130_micron_value,
+    infer_pdk_profile,
+    resolve_profile_for_device,
+    resolve_profile_for_model,
+    resolve_profile_for_sym,
+    sky130_micron_to_si,
+)
+
+__all__ = [
+    "XschemSymbolSpec",
+    "_EXTRA_SPICE_PARAMS",
+    "_GENERIC_SYM_MAP",
+    "_PDK_MOS_OFFSETS",
+    "_PDK_PMOS_OFFSETS",
+    "_PDK_TWO_PIN_OFFSETS",
+    "_SG13G2_RFCMIM_OFFSETS",
+    "_SG13G2_SVARICAP_OFFSETS",
+    "fmt_xschem_attr",
+    "format_ihp_tcleval_geom",
+    "format_sky130_micron_value",
+    "ihp_body_net",
+    "infer_kind_and_pins_from_sym",
+    "infer_pdk",
+    "normalize_xschem_spiceprefix_ref",
+    "resolve_xschem_device_symbol",
+    "resolve_xschem_symbol",
+    "sky130_micron_to_si",
+    "tap_wl_from_area_perimeter",
+]
 
 
 @dataclass(frozen=True)
@@ -36,37 +72,6 @@ _GENERIC_PIN_OFFSETS: dict[str, dict[str, tuple[float, float]]] = {
     "devices/vsource.sym": {"P": (0.0, -30.0), "N": (0.0, 30.0)},
     "devices/isource.sym": {"P": (0.0, -30.0), "N": (0.0, 30.0)},
 }
-
-_PDK_MOS_OFFSETS: dict[str, tuple[float, float]] = {"D": (20.0, -30.0), "G": (-20.0, 0.0), "S": (20.0, 30.0), "B": (20.0, 0.0)}
-_PDK_PMOS_OFFSETS: dict[str, tuple[float, float]] = {"S": (20.0, -30.0), "G": (-20.0, 0.0), "D": (20.0, 30.0), "B": (20.0, 0.0)}
-_PDK_TWO_PIN_OFFSETS: dict[str, tuple[float, float]] = {"P": (0.0, -30.0), "N": (0.0, 30.0)}
-_SG13G2_RFCMIM_OFFSETS: dict[str, tuple[float, float]] = {"P": (0.0, -30.0), "N": (0.0, 30.0), "SUB": (-30.0, 0.0)}
-# IHP sg13_svaricap.sym pinlist is G2 (-40,0), NW (0,-30), G1 (40,0); bulk is `body`.
-# Raw SG13G2 SPICE maps that order onto P, CTRL, N.
-_SG13G2_SVARICAP_OFFSETS: dict[str, tuple[float, float]] = {"P": (-40.0, 0.0), "N": (40.0, 0.0), "CTRL": (0.0, -30.0)}
-# IHP dantenna/dpantenna.sym: d0 anode at (0,30), d1 cathode at (0,-30).
-_SG13G2_DIODE_OFFSETS: dict[str, tuple[float, float]] = {"A": (0.0, 30.0), "K": (0.0, -30.0)}
-_SG13G2_BARE_MODEL_SYMS: dict[str, str] = {
-    "rppd": "rppd",
-    "rhigh": "rhigh",
-    "rsil": "rsil",
-    "cap_cmim": "cap_cmim",
-    "cmim": "cap_cmim",
-    "rfcmim": "cap_rfcmim",
-    "cap_rfcmim": "cap_rfcmim",
-    "ntap1": "ntap1",
-    "ptap1": "ptap1",
-    "dantenna": "dantenna",
-    "dpantenna": "dpantenna",
-    "sg13_hv_svaricap": "sg13_svaricap",
-    "sg13_lv_svaricap": "sg13_svaricap",
-    "sg13_svaricap": "sg13_svaricap",
-}
-_SG13G2_POLY_RES: frozenset[str] = frozenset({"rppd", "rhigh", "rsil"})
-_SG13G2_TAP_RES: frozenset[str] = frozenset({"ntap1", "ptap1"})
-_SG13G2_INFER_MODELS: frozenset[str] = frozenset(_SG13G2_BARE_MODEL_SYMS) | frozenset({
-    "sg13_lv_nmos", "sg13_lv_pmos", "sg13_hv_nmos", "sg13_hv_pmos",
-})
 
 _BSRC_OFFSETS: dict[str, tuple[float, float]] = {"P": (0.0, -40.0), "N": (0.0, 40.0)}
 _VSWITCH_OFFSETS: dict[str, tuple[float, float]] = {
@@ -134,11 +139,10 @@ T {@name} -32 -12 0 0 0.2 0.2 {}
 T {K=@value} -32 4 0 0 0.2 0.2 {}
 """
 
-
 _EXTRA_SPICE_PARAMS: frozenset[str] = frozenset({
     "ad", "as", "pd", "ps", "nrd", "nrs", "sa", "sb", "sd", "ic", "tc1", "tc2", "vm",
     "v0", "v1", "td", "tr", "tf", "pw", "per", "ac", "dc", "phase", "freq", "amp",
-    "$SUB", "A", "Nx", "P", "b", "ng", "wfeed", "body",
+    "$SUB", "A", "Nx", "P", "b", "ng", "wfeed",
 })
 
 
@@ -168,128 +172,14 @@ def _resolve_param(val: str, module_params: Mapping[str, str] | None) -> str:
 
 def infer_pdk(design_or_mod: Design | Module) -> str | None:
     """Infer open PDK family from device model prefixes when not explicitly provided."""
-    mods = design_or_mod.modules.values() if isinstance(design_or_mod, Design) else (design_or_mod,)
-    for mod in mods:
-        for dev in mod.devices.values():
-            md = dev.params.get("md", "").lower()
-            if md.startswith("sky130_fd_pr__") or md.startswith("sky130_"):
-                return "sky130"
-            if md.startswith("gf180mcu_"):
-                return "gf180mcu"
-            if md.startswith("sg13g2_") or md.startswith("sg13_") or md in _SG13G2_INFER_MODELS:
-                return "ihp_sg13g2"
-            if not md and ("$SUB" in dev.params or "$sub" in dev.params) and "w" in dev.params and "l" in dev.params:
-                return "ihp_sg13g2"
-    return None
+    profile = infer_pdk_profile(design_or_mod)
+    return profile.name if profile is not None else None
 
 
-def _sg13g2_symbol_name(model: str) -> str | None:
-    low = model.lower()
-    if low in _SG13G2_BARE_MODEL_SYMS:
-        return _SG13G2_BARE_MODEL_SYMS[low]
-    if low.startswith("sg13g2_") or low.startswith("sg13_"):
-        return model
-    return None
-
-
-def effective_xschem_model(dev: Device, *, pdk: str | None = None) -> str:
-    """Return the PDK model name, recovering IHP `$[rppd]` devices that lost `md=` on import."""
-    md = str(dev.params.get("md", "")).strip()
-    if md:
-        return md
-    if (pdk in (None, "ihp_sg13g2")) and dev.kind == "res":
-        if ("$SUB" in dev.params or "$sub" in dev.params) and "w" in dev.params and "l" in dev.params:
-            return "rppd"
-    return ""
-
-
-def ihp_body_net(dev: Device) -> str:
-    """Resolve the IHP `@body` / `$SUB` net from device pins or parameters."""
-    for key in ("SUB", "B"):
-        if key in dev.pins and str(dev.pins[key]).strip():
-            return str(dev.pins[key]).strip()
-    for key in ("body", "$SUB", "$sub"):
-        if key in dev.params and str(dev.params[key]).strip():
-            return str(dev.params[key]).strip()
-    return ""
-
-
-def _parse_si_number(val: str) -> float | None:
-    s = val.strip()
-    if not s or (s.startswith("{") and s.endswith("}")):
-        return None
-    m = _SI_NUM_RE.match(s)
-    if not m:
-        try:
-            return float(s)
-        except ValueError:
-            return None
-    num = float(m.group(1))
-    suf = m.group(2).lower()
-    scale = {
-        "": 1.0, "f": 1e-15, "p": 1e-12, "n": 1e-9, "u": 1e-6, "um": 1e-6,
-        "\u00b5": 1e-6, "\u00b5m": 1e-6, "m": 1e-3, "k": 1e3, "meg": 1e6,
-    }.get(suf)
-    if scale is None:
-        return None
-    return num * scale
-
-
-def format_ihp_tcleval_geom(val: str) -> str:
-    """Emit tap/MIM/rfcmim w/l in meters so PDK `tcleval` can evaluate `@w`/`@l`.
-
-    IHP `rppd`/`rhigh`/`rsil` `expr_eng` values already accept micron suffixes, so
-    those poly resistors keep the imported `u` spelling.
-    """
-    meters = _parse_si_number(val)
-    if meters is None or meters <= 0.0:
-        return val
-    text = f"{meters:.12g}"
-    if meters < 1e-3 and "e" not in text.lower():
-        text = f"{meters:.8e}"
-    return text
-
-
-def tap_wl_from_area_perimeter(area: str, perim: str) -> tuple[str, str] | None:
-    """Recover IHP tap `w`/`l` from imported `A`/`P` (`A=w*l`, `P=2*(w+l)`)."""
-    a = _parse_si_number(area)
-    p = _parse_si_number(perim)
-    if a is None or p is None or a <= 0.0 or p <= 0.0:
-        return None
-    half_sum = p / 4.0  # w+l = P/2, so half-sum of the quadratic roots is P/4
-    disc = half_sum * half_sum - a
-    if disc < 0.0:
-        return None
-    root = disc ** 0.5
-    w_m = half_sum + root
-    l_m = half_sum - root
-    if l_m <= 0.0:
-        return None
-
-    def _fmt_m(meters: float) -> str:
-        um = meters * 1e6
-        txt = f"{um:.9f}".rstrip("0").rstrip(".")
-        return f"{txt}u"
-
-    return _fmt_m(w_m), _fmt_m(l_m)
-
-
-def _pdk_sym_path(model: str, pdk: str | None) -> str | None:
-    low = model.lower()
-    if low.startswith("sky130_fd_pr__"):
-        short = model[len("sky130_fd_pr__"):]
-        return f"sky130_fd_pr/{short}.sym"
-    if low.startswith("gf180mcu_fd_pr__"):
-        short = model[len("gf180mcu_fd_pr__"):]
-        return f"gf180mcu_fd_pr/{short}.sym"
-    sg_sym = _sg13g2_symbol_name(model)
-    if sg_sym is not None:
-        return f"sg13g2_pr/{sg_sym}.sym"
-    if pdk == "ihp_sg13g2" and low in _SG13G2_BARE_MODEL_SYMS:
-        return f"sg13g2_pr/{_SG13G2_BARE_MODEL_SYMS[low]}.sym"
-    if pdk == "sky130" and low.startswith("sky130_"):
-        return f"sky130_fd_pr/{model}.sym"
-    return None
+def normalize_xschem_spiceprefix_ref(ref: str, *, sym_path: str) -> str:
+    """Normalize leading 'X' on PDK symbols carrying spiceprefix=X (delegates to PdkProfile)."""
+    profile = resolve_profile_for_sym(sym_path)
+    return profile.normalize_export_ref(ref, sym_path) if profile is not None else ref
 
 
 def _apply_xschem_ext(spec: XschemSymbolSpec, dev: Device, ext: Mapping[str, object] | None) -> XschemSymbolSpec:
@@ -316,61 +206,6 @@ def _apply_xschem_ext(spec: XschemSymbolSpec, dev: Device, ext: Mapping[str, obj
         attrs = [a for a in attrs if not a.startswith(f"{k}=")]
         attrs.append(f'{k}="{vs}"' if " " in vs else f"{k}={vs}")
     return XschemSymbolSpec(sym, offsets, attrs, spec.inline_sym_text if sym == spec.sym_path else None)
-
-
-_SI_NUM_RE = re.compile(r"^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*([a-zA-Z\u00b5]*)$")
-_SKY130_UM_SCALE: dict[str, float] = {
-    "m": 1e3, "u": 1.0, "um": 1.0, "\u00b5": 1.0, "\u00b5m": 1.0,
-    "n": 1e-3, "nm": 1e-3, "p": 1e-6, "pm": 1e-6, "f": 1e-9, "fm": 1e-9,
-}
-_SPICEPREFIX_X_KINDS = frozenset({"M", "R", "C", "L", "D", "Q"})
-
-
-def format_sky130_micron_value(val: str) -> str:
-    """Convert SI-suffixed or scientific-meter geometry strings to dimensionless SKY130 microns."""
-    s = val.strip()
-    if not s or (s.startswith("{") and s.endswith("}")):
-        return s
-    m = _SI_NUM_RE.match(s)
-    if not m:
-        return s
-    num_s, suf = m.group(1), m.group(2).lower()
-    num = float(num_s)
-    if num < 0:
-        return s
-    if num == 0.0:
-        return "0"
-    if not suf:
-        um = num * 1e6 if ("e" in num_s.lower() and abs(num) < 1e-3) else num
-    elif suf in _SKY130_UM_SCALE:
-        um = num * _SKY130_UM_SCALE[suf]
-    else:
-        return s
-    out = f"{um:.9f}".rstrip("0").rstrip(".")
-    return out if out and out != "-0" else "0"
-
-
-def sky130_micron_to_si(val: str) -> str:
-    """Convert dimensionless SKY130 micron geometry strings back to SI 'u' suffix for SVS parity."""
-    s = val.strip()
-    if not s or (s.startswith("{") and s.endswith("}")):
-        return s
-    m = _SI_NUM_RE.match(s)
-    if not m or m.group(2):
-        return s
-    num = float(m.group(1))
-    if num <= 0 or ("e" in m.group(1).lower() and abs(num) < 1e-3):
-        return s
-    return f"{s}u"
-
-
-def normalize_xschem_spiceprefix_ref(ref: str, *, sym_path: str) -> str:
-    """Strip leading 'X' on SKY130 symbols carrying spiceprefix=X so Xschem emits XM1, not XXM1."""
-    if not sym_path.lower().startswith("sky130_fd_pr/"):
-        return ref
-    if len(ref) >= 2 and ref[0].upper() == "X" and ref[1].upper() in _SPICEPREFIX_X_KINDS:
-        return ref[1:]
-    return ref
 
 
 def resolve_xschem_device_symbol(
@@ -404,132 +239,22 @@ def resolve_xschem_device_symbol(
         attrs.extend([_fmt_attr("l1", l1), _fmt_attr("l2", l2), _fmt_attr("value", val)])
         return _apply_xschem_ext(XschemSymbolSpec("cktir_mutual.sym", dict(_MUTUAL_OFFSETS), attrs, _MUTUAL_SYM_TEXT), dev, ext_override)
 
-    md = rp(effective_xschem_model(dev, pdk=pdk) or dev.params.get("md", ""))
-    pdk_sym = _pdk_sym_path(md, pdk) if md else None
+    profile, raw_md = resolve_profile_for_device(dev, pdk)
+    md = rp(raw_md) if raw_md else ""
+    if profile is None and md:
+        profile = resolve_profile_for_model(md, pdk)
+    pdk_sym = profile.resolve_sym_path(md) if (profile is not None and md) else None
 
-    if pdk_sym is not None:
-        is_sky130 = pdk_sym.startswith("sky130_fd_pr/")
-        is_ihp = pdk_sym.startswith("sg13g2_pr/")
-        attrs[0] = f"name={normalize_xschem_spiceprefix_ref(dev.ref, sym_path=pdk_sym)}"
-        if is_sky130 and md.lower().startswith("sky130_fd_pr__"):
-            sym_model = md[len("sky130_fd_pr__"):]
-        elif is_ihp and "svaricap" in pdk_sym.lower():
-            sym_model = md if md.lower().startswith("sg13_") else "sg13_hv_svaricap"
-        elif is_ihp and pdk_sym.lower() == "sg13g2_pr/cap_rfcmim.sym":
-            # IHP capacitors_mod.lib instantiates `.subckt cap_rfcmim`; Magic LVS writes `rfcmim`.
-            # Native ngspice needs the PDK subckt name. SVS aliases `rfcmim` -> `cap_rfcmim`.
-            sym_model = "cap_rfcmim"
-        elif is_ihp and pdk_sym.lower() == "sg13g2_pr/cap_cmim.sym":
-            sym_model = "cap_cmim"
-        else:
-            sym_model = md
-        if dev.kind in ("nmos", "pmos"):
-            offsets = dict(_PDK_PMOS_OFFSETS if dev.kind == "pmos" else _PDK_MOS_OFFSETS)
-            attrs.append(_fmt_attr("model", sym_model))
-            w_val = rp(dev.params.get("w", dev.params.get("W", "1u")))
-            l_val = rp(dev.params.get("l", dev.params.get("L", "180n")))
-            m_val = rp(dev.params.get("m", dev.params.get("mult", "1")))
-            if is_ihp:
-                attrs.append(_fmt_attr("w", w_val))
-                attrs.append(_fmt_attr("l", l_val))
-                attrs.append(_fmt_attr("ng", rp(dev.params.get("ng", "1"))))
-                attrs.append(_fmt_attr("m", m_val))
-            else:
-                attrs.append(_fmt_attr("W", format_sky130_micron_value(w_val) if is_sky130 else w_val))
-                attrs.append(_fmt_attr("L", format_sky130_micron_value(l_val) if is_sky130 else l_val))
-                attrs.append(_fmt_attr("nf", rp(dev.params.get("nf", "1"))))
-                attrs.append(_fmt_attr("mult", m_val))
-            _append_extra_spice_params(attrs, dev, rp)
-            return _apply_xschem_ext(XschemSymbolSpec(pdk_sym, offsets, attrs), dev, ext_override)
-        if dev.kind in ("npn", "pnp"):
-            offsets = dict(_GENERIC_PIN_OFFSETS[_GENERIC_SYM_MAP[dev.kind]])
-            attrs.append(_fmt_attr("model", sym_model))
-            for k in ("area", "m", "mult"):
-                if k in dev.params:
-                    attrs.append(_fmt_attr(k, rp(dev.params[k])))
-            _append_extra_spice_params(attrs, dev, rp)
-            return _apply_xschem_ext(XschemSymbolSpec(pdk_sym, offsets, attrs), dev, ext_override)
-        if dev.kind == "diode":
-            if is_ihp and any(tok in pdk_sym.lower() for tok in ("dantenna", "dpantenna")):
-                offsets = dict(_SG13G2_DIODE_OFFSETS)
-            else:
-                offsets = dict(_GENERIC_PIN_OFFSETS["devices/diode.sym"]) if "A" in dev.pins else dict(_PDK_TWO_PIN_OFFSETS)
-            attrs.append(_fmt_attr("model", sym_model))
-            diode_keys = ("w", "l", "area", "pj", "m", "mult") if is_ihp else ("area", "pj", "m", "mult")
-            for k in diode_keys:
-                if k in dev.params:
-                    attrs.append(_fmt_attr(k, rp(dev.params[k])))
-            _append_extra_spice_params(attrs, dev, rp)
-            return _apply_xschem_ext(XschemSymbolSpec(pdk_sym, offsets, attrs), dev, ext_override)
-
-        sym_low = pdk_sym.lower()
-        b_key = "SUB" if "SUB" in dev.pins else "B"
-        if sym_low.startswith("sky130_fd_pr/cap_var_") and b_key in dev.pins:
-            offsets = {"P": (0.0, -30.0), "N": (0.0, 30.0), b_key: (-40.0, 20.0)}
-        elif sym_low.startswith(("sky130_fd_pr/res_high_po", "sky130_fd_pr/res_xhigh_po", "sky130_fd_pr/res_generic_nd", "sky130_fd_pr/res_generic_pd", "sky130_fd_pr/res_iso_pw")) and b_key in dev.pins:
-            offsets = {"P": (0.0, -30.0), "N": (0.0, 30.0), b_key: (-20.0, 0.0)}
-        elif "svaricap" in sym_low:
-            offsets = dict(_SG13G2_SVARICAP_OFFSETS)
-        elif "rfcmim" in sym_low:
-            offsets = dict(_SG13G2_RFCMIM_OFFSETS)
-        else:
-            offsets = dict(_PDK_TWO_PIN_OFFSETS)
-        attrs.append(_fmt_attr("model", sym_model))
-        md_low = md.lower()
-        skip_value = is_ihp and md_low in (_SG13G2_POLY_RES | _SG13G2_TAP_RES)
-        if dev.value and not skip_value:
-            attrs.append(_fmt_attr("value", rp(dev.value)))
-        is_sky_mim = sym_low.startswith("sky130_fd_pr/cap_mim_")
-        is_sky_var = sym_low.startswith("sky130_fd_pr/cap_var_")
-        if is_ihp:
-            w_val = rp(dev.params["w"]) if "w" in dev.params else ""
-            l_val = rp(dev.params["l"]) if "l" in dev.params else ""
-            if md_low in _SG13G2_TAP_RES and (not w_val or not l_val) and "A" in dev.params and "P" in dev.params:
-                recovered = tap_wl_from_area_perimeter(rp(dev.params["A"]), rp(dev.params["P"]))
-                if recovered is not None:
-                    w_val, l_val = recovered
-            if md_low in _SG13G2_TAP_RES or md_low in {"cap_cmim", "cmim", "cap_rfcmim", "rfcmim"} or "cmim" in sym_low:
-                if w_val:
-                    w_val = format_ihp_tcleval_geom(w_val)
-                if l_val:
-                    l_val = format_ihp_tcleval_geom(l_val)
-            if w_val:
-                attrs.append(_fmt_attr("w", w_val))
-            if l_val:
-                attrs.append(_fmt_attr("l", l_val))
-            for k in ("m", "Nx", "wfeed", "b"):
-                if k in dev.params:
-                    attrs.append(_fmt_attr(k, rp(dev.params[k])))
-            body = ihp_body_net(dev)
-            if body and (md_low in _SG13G2_POLY_RES or "svaricap" in sym_low):
-                attrs.append(_fmt_attr("body", rp(body)))
-                if "$SUB" not in {a.split("=", 1)[0] for a in attrs}:
-                    attrs.append(_fmt_attr("$SUB", rp(body)))
-        else:
-            for k_src, k_dst in (("w", "W"), ("l", "L"), ("mf", "MF" if is_sky_mim else "mf"), ("vm", "VM" if is_sky_var else "vm"), ("m", "m"), ("mult", "mult")):
-                if k_src in dev.params:
-                    if (is_sky_mim or is_sky_var) and k_src in ("m", "mult"):
-                        continue
-                    pv = rp(dev.params[k_src])
-                    attrs.append(_fmt_attr(k_dst, format_sky130_micron_value(pv) if (is_sky130 and k_src in ("w", "l")) else pv))
-            if is_sky_mim:
-                if "MF" not in {a.split("=", 1)[0] for a in attrs} and "m" in dev.params:
-                    attrs.append(_fmt_attr("MF", rp(dev.params["m"])))
-                # Override upstream xschem_sky130 format="... MF=@MF m=@MF" to prevent ngspice double-multiplication.
-                attrs.append('format="@spiceprefix@name @pinlist sky130_fd_pr__@model W=@W L=@L MF=@MF"')
-            if is_sky_var:
-                if "VM" not in {a.split("=", 1)[0] for a in attrs} and "m" in dev.params:
-                    attrs.append(_fmt_attr("VM", rp(dev.params["m"])))
-                # Override upstream xschem_sky130 format="... VM=@VM m=@VM" to prevent ngspice double-multiplication.
-                attrs.append('format="@spiceprefix@name @pinlist sky130_fd_pr__@model W=@W L=@L VM=@VM"')
-        _append_extra_spice_params(attrs, dev, rp)
-        if is_ihp and md_low in _SG13G2_TAP_RES:
-            # Native ntap1/ptap1 extract w/l; A/P are rebuilt on import and only clutter the symbol text.
-            attrs[:] = [a for a in attrs if a.split("=", 1)[0] not in {"A", "P"}]
+    if profile is not None and pdk_sym is not None:
+        metrics = profile.get_symbol_metrics(pdk_sym, dev_kind=dev.kind, pin_names=dev.pins.keys())
+        pdk_attrs = profile.format_export_attrs(dev, pdk_sym, rp, _fmt_attr)
+        _append_extra_spice_params(pdk_attrs, dev, rp)
+        if profile.name == "ihp_sg13g2" and md.lower() in {"ntap1", "ptap1"}:
+            pdk_attrs[:] = [a for a in pdk_attrs if a.split("=", 1)[0] not in {"A", "P"}]
         from .xschem_sym_contract import ensure_required_format_params
 
-        attrs = ensure_required_format_params(attrs, pdk_sym)
-        return _apply_xschem_ext(XschemSymbolSpec(pdk_sym, offsets, attrs), dev, ext_override)
+        pdk_attrs = ensure_required_format_params(pdk_attrs, pdk_sym)
+        return _apply_xschem_ext(XschemSymbolSpec(pdk_sym, dict(metrics.pin_offsets), pdk_attrs), dev, ext_override)
 
     sym = _GENERIC_SYM_MAP.get(dev.kind, "devices/res.sym")
     offsets = dict(_GENERIC_PIN_OFFSETS.get(sym, {"P": (0.0, -30.0), "N": (0.0, 30.0)}))
@@ -601,30 +326,9 @@ def infer_kind_and_pins_from_sym(sym: str, attrs: Mapping[str, str]) -> tuple[st
         return "vswitch", dict(_VSWITCH_OFFSETS)
     if sym == "cktir_mutual.sym":
         return "mutual", dict(_MUTUAL_OFFSETS)
-    if sym.startswith(("sky130_fd_pr/", "gf180mcu_fd_pr/", "sg13g2_pr/")):
-        low_sym = sym.lower()
-        low = (attrs.get("model", "") or sym).lower()
-        if "svaricap" in low_sym or "svaricap" in low:
-            return "cap", dict(_SG13G2_SVARICAP_OFFSETS)
-        if "rfcmim" in low_sym or "rfcmim" in low:
-            return "cap", dict(_SG13G2_RFCMIM_OFFSETS)
-        if "dantenna" in low_sym or "dpantenna" in low_sym or "dantenna" in low or "dpantenna" in low:
-            return "diode", dict(_SG13G2_DIODE_OFFSETS)
-        if "pfet" in low or "pmos" in low:
-            return "pmos", dict(_PDK_PMOS_OFFSETS)
-        if "nfet" in low or "nmos" in low:
-            return "nmos", dict(_PDK_MOS_OFFSETS)
-        if "pnp" in low:
-            return "pnp", dict(_GENERIC_PIN_OFFSETS["devices/pnp.sym"])
-        if "npn" in low:
-            return "npn", dict(_GENERIC_PIN_OFFSETS["devices/npn.sym"])
-        if "diode" in low:
-            return "diode", dict(_GENERIC_PIN_OFFSETS["devices/diode.sym"])
-        if "cap" in low or "mim" in low:
-            return "cap", dict(_PDK_TWO_PIN_OFFSETS)
-        if "ind" in low:
-            return "ind", dict(_PDK_TWO_PIN_OFFSETS)
-        return "res", dict(_PDK_TWO_PIN_OFFSETS)
+    profile = resolve_profile_for_sym(sym)
+    if profile is not None:
+        return profile.infer_kind_and_pins(sym, attrs)
     if "/" in sym and sym.endswith(".sym"):
         low = (attrs.get("model", "") or sym).lower()
         for pat, kind in (("pfet", "pmos"), ("pmos", "pmos"), ("nfet", "nmos"), ("nmos", "nmos"),

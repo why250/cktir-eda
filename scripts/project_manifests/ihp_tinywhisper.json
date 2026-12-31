@@ -1,0 +1,16 @@
+{
+  "schema": "cktir-eda/project-manifest/v1",
+  "project_id": "ihp_tinywhisper",
+  "repo": "iic-jku/TinyWhisper",
+  "commit": "fef492849a00dcef4131a521c1c025411b5aa68d",
+  "license": "Solderpad-Hardware-License-2.1",
+  "vendoring_allowed": false,
+  "benchmark_set": "A",
+  "tier": 1,
+  "pdk": "ihp_sg13g2",
+  "common_lib_paths": [],
+  "blocks": [
+    {"id": "iqmod_mixer", "spice_path": "ihp130/macros/iqmod/netlist/schematic/iqmod_mixer_magic.spice", "top_module": "iqmod_mixer", "lib_paths": [], "geom_plan_dir": "scripts/geom_plans/tinywhisper_v1/iqmod_mixer", "ref_schematic_path": "ihp130/macros/iqmod/schematic/xschem/iqmod_mixer.sch", "business_tb_spec": "tinywhisper_parity:iqmod_mixer:op"},
+    {"id": "iqmod_mfb_lpf", "spice_path": "ihp130/macros/iqmod/netlist/schematic/iqmod_mfb_lpf_magic.spice", "top_module": "iqmod_mfb_lpf", "lib_paths": [], "geom_plan_dir": "scripts/geom_plans/tinywhisper_v1/iqmod_mfb_lpf", "ref_schematic_path": "ihp130/macros/iqmod/schematic/xschem/iqmod_mfb_lpf.sch", "business_tb_spec": "tinywhisper_parity:iqmod_mfb_lpf:ac"}
+  ]
+}

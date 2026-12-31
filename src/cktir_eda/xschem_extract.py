@@ -10,46 +10,30 @@ from pathlib import Path
 from cktir.model import Design, Device, Instance, Module, Port
 from cktir.svs import SvsResult, check_svs
 
+from .pdk_profile import (
+    all_pdk_sym_lib_prefixes,
+    get_pdk_profile,
+    list_pdk_profiles,
+    resolve_profile_for_device,
+    resolve_profile_for_sym,
+)
 from .xschem_params import (
     _HOISTED_NAME_RE,
     expand_hoisted_param_ref,
     parse_spice_param_bindings,
 )
-from .xschem_pdk import _EXTRA_SPICE_PARAMS, _GENERIC_SYM_MAP, infer_kind_and_pins_from_sym, sky130_micron_to_si
+from .xschem_pdk import _EXTRA_SPICE_PARAMS, _GENERIC_SYM_MAP, infer_kind_and_pins_from_sym
 from .xschem_sym import parse_xschem_sym_pins
 
 
-def _si_meters(val: str) -> float | None:
-    from .xschem_pdk import _parse_si_number
-    return _parse_si_number(val)
-
-
-_IHP_POLY_BODY_RE = re.compile(
-    r"^(?P<ref>\S+)\s+(?P<p>\S+)\s+(?P<n>\S+)\s+(?P<body>\S+)\s+(?P<model>rppd|rhigh|rsil)\b(?P<rest>.*)$",
-    re.IGNORECASE,
-)
-
-
 def prepare_native_xschem_spice(text: str) -> str:
-    """Rewrite native IHP Xschem SPICE so `$SUB` body pins and `**.subckt` survive import.
-
-    `cap_rfcmim` is rewritten to `rfcmim` only for CktIR import: `import_spice_pdk`
-    currently recognizes `rfcmim`, while native ngspice needs the PDK name `cap_rfcmim`.
-    """
+    """Rewrite native Xschem SPICE via registered PDK profiles so body pins and `**.subckt` survive import."""
+    profiles = [get_pdk_profile(name) for name in list_pdk_profiles()]
     out: list[str] = []
     for raw in text.splitlines():
-        line = raw.replace("**.subckt", ".subckt").replace("**.ends", ".ends").replace(" cap_rfcmim", " rfcmim")
-        stripped = line.lstrip()
-        if stripped.startswith(("*", ".")):
-            out.append(line)
-            continue
-        matched = _IHP_POLY_BODY_RE.match(stripped)
-        if matched and "$SUB=" not in stripped and "$sub=" not in stripped:
-            rest = matched.group("rest")
-            line = (
-                f"{matched.group('ref')} {matched.group('p')} {matched.group('n')} "
-                f"{matched.group('model')}{rest} $SUB={matched.group('body')}"
-            )
+        line = raw.replace("**.subckt", ".subckt").replace("**.ends", ".ends")
+        for prof in profiles:
+            line = prof.rewrite_native_spice_line(line)
         out.append(line)
     return "\n".join(out) + ("\n" if text.endswith("\n") else "")
 
@@ -67,7 +51,6 @@ def _norm_design_for_xschem_svs(design: Design, *, native_lvs: bool = False) -> 
         }
         norm_devs = {}
         for dref, dev in mod.devices.items():
-            pins = {k: v for k, v in dev.pins.items() if k not in ("B", "SUB")} if dev.kind in ("res", "cap", "ind") else dev.pins
             np: dict[str, str] = {}
             val = expand_hoisted_param_ref(dev.value, hoisted_mod) if (dev.value is not None and hoisted_mod) else dev.value
             for k, raw_v in dev.params.items():
@@ -81,51 +64,17 @@ def _norm_design_for_xschem_svs(design: Design, *, native_lvs: bool = False) -> 
                     val = f"{k}={v.strip(chr(34))}"
                     continue
                 np[kl] = v
-            if np.get("md", "").lower().startswith("sky130_fd_pr__"):
-                for gk in ("w", "l"):
-                    if gk in np:
-                        np[gk] = sky130_micron_to_si(np[gk])
-            if dev.kind == "res" and np.get("md", "").startswith("sky130_fd_pr__res_high_po_"):
-                np.pop("w", None)
-            md_low = np.get("md", "").lower()
-            if dev.kind == "res" and not md_low and ("$SUB" in np or "$sub" in np) and "w" in np and "l" in np:
-                np["md"] = "rppd"
-                md_low = "rppd"
-            if dev.kind == "res" and md_low in {"rppd", "rhigh", "rsil"}:
-                val = None
-                body_net = str(dev.pins.get("SUB") or dev.pins.get("B") or np.get("body") or "").strip()
-                if body_net and "$SUB" not in np and "$sub" not in np:
-                    np["$SUB"] = body_net
-                np.pop("body", None)
-            if dev.kind == "res" and md_low in {"ntap1", "ptap1"}:
-                val = None
-                if ("A" not in np or "P" not in np) and "w" in np and "l" in np:
-                    w_m = _si_meters(np["w"])
-                    l_m = _si_meters(np["l"])
-                    if w_m and l_m:
-                        np["A"] = f"{w_m * l_m:.6e}"
-                        np["P"] = f"{2.0 * (w_m + l_m):.6e}"
-                np.pop("w", None)
-                np.pop("l", None)
-            if dev.kind == "cap" and "svaricap" in md_low:
-                np.pop("body", None)
-                np.pop("$SUB", None)
-                np.pop("$sub", None)
-            if dev.kind == "cap" and md_low == "rfcmim":
-                np["md"] = "cap_rfcmim"
-                md_low = "cap_rfcmim"
-            if dev.kind == "cap" and md_low == "cmim":
-                np["md"] = "cap_cmim"
-                md_low = "cap_cmim"
-            if native_lvs:
-                np.pop("mm_ok", None)
-                if dev.kind == "res" and md_low in {"ntap1", "ptap1"}:
-                    np.pop("R", None)
-                    np.pop("r", None)
             if native_lvs and dev.kind in ("nmos", "pmos"):
                 for pk in ("ad", "as", "pd", "ps", "nrd", "nrs", "sa", "sb", "sd"):
                     np.pop(pk, None)
-            norm_devs[dref] = replace(dev, pins=pins, value=val, params=np)
+            cand_dev = replace(dev, value=val, params=np)
+            md_prof, _ = resolve_profile_for_device(cand_dev)
+            if md_prof is not None:
+                cand_dev = md_prof.normalize_svs_device(cand_dev, native_lvs=native_lvs)
+            if cand_dev.kind in ("res", "cap", "ind"):
+                pins = {k: v for k, v in cand_dev.pins.items() if k not in ("B", "SUB")}
+                cand_dev = replace(cand_dev, pins=pins)
+            norm_devs[dref] = cand_dev
         norm_insts = (
             {
                 iname: replace(
@@ -219,14 +168,7 @@ def _resolve_sym_file(sym: str, schematic: Path) -> Path | None:
         p for p in sorted(root.rglob(rel.name))
         if not any(part.lower() in skip_dirs for part in p.relative_to(root).parts[:-1])
     ]
-    if hits:
-        return hits[0]
-    from .xschem_libcells import is_ihp_stdcell_name, resolve_ihp_stdcell_sym_file
-
-    stem = rel.stem
-    if is_ihp_stdcell_name(stem):
-        return resolve_ihp_stdcell_sym_file(stem)
-    return None
+    return hits[0] if hits else None
 
 
 def _resolve_sub_sch_file(sub_name: str, sym_file: Path | None, schematic: Path) -> Path | None:
@@ -328,7 +270,7 @@ def _extract_xschem_module(
                     hoisted_mod_params.update(parse_spice_param_bindings(attrs.get("value", ""), hoisted_only=True))
                 continue
             elif (
-                not sym.startswith(("devices/", "sky130_fd_pr/", "gf180mcu_fd_pr/", "sg13g2_pr/", "cktir_"))
+                not sym.startswith(("devices/", "cktir_", *all_pdk_sym_lib_prefixes()))
                 and (sym_file := _resolve_sym_file(sym, schematic)) is not None
             ):
                 sub_pins = parse_xschem_sym_pins(sym_file)
@@ -421,18 +363,17 @@ def _extract_xschem_module(
             pname: _net_at(int(round(ox + apply_d4(dx, dy, orient)[0])), int(round(oy + apply_d4(dx, dy, orient)[1])))
             for pname, (dx, dy) in pin_offs.items()
         }
+        sym_prof = resolve_profile_for_sym(sym)
         params: dict[str, str] = {}
         val: str | None = None
         if kind in ("nmos", "pmos"):
             if "model" in attrs and attrs["model"] not in ("nmos", "pmos"):
                 md_v = attrs["model"]
-                if sym.startswith("sky130_fd_pr/") and not md_v.startswith("sky130_fd_pr__"):
-                    md_v = f"sky130_fd_pr__{md_v}"
-                params["md"] = md_v
+                params["md"] = sym_prof.normalize_import_model(sym, md_v) if sym_prof is not None else md_v
             for gk, g_hi in (("w", "W"), ("l", "L")):
                 if gk in attrs or g_hi in attrs:
                     gv = attrs.get(gk, attrs.get(g_hi, ""))
-                    params[gk] = sky130_micron_to_si(gv) if sym.startswith("sky130_fd_pr/") else gv
+                    params[gk] = sym_prof.normalize_import_param(sym, gk, gv) if sym_prof is not None else gv
             if "nf" in attrs and attrs["nf"] != "1":
                 params["nf"] = attrs["nf"]
             m_val = attrs.get("m", attrs.get("mult", "1"))
@@ -441,15 +382,10 @@ def _extract_xschem_module(
         elif kind in ("npn", "pnp", "diode", "vswitch"):
             if "model" in attrs and attrs["model"] != kind:
                 md_v = attrs["model"]
-                if sym.startswith("sky130_fd_pr/") and not md_v.startswith("sky130_fd_pr__"):
-                    md_v = f"sky130_fd_pr__{md_v}"
-                params["md"] = md_v
+                params["md"] = sym_prof.normalize_import_model(sym, md_v) if sym_prof is not None else md_v
             if "area" in attrs:
                 params["area"] = attrs["area"]
-            for gk in ("w", "l"):
-                if gk in attrs or gk.upper() in attrs:
-                    params[gk] = attrs.get(gk, attrs.get(gk.upper(), ""))
-            if kind in ("npn", "pnp", "diode") and "m" in attrs and attrs["m"] != "1":
+            if kind in ("npn", "pnp") and "m" in attrs and attrs["m"] != "1":
                 params["m"] = attrs["m"]
         elif kind == "mutual":
             if "l1" in attrs:
@@ -460,9 +396,7 @@ def _extract_xschem_module(
         else:
             if "model" in attrs:
                 md_v = attrs["model"]
-                if sym.startswith("sky130_fd_pr/") and not md_v.startswith("sky130_fd_pr__"):
-                    md_v = f"sky130_fd_pr__{md_v}"
-                params["md"] = md_v
+                params["md"] = sym_prof.normalize_import_model(sym, md_v) if sym_prof is not None else md_v
             if "value" in attrs:
                 raw_v = attrs["value"]
                 if kind in ("vsrc", "isrc") and raw_v.lower().startswith(("pulse(", "sin(", "dc ", "ac ")) and any(
@@ -474,15 +408,13 @@ def _extract_xschem_module(
             for k_lo, k_hi in (("w", "W"), ("l", "L"), ("mf", "MF"), ("vm", "VM")):
                 if k_lo in attrs or k_hi in attrs:
                     pv = attrs.get(k_lo, attrs.get(k_hi, ""))
-                    params[k_lo] = sky130_micron_to_si(pv) if (sym.startswith("sky130_fd_pr/") and k_lo in ("w", "l")) else pv
+                    params[k_lo] = sym_prof.normalize_import_param(sym, k_lo, pv) if sym_prof is not None else pv
             m_val = attrs.get("m", attrs.get("mult", "1"))
             if m_val != "1":
                 params["m"] = m_val
         for ek in _EXTRA_SPICE_PARAMS:
             if ek in attrs and ek not in params:
                 params[ek] = attrs[ek]
-        if "body" in attrs and "$SUB" not in params:
-            params["$SUB"] = attrs["body"]
         if hoisted_mod_params:
             if val is not None:
                 val = expand_hoisted_param_ref(val, hoisted_mod_params)
@@ -515,13 +447,6 @@ def _extract_xschem_module(
             pname: _net_at(int(round(ox + apply_d4(dx, dy, orient)[0])), int(round(oy + apply_d4(dx, dy, orient)[1])))
             for pname, (dx, dy) in sub_pins.items()
         }
-        attr_ci = {key.lower(): val for key, val in attrs.items()}
-        for supply in ("VDD", "VSS"):
-            if supply in bindings or supply.lower() in {name.lower() for name in bindings}:
-                continue
-            supply_net = attrs.get(supply) or attr_ci.get(supply.lower())
-            if supply_net:
-                bindings[supply] = supply_net
         inst_pbind = {
             k: (expand_hoisted_param_ref(v, hoisted_mod_params) if hoisted_mod_params else v)
             for k, v in attrs.items()

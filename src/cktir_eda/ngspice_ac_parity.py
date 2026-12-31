@@ -11,6 +11,7 @@ from .ngspice_parity import (
     normalize_spice_for_bench,
     sanitize_bench_id,
 )
+from .pdk_profile import render_pdk_lib_directive
 
 __all__ = [
     "AcParityResult",
@@ -147,6 +148,7 @@ def build_ac_testbench(
     table_filename: str,
     pdk_root: str | None = None,
     corner: str = "tt",
+    pdk: str | None = None,
     fallback_ports: Sequence[str] = (),
     port_id_map: Mapping[str, str] | None = None,
     input_port: str | None = None,
@@ -159,7 +161,7 @@ def build_ac_testbench(
     align_sky130_mos_defaults: bool = False,
 ) -> tuple[str, str, str, dict[str, str]]:
     """Build a deterministic ngspice AC frequency-sweep testbench writing (freq, dB, deg) to table_filename."""
-    body = normalize_spice_for_bench(spice_text, align_sky130_mos_defaults=align_sky130_mos_defaults)
+    body = normalize_spice_for_bench(spice_text, align_sky130_mos_defaults=align_sky130_mos_defaults, pdk=pdk)
     header_ports = extract_subckt_ports(body, top_name)
     ports = header_ports if header_ports else list(fallback_ports)
     if not ports:
@@ -185,7 +187,7 @@ def build_ac_testbench(
     xdut_nodes = " ".join(f"n_{id_map[p.lower()]}" for p in ports)
     header = [f"* {top_name} paired AC parity testbench ({pin_in} -> {pin_out})"]
     if pdk_root:
-        header.append(f".lib {pdk_root.rstrip('/')}/sky130A/libs.tech/ngspice/sky130.lib.spice {corner}")
+        header.append(render_pdk_lib_directive(pdk_root, corner=corner, pdk=pdk))
 
     bench = "\n".join(
         [
@@ -216,6 +218,7 @@ def build_paired_ac_benches(
     *,
     pdk_root: str | None = None,
     corner: str = "tt",
+    pdk: str | None = None,
     fallback_ports: Sequence[str] = (),
     input_port: str | None = None,
     output_port: str | None = None,
@@ -234,6 +237,7 @@ def build_paired_ac_benches(
         table_filename=g_tbl,
         pdk_root=pdk_root,
         corner=corner,
+        pdk=pdk,
         fallback_ports=fallback_ports,
         input_port=input_port,
         output_port=output_port,
@@ -250,6 +254,7 @@ def build_paired_ac_benches(
         table_filename=e_tbl,
         pdk_root=pdk_root,
         corner=corner,
+        pdk=pdk,
         fallback_ports=fallback_ports,
         port_id_map=id_map,
         input_port=pin_in,

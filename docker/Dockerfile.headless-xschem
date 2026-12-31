@@ -1,17 +1,21 @@
 # syntax=docker/dockerfile:1.7
-# Lightweight headless Xschem + SKY130 symbol bundle for cktir-eda CI and local verification.
+# Lightweight headless Xschem + multi-PDK (sky130A, ihp-sg13g2, gf180mcuD) symbol bundle.
 # Builds both:
 #   1) ghcr.io/why250/cktir-eda-headless (runtime image, ~250-350 MB vs ~10+ GB iic-osic-tools)
-#   2) /opt/cktir-xschem relocatable tarball for Docker-less cloud sandboxes (~1-2 MB compressed)
+#   2) /opt/cktir-xschem relocatable tarball for Docker-less cloud sandboxes (<= 10 MB compressed)
 
 ARG DEBIAN_IMAGE=debian:12-slim
 ARG XSCHEM_REF=3.4.7
 ARG XSCHEM_SKY130_REF=2bfd7d654e12492d47986b78e68bb770e633b5da
+ARG IHP_PDK_REF=e73adb4045731ddec21634146d536380057f6a26
+ARG GF180_XSCHEM_REF=84d7b62dc6fb5809ba8db99e76f70d49a7488981
 
 FROM ${DEBIAN_IMAGE} AS builder
 
 ARG XSCHEM_REF
 ARG XSCHEM_SKY130_REF
+ARG IHP_PDK_REF
+ARG GF180_XSCHEM_REF
 
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
       bison \
@@ -45,6 +49,40 @@ RUN git clone --depth 1 https://github.com/StefanSchippers/xschem_sky130.git /bu
     && mkdir -p /opt/cktir-xschem/share/pdk/sky130A/libs.tech/xschem \
     && cp -a sky130_fd_pr sky130_stdcells xschemrc /opt/cktir-xschem/share/pdk/sky130A/libs.tech/xschem/
 
+# Lightweight IHP SG13G2 Xschem symbols only (sparse checkout, zero SPICE/GDS/test bloat).
+RUN git clone --depth 1 --filter=blob:none --no-checkout https://github.com/IHP-GmbH/IHP-Open-PDK.git /build/ihp_pdk \
+    && cd /build/ihp_pdk \
+    && git fetch --depth 1 --filter=blob:none origin "${IHP_PDK_REF}" \
+    && git sparse-checkout set --no-cone \
+         /ihp-sg13g2/libs.tech/xschem/sg13g2_pr \
+         /ihp-sg13g2/libs.tech/xschem/sg13g2_io \
+         /ihp-sg13g2/libs.tech/xschem/xschemrc \
+         /ihp-sg13g2/libs.tech/xschem/xschem-drc \
+         /ihp-sg13g2/libs.tech/xschem/xschem-menu \
+         /ihp-sg13g2/libs.tech/xschem/start_page.sch \
+         /ihp-sg13g2/libs.ref/sg13g2_stdcell/sym/xschem \
+         /ihp-sg13g2/libs.ref/sg13g2_io/sym/xschem \
+    && git checkout --detach "${IHP_PDK_REF}" \
+    && mkdir -p /opt/cktir-xschem/share/pdk/ihp-sg13g2/libs.tech/xschem \
+         /opt/cktir-xschem/share/pdk/ihp-sg13g2/libs.ref/sg13g2_stdcell/sym \
+         /opt/cktir-xschem/share/pdk/ihp-sg13g2/libs.ref/sg13g2_io/sym \
+    && cp -a ihp-sg13g2/libs.tech/xschem/. /opt/cktir-xschem/share/pdk/ihp-sg13g2/libs.tech/xschem/ \
+    && cp -a ihp-sg13g2/libs.ref/sg13g2_stdcell/sym/xschem /opt/cktir-xschem/share/pdk/ihp-sg13g2/libs.ref/sg13g2_stdcell/sym/ \
+    && cp -a ihp-sg13g2/libs.ref/sg13g2_io/sym/xschem /opt/cktir-xschem/share/pdk/ihp-sg13g2/libs.ref/sg13g2_io/sym/
+
+# Lightweight GF180MCU Xschem symbols only (sparse checkout, zero SPICE/test bloat).
+RUN git clone --depth 1 --filter=blob:none --no-checkout https://github.com/fossi-foundation/globalfoundries-pdk-libs-gf180mcu_fd_pr.git /build/gf180_pr \
+    && cd /build/gf180_pr \
+    && git fetch --depth 1 --filter=blob:none origin "${GF180_XSCHEM_REF}" \
+    && git sparse-checkout set --no-cone \
+         /cells/xschem/gf180mcu_fd_pr \
+         /cells/xschem/xschemrc \
+         /cells/xschem/xschem-menu \
+    && git checkout --detach "${GF180_XSCHEM_REF}" \
+    && mkdir -p /opt/cktir-xschem/share/pdk/gf180mcuD/libs.tech/xschem \
+    && cp -a cells/xschem/gf180mcu_fd_pr cells/xschem/xschemrc cells/xschem/xschem-menu \
+         /opt/cktir-xschem/share/pdk/gf180mcuD/libs.tech/xschem/
+
 # Relocatable wrapper: resolves XSCHEM_SHAREDIR and PDK_ROOT relative to bundle root,
 # and automatically enables headless -x mode when DISPLAY is unset (no Xvfb needed).
 RUN mv /opt/cktir-xschem/bin/xschem /opt/cktir-xschem/bin/xschem.real \
@@ -60,13 +98,14 @@ fi
 exec "$ROOT_DIR/bin/xschem.real" "$@"
 EOF
 RUN chmod +x /opt/cktir-xschem/bin/xschem \
-    && printf 'xschem_ref=%s\nxschem_sky130_ref=%s\n' "${XSCHEM_REF}" "${XSCHEM_SKY130_REF}" \
+    && printf 'xschem_ref=%s\nxschem_sky130_ref=%s\nihp_pdk_ref=%s\ngf180_xschem_ref=%s\n' \
+       "${XSCHEM_REF}" "${XSCHEM_SKY130_REF}" "${IHP_PDK_REF}" "${GF180_XSCHEM_REF}" \
        > /opt/cktir-xschem/BUNDLE_VERSION
 
 FROM ${DEBIAN_IMAGE} AS runtime
 
 LABEL org.opencontainers.image.source="https://github.com/why250/cktir-eda" \
-      org.opencontainers.image.description="Lightweight headless Xschem + SKY130 symbol bundle for cktir-eda verification" \
+      org.opencontainers.image.description="Lightweight headless Xschem + multi-PDK (sky130A, ihp-sg13g2, gf180mcuD) symbol bundle" \
       org.opencontainers.image.licenses="Apache-2.0"
 
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
