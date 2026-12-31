@@ -1,0 +1,79 @@
+# syntax=docker/dockerfile:1.7
+# Lightweight headless ngspice (with OSDI/KLU/XSPICE/OpenMP) built on Debian 12 (GLIBC 2.36).
+# Produces a relocatable /opt/cktir-sim tarball for Docker-less Debian 12 x86_64 cloud sandboxes
+# that overlays cleanly onto $HOME/.local/cktir-xschem (sharing $PDK_ROOT).
+
+ARG DEBIAN_IMAGE=debian:12-slim
+ARG NGSPICE_REPO=https://github.com/danchitnis/ngspice-sf-mirror.git
+ARG NGSPICE_REF=ngspice-47
+
+FROM ${DEBIAN_IMAGE} AS builder
+
+ARG NGSPICE_REPO
+ARG NGSPICE_REF
+
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
+      autoconf \
+      automake \
+      bison \
+      ca-certificates \
+      flex \
+      g++ \
+      gcc \
+      git \
+      libfftw3-dev \
+      libreadline-dev \
+      libtool \
+      make \
+      pkg-config \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /build
+
+RUN git clone --filter=blob:none --no-checkout "${NGSPICE_REPO}" /build/ngspice \
+    && cd /build/ngspice \
+    && git checkout "${NGSPICE_REF}" \
+    && ./autogen.sh \
+    && ./autogen.sh \
+    && ./configure \
+         --prefix=/opt/cktir-sim \
+         --disable-debug \
+         --without-x \
+         --enable-openmp \
+         --with-readline=yes \
+         --enable-pss \
+         --enable-xspice \
+         --with-fftw3=yes \
+         --enable-osdi \
+         --enable-klu \
+    && make -j"$(nproc)" \
+    && make install \
+    && strip --strip-unneeded /opt/cktir-sim/bin/ngspice /opt/cktir-sim/lib/ngspice/*.cm 2>/dev/null || true \
+    && rm -rf /opt/cktir-sim/share/doc /opt/cktir-sim/share/man /opt/cktir-sim/include
+
+# Relocatable wrapper: resolves SPICE_LIB_DIR, SPICE_SCRIPTS, PDK_ROOT, and
+# SPICE_USERINIT_DIR relative to the unpacked bundle root so `ngspice -b` works
+# out-of-the-box for OSDI-based PDKs (e.g. ihp-sg13g2) without hardcoded /opt paths.
+RUN mv /opt/cktir-sim/bin/ngspice /opt/cktir-sim/bin/ngspice.real \
+    && cat <<'EOF' > /opt/cktir-sim/bin/ngspice
+#!/usr/bin/env sh
+set -eu
+ROOT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+export SPICE_LIB_DIR="${SPICE_LIB_DIR:-$ROOT_DIR/share/ngspice}"
+export SPICE_SCRIPTS="${SPICE_SCRIPTS:-$ROOT_DIR/share/ngspice/scripts}"
+export PDK_ROOT="${PDK_ROOT:-$ROOT_DIR/share/pdk}"
+export LD_LIBRARY_PATH="$ROOT_DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+if [ -z "${SPICE_USERINIT_DIR:-}" ]; then
+  if [ -n "${PDK:-}" ] && [ -f "$PDK_ROOT/$PDK/libs.tech/ngspice/.spiceinit" ]; then
+    export SPICE_USERINIT_DIR="$PDK_ROOT/$PDK/libs.tech/ngspice"
+  elif [ -f "$PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/.spiceinit" ]; then
+    export PDK="${PDK:-ihp-sg13g2}"
+    export SPICE_USERINIT_DIR="$PDK_ROOT/ihp-sg13g2/libs.tech/ngspice"
+  fi
+fi
+exec "$ROOT_DIR/bin/ngspice.real" "$@"
+EOF
+RUN chmod +x /opt/cktir-sim/bin/ngspice \
+    && printf 'ngspice_repo=%s\nngspice_ref=%s\ndebian_base=%s\n' \
+       "${NGSPICE_REPO}" "${NGSPICE_REF}" "debian:12-slim" \
+       > /opt/cktir-sim/SIM_TOOL_VERSION

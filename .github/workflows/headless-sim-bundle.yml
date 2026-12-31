@@ -1,0 +1,262 @@
+name: "Headless Sim Bundle (Stage 1: ngspice + IHP SG13G2)"
+
+on:
+  workflow_dispatch:
+    inputs:
+      iic_image:
+        description: "Upstream IIC-OSIC-TOOLS image used as version & PDK model source"
+        required: false
+        default: "docker.io/hpretl/iic-osic-tools:latest"
+      ngspice_ref:
+        description: "Override ngspice git tag/commit (blank = auto-read from /tool_metadata.yml)"
+        required: false
+        default: ""
+      publish_release:
+        description: "Publish relocatable tarballs to GitHub Release (headless-sim-latest)"
+        required: false
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+    paths:
+      - "docker/Dockerfile.headless-ngspice"
+      - "scripts/install_headless_sim.sh"
+      - ".github/workflows/headless-sim-bundle.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "docker/Dockerfile.headless-ngspice"
+      - "scripts/install_headless_sim.sh"
+      - ".github/workflows/headless-sim-bundle.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NGSPICE_TARBALL: cktir-headless-ngspice-debian12-x86_64.tar.gz
+  IHP_PDK_TARBALL: cktir-pdk-sim-ihp-sg13g2.tar.gz
+  RELEASE_TAG: headless-sim-latest
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free runner disk space for IIC-OSIC-TOOLS extraction
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Pull IIC-OSIC-TOOLS and extract pinned versions + ihp-sg13g2 sim models
+        id: extract
+        env:
+          OVERRIDE_REF: ${{ inputs.ngspice_ref || '' }}
+        run: |
+          IIC_IMAGE="${{ inputs.iic_image || 'docker.io/hpretl/iic-osic-tools:latest' }}"
+          docker pull "${IIC_IMAGE}"
+
+          mkdir -p dist /tmp/ihp-sim-stage/share/pdk/ihp-sg13g2/libs.tech
+          cid="$(docker create "${IIC_IMAGE}")"
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+
+          docker cp "${cid}:/tool_metadata.yml" /tmp/tool_metadata.yml || true
+          docker cp "${cid}:/foss/pdks/ihp-sg13g2/libs.tech/ngspice" \
+            /tmp/ihp-sim-stage/share/pdk/ihp-sg13g2/libs.tech/ngspice
+
+          python3 - <<'PY' > /tmp/meta.env
+          import os, re
+          from pathlib import Path
+
+          meta_path = Path("/tmp/tool_metadata.yml")
+          text = meta_path.read_text(encoding="utf-8", errors="ignore") if meta_path.is_file() else ""
+          ng_repo = "https://github.com/danchitnis/ngspice-sf-mirror.git"
+          ng_ref = "ngspice-47"
+          m = re.search(r"-\s*name:\s*ngspice\s*\n(?:\s+\w+:.*\n){1,5}", text)
+          if m:
+              blk = m.group(0)
+              rm = re.search(r"repo:\s*(\S+)", blk)
+              cm = re.search(r"commit:\s*(\S+)", blk)
+              if rm:
+                  ng_repo = rm.group(1)
+              if cm:
+                  ng_ref = cm.group(1)
+          override = os.environ.get("OVERRIDE_REF", "").strip()
+          if override:
+              ng_ref = override
+          print(f"NGSPICE_REPO={ng_repo}")
+          print(f"NGSPICE_REF={ng_ref}")
+          PY
+          source /tmp/meta.env
+
+          printf 'source_image=%s\nngspice_ref=%s\npdk=ihp-sg13g2\n' \
+            "${IIC_IMAGE}" "${NGSPICE_REF}" \
+            > /tmp/ihp-sim-stage/share/pdk/ihp-sg13g2/libs.tech/ngspice/SIM_MODEL_VERSION
+
+          echo "=== Verify extracted .osdi GLIBC ABI compatibility (<= 2.36) ==="
+          python3 - <<'PY'
+          import re, subprocess, sys
+          from pathlib import Path
+
+          osdi_files = sorted(Path("/tmp/ihp-sim-stage").rglob("*.osdi"))
+          if not osdi_files:
+              print("ERROR: No .osdi files found in extracted ihp-sg13g2/libs.tech/ngspice", file=sys.stderr)
+              sys.exit(1)
+          bad = []
+          for p in osdi_files:
+              out = subprocess.check_output(["readelf", "-V", str(p)], text=True, stderr=subprocess.STDOUT)
+              vers = sorted(set(re.findall(r"GLIBC_(\d+)\.(\d+)", out)), key=lambda x: (int(x[0]), int(x[1])))
+              max_v = vers[-1] if vers else (0, 0)
+              print(f"  [OSDI] {p.name}: max GLIBC={max_v[0]}.{max_v[1]}")
+              if (int(max_v[0]), int(max_v[1])) > (2, 36):
+                  bad.append((p.name, f"{max_v[0]}.{max_v[1]}"))
+          if bad:
+              print(f"ERROR: OSDI plugins require GLIBC > 2.36 (Debian 12 ceiling): {bad}", file=sys.stderr)
+              sys.exit(1)
+          PY
+
+          tar -czf "dist/${IHP_PDK_TARBALL}" -C /tmp/ihp-sim-stage .
+          pdk_bytes="$(wc -c < "dist/${IHP_PDK_TARBALL}")"
+          echo "IHP SG13G2 sim model tarball size: ${pdk_bytes} bytes (limit: 26214400 bytes)"
+          test "${pdk_bytes}" -le 26214400
+
+          SHOULD_PUBLISH="false"
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            SHOULD_PUBLISH="true"
+          fi
+          echo "ngspice_repo=${NGSPICE_REPO}" >> "$GITHUB_OUTPUT"
+          echo "ngspice_ref=${NGSPICE_REF}" >> "$GITHUB_OUTPUT"
+          echo "should_publish=${SHOULD_PUBLISH}" >> "$GITHUB_OUTPUT"
+
+      - name: Build Debian 12 relocatable headless ngspice
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile.headless-ngspice
+          load: true
+          push: false
+          build-args: |
+            NGSPICE_REPO=${{ steps.extract.outputs.ngspice_repo }}
+            NGSPICE_REF=${{ steps.extract.outputs.ngspice_ref }}
+          tags: cktir-headless-ngspice-builder:local
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Extract Debian 12 ngspice tarball
+        run: |
+          mkdir -p dist
+          cid="$(docker create cktir-headless-ngspice-builder:local)"
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+          docker cp "${cid}:/opt/cktir-sim/." /tmp/cktir-sim-extract
+          tar -czf "dist/${NGSPICE_TARBALL}" -C /tmp/cktir-sim-extract .
+          ng_bytes="$(wc -c < "dist/${NGSPICE_TARBALL}")"
+          echo "ngspice tarball size: ${ng_bytes} bytes (limit: 20971520 bytes)"
+          test "${ng_bytes}" -le 20971520
+          (cd dist && sha256sum "${NGSPICE_TARBALL}" "${IHP_PDK_TARBALL}" > SHA256SUMS.txt)
+          ls -lh dist/
+          cat dist/SHA256SUMS.txt
+
+      - name: Smoke-test relocated bundle on clean Debian 12 (sg13_lv_nmos + rhigh .op)
+        env:
+          NGSPICE_TARBALL: ${{ env.NGSPICE_TARBALL }}
+          IHP_PDK_TARBALL: ${{ env.IHP_PDK_TARBALL }}
+        run: |
+          timeout -k 5 120 docker run --rm --init \
+            -e NGSPICE_TARBALL \
+            -e IHP_PDK_TARBALL \
+            -v "${PWD}/dist:/dist:ro" \
+            debian:12-slim \
+            bash -euo pipefail -c '
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends \
+                ca-certificates libfftw3-double3 libgomp1 libreadline8 >/dev/null
+
+              PREFIX="/tmp/reloc-sim"
+              mkdir -p "${PREFIX}"
+              tar -xzf "/dist/${NGSPICE_TARBALL}" -C "${PREFIX}"
+              tar -xzf "/dist/${IHP_PDK_TARBALL}" -C "${PREFIX}"
+              if [ -f "${PREFIX}/share/ngspice/scripts/spinit" ]; then
+                sed -i "s|/opt/cktir-sim|${PREFIX}|g" "${PREFIX}/share/ngspice/scripts/spinit"
+              fi
+
+              export PATH="${PREFIX}/bin:${PATH}"
+              export PDK_ROOT="${PREFIX}/share/pdk"
+
+              echo "=== 1. ngspice --version ==="
+              ngspice --version
+
+              echo "=== 2. Real IHP SG13G2 OSDI .op smoke (sg13_lv_nmos + rhigh) ==="
+              printf "%s\n" \
+                "* Stage 1 Debian 12 OSDI smoke: psp103_nqs.osdi (sg13_lv_nmos) + r3_cmc.osdi (rhigh)" \
+                ".lib ${PDK_ROOT}/ihp-sg13g2/libs.tech/ngspice/models/cornerMOSlv.lib mos_tt" \
+                ".lib ${PDK_ROOT}/ihp-sg13g2/libs.tech/ngspice/models/cornerRES.lib res_typ" \
+                ".temp 27" \
+                "Vdd vdd 0 DC 1.2" \
+                "Vg g 0 DC 0.8" \
+                "Xr1 vdd d 0 rhigh w=0.5u l=1.0u m=1" \
+                "Xm1 d g 0 0 sg13_lv_nmos w=1.0u l=0.13u ng=1 m=1" \
+                ".control" \
+                "op" \
+                "echo VD=\$""&v(d)" \
+                "echo IDD=\$""&i(vdd)" \
+                "quit 0" \
+                ".endc" \
+                ".end" > /tmp/ihp_smoke.cir
+
+              ngspice -b /tmp/ihp_smoke.cir | tee /tmp/ihp_smoke.log
+              if grep -Eqi "Unknown model type|could not find|fatal" /tmp/ihp_smoke.log; then
+                echo "ERROR: ngspice smoke log contains model/fatal errors" >&2
+                exit 1
+              fi
+              awk -F= '\''
+                /^VD=/ { vd = $2 + 0; has_vd = 1 }
+                /^IDD=/ { idd = ($2 < 0 ? -$2 : $2) + 0; has_idd = 1 }
+                END {
+                  if (!has_vd || !has_idd) { print "ERROR: missing VD or IDD" > "/dev/stderr"; exit 1 }
+                  printf "Verified SG13G2 .op: VD=%.4f V, |IDD|=%.2f uA\n", vd, idd * 1e6
+                  if (vd <= 0.01 || vd >= 1.19) { print "ERROR: unexpected VD=" vd > "/dev/stderr"; exit 1 }
+                  if (idd <= 1e-7 || idd >= 1e-1) { print "ERROR: unexpected |IDD|=" idd > "/dev/stderr"; exit 1 }
+                }
+              '\'' /tmp/ihp_smoke.log
+            '
+
+      - name: Upload simulation bundle artifacts for PR inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: cktir-headless-sim-stage1
+          path: |
+            dist/${{ env.NGSPICE_TARBALL }}
+            dist/${{ env.IHP_PDK_TARBALL }}
+            dist/SHA256SUMS.txt
+          retention-days: 7
+
+      - name: Publish relocatable simulation tarballs to GitHub Release
+        if: steps.extract.outputs.should_publish == 'true' && (github.event_name != 'workflow_dispatch' || inputs.publish_release)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          NOTES="Prebuilt relocatable headless \`ngspice\` (\`${{ steps.extract.outputs.ngspice_ref }}\`, Debian 12 GLIBC 2.36, OSDI/KLU/XSPICE/OpenMP) + lightweight sim-only PDK model bundles extracted from \`hpretl/iic-osic-tools:latest\`.\n\nStage 1 PDK coverage: \`ihp-sg13g2\`.\n\nInstall in any Debian 12 cloud sandbox:\n\`\`\`bash\nbash scripts/install_headless_sim.sh --install-deps --pdk=ihp-sg13g2\n\`\`\`"
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" \
+              "dist/${NGSPICE_TARBALL}" \
+              "dist/${IHP_PDK_TARBALL}" \
+              "dist/SHA256SUMS.txt" \
+              --clobber
+            gh release edit "${RELEASE_TAG}" --notes "$(printf '%b' "$NOTES")"
+          else
+            gh release create "${RELEASE_TAG}" \
+              "dist/${NGSPICE_TARBALL}" \
+              "dist/${IHP_PDK_TARBALL}" \
+              "dist/SHA256SUMS.txt" \
+              --title "Headless Sim Bundle (${{ steps.extract.outputs.ngspice_ref }} + IHP SG13G2)" \
+              --notes "$(printf '%b' "$NOTES")"
+          fi
