@@ -14,14 +14,23 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from cktir.backend import SpiceBackend
 from cktir.import_spice import import_spice_file
 from cktir.model import Design
 from cktir.parser import load_design
 
 from .backend_xschem import XschemBackend
 from .fidelity_types import FidelityMetrics
-from .pdk_profile import PdkProfile
-from .xschem_extract import verify_xschem_extraction
+from .ngspice_ac_parity import build_paired_ac_benches, compare_ac_parity, parse_ngspice_ac_table
+from .ngspice_dynamic_parity import (
+    build_paired_tran_benches,
+    compare_tran_parity,
+    measure_tran_waveform,
+    parse_ngspice_tran_table,
+)
+from .ngspice_parity import build_paired_op_benches, compare_op_parity, parse_ngspice_op_metrics
+from .pdk_profile import PdkProfile, render_pdk_lib_directive
+from .xschem_extract import _extract_xschem_sch_design, verify_xschem_extraction
 
 __all__ = [
     "execute_block_gates",
@@ -29,6 +38,8 @@ __all__ = [
     "run_block_g1",
     "run_block_g2",
     "run_block_g3",
+    "run_block_g4",
+    "select_g4_analysis_mode",
     "stage_block_spice",
 ]
 
@@ -255,6 +266,179 @@ def run_block_g3(
         }
 
 
+
+
+def select_g4_analysis_mode(business_tb_spec: str | None) -> str:
+    """Infer G4 ngspice parity analysis mode (`op`, `ac`, or `tran`) from `business_tb_spec`."""
+    spec = (business_tb_spec or "").strip().lower()
+    if ":ac" in spec or spec.startswith("ac_") or "_ac" in spec:
+        return "ac"
+    if ":tran" in spec or "tran_" in spec or spec.endswith("tran"):
+        return "tran"
+    return "op"
+
+
+def _design_uses_pdk_models(design: Design, profile: PdkProfile) -> bool:
+    for mod in design.modules.values():
+        for dev in mod.devices.values():
+            md = profile.effective_model(dev)
+            if md and profile.matches_model(md):
+                return True
+    return False
+
+
+def _resolve_pdk_model_path(profile: PdkProfile, pdk_root: str | None, corner: str) -> Path | None:
+    if not pdk_root:
+        return None
+    directive = render_pdk_lib_directive(pdk_root, corner=corner, pdk=profile.name)
+    tokens = directive.split()
+    if len(tokens) >= 2:
+        return Path(tokens[1].strip("'\""))
+    return None
+
+
+def _extract_sim_spice_from_sch(top_sch: Path, design: Design, work_dir: Path) -> str:
+    """Extract an ngspice-ready SPICE netlist from `top_sch` (native xschem when available)."""
+    xschem_bin = shutil.which("xschem")
+    if xschem_bin is not None:
+        ext_dir = work_dir / "g4" / "extracted"
+        ext_dir.mkdir(parents=True, exist_ok=True)
+        cmd = [xschem_bin, "-n", "-q", "-x", "-o", str(ext_dir), str(top_sch.resolve())]
+        cp = subprocess.run(cmd, cwd=str(top_sch.resolve().parent), capture_output=True, text=True, timeout=60, check=False)
+        spice_files = sorted(ext_dir.glob("*.spice")) + sorted(ext_dir.glob("*.sp"))
+        if cp.returncode in (0, 10) and spice_files:
+            return spice_files[0].read_text(encoding="utf-8", errors="ignore")
+    reimp = _extract_xschem_sch_design(top_sch, design.root.name, module_params=design.root.params)
+    return SpiceBackend().emit_netlist(reimp)
+
+
+def _run_ngspice_batch(ngspice_bin: str, cir_path: Path, cwd: Path) -> tuple[int, str]:
+    cp = subprocess.run(
+        [ngspice_bin, "-b", str(cir_path.resolve())],
+        cwd=str(cwd),
+        capture_output=True,
+        text=True,
+        timeout=90,
+        check=False,
+    )
+    return cp.returncode, (cp.stdout or "") + "\n" + (cp.stderr or "")
+
+
+def run_block_g4(
+    blk: Mapping[str, Any],
+    *,
+    design: Design,
+    profile: PdkProfile,
+    repo_root: Path,
+    lib_paths: Sequence[str],
+    top_sch: Path | None,
+    work_dir: Path,
+    golden_mode: str = "ir",
+    corners: Sequence[str] = ("tt",),
+) -> dict[str, Any]:
+    """Gate 4: multi-corner ngspice numerical parity (Tier A `ir` or Tier B `raw` golden)."""
+    mode = select_g4_analysis_mode(blk.get("business_tb_spec"))
+    ngspice_bin = shutil.which("ngspice")
+    if ngspice_bin is None:
+        return {"g4_ok": False, "status": "MISSING_NGSPICE", "analysis_mode": mode, "error": "ngspice binary not found on PATH"}
+    if top_sch is None or not top_sch.is_file():
+        return {"g4_ok": False, "status": "MISSING_SCHEMATIC", "analysis_mode": mode, "error": "Gate 2 schematic required before Gate 4"}
+
+    needs_pdk = _design_uses_pdk_models(design, profile)
+    pdk_root = os.environ.get("PDK_ROOT") or None
+    if needs_pdk:
+        probe = _resolve_pdk_model_path(profile, pdk_root, corners[0] if corners else "tt")
+        if probe is None or not probe.is_file():
+            return {
+                "g4_ok": False,
+                "status": "MISSING_PDK_MODELS",
+                "analysis_mode": mode,
+                "pdk_root": pdk_root,
+                "expected_model_lib": str(probe) if probe else profile.sim.default_lib_directive,
+                "error": (
+                    f"Full PDK ngspice models not found for {profile.name}; "
+                    "run --gate g4 on a full-PDK host or IIC container (e.g. g5-*.yml)."
+                ),
+            }
+    sim_pdk_root = pdk_root if needs_pdk else None
+
+    if golden_mode == "raw":
+        staged = stage_block_spice(repo_root, blk["spice_path"], lib_paths, work_dir)
+        golden_spice = staged.read_text(encoding="utf-8", errors="ignore")
+    else:
+        golden_spice = SpiceBackend().emit_netlist(design)
+
+    extracted_spice = _extract_sim_spice_from_sch(top_sch, design, work_dir)
+    top_name = design.root.name
+    fallback_ports = list(design.root.ports.keys())
+    corner_results: dict[str, dict[str, Any]] = {}
+
+    for corner in corners:
+        cdir = work_dir / "g4" / corner
+        cdir.mkdir(parents=True, exist_ok=True)
+        try:
+            if mode == "ac":
+                benches = build_paired_ac_benches(
+                    top_name, golden_spice, extracted_spice,
+                    pdk_root=sim_pdk_root, corner=corner, pdk=profile.name if needs_pdk else None,
+                    fallback_ports=fallback_ports,
+                )
+                g_cir, e_cir = cdir / "golden_ac.cir", cdir / "extracted_ac.cir"
+                g_cir.write_text(benches.golden_bench, encoding="utf-8")
+                e_cir.write_text(benches.extracted_bench, encoding="utf-8")
+                _run_ngspice_batch(ngspice_bin, g_cir, cdir)
+                _run_ngspice_batch(ngspice_bin, e_cir, cdir)
+                g_tbl, e_tbl = cdir / benches.golden_table, cdir / benches.extracted_table
+                g_pts = parse_ngspice_ac_table(g_tbl.read_text(encoding="utf-8")) if g_tbl.is_file() else []
+                e_pts = parse_ngspice_ac_table(e_tbl.read_text(encoding="utf-8")) if e_tbl.is_file() else []
+                res = compare_ac_parity(g_pts, e_pts)
+                corner_results[corner] = {"ok": res.ok, "summary": res.summary, "max_mag_db_err": res.max_mag_db_err, "max_phase_deg_err": res.max_phase_deg_err}
+            elif mode == "tran":
+                benches = build_paired_tran_benches(
+                    top_name, golden_spice, extracted_spice,
+                    pdk_root=sim_pdk_root, corner=corner, pdk=profile.name if needs_pdk else None,
+                    fallback_ports=fallback_ports,
+                )
+                g_cir, e_cir = cdir / "golden_tran.cir", cdir / "extracted_tran.cir"
+                g_cir.write_text(benches.golden_bench, encoding="utf-8")
+                e_cir.write_text(benches.extracted_bench, encoding="utf-8")
+                _run_ngspice_batch(ngspice_bin, g_cir, cdir)
+                _run_ngspice_batch(ngspice_bin, e_cir, cdir)
+                g_tbl, e_tbl = cdir / benches.golden_table, cdir / benches.extracted_table
+                g_t, g_cols = parse_ngspice_tran_table(g_tbl.read_text(encoding="utf-8"), benches.output_ports) if g_tbl.is_file() else ([], {})
+                e_t, e_cols = parse_ngspice_tran_table(e_tbl.read_text(encoding="utf-8"), benches.output_ports) if e_tbl.is_file() else ([], {})
+                g_m = {k: measure_tran_waveform(g_t, v) for k, v in g_cols.items()}
+                e_m = {k: measure_tran_waveform(e_t, v) for k, v in e_cols.items()}
+                res = compare_tran_parity(g_m, e_m)
+                corner_results[corner] = {"ok": res.ok, "summary": res.summary, "max_vpp_err": res.max_vpp_err}
+            else:
+                benches = build_paired_op_benches(
+                    top_name, golden_spice, extracted_spice,
+                    pdk_root=sim_pdk_root, corner=corner, pdk=profile.name if needs_pdk else None,
+                    fallback_ports=fallback_ports,
+                )
+                g_cir, e_cir = cdir / "golden_op.cir", cdir / "extracted_op.cir"
+                g_cir.write_text(benches.golden_bench, encoding="utf-8")
+                e_cir.write_text(benches.extracted_bench, encoding="utf-8")
+                _, g_log = _run_ngspice_batch(ngspice_bin, g_cir, cdir)
+                _, e_log = _run_ngspice_batch(ngspice_bin, e_cir, cdir)
+                res = compare_op_parity(parse_ngspice_op_metrics(g_log), parse_ngspice_op_metrics(e_log))
+                corner_results[corner] = {"ok": res.ok, "summary": res.summary, "max_v_err": res.max_v_err}
+        except Exception as exc:  # noqa: BLE001
+            corner_results[corner] = {"ok": False, "summary": f"ERROR: {exc}"}
+
+    all_ok = bool(corner_results) and all(c["ok"] for c in corner_results.values())
+    return {
+        "g4_ok": all_ok,
+        "status": "PASS" if all_ok else "FAIL",
+        "analysis_mode": mode,
+        "golden_mode": golden_mode,
+        "uses_pdk_models": needs_pdk,
+        "corners": corner_results,
+        "error": None if all_ok else "; ".join(f"{k}: {v['summary']}" for k, v in corner_results.items() if not v["ok"]),
+    }
+
+
 def execute_block_gates(
     blk: Mapping[str, Any],
     *,
@@ -264,11 +448,21 @@ def execute_block_gates(
     lib_paths: Sequence[str],
     geom_dir: Path | None,
     out_dir: Path,
+    golden_mode: str = "ir",
+    corners: Sequence[str] = ("tt",),
 ) -> dict[str, Any]:
-    """Execute requested gate stage(s) (`g1`, `g2`, `g3`, or `g1-g3`) for one manifest block."""
+    """Execute requested gate stage(s) (`g1`, `g2`, `g3`, `g4`, `g1-g3`, or `g1-g4`) for one block."""
     work_dir = out_dir / "blocks" / blk["id"]
     work_dir.mkdir(parents=True, exist_ok=True)
-    stages = ("g1", "g2", "g3") if gate == "g1-g3" else (gate,)
+    stage_map = {
+        "g1": ("g1",),
+        "g2": ("g1", "g2"),
+        "g3": ("g1", "g3"),
+        "g4": ("g1", "g4"),
+        "g1-g3": ("g1", "g2", "g3"),
+        "g1-g4": ("g1", "g2", "g3", "g4"),
+    }
+    stages = stage_map[gate]
 
     result: dict[str, Any] = {}
     design, g1_info = run_block_g1(blk, repo_root=repo_root, lib_paths=lib_paths, work_dir=work_dir)
@@ -290,16 +484,35 @@ def execute_block_gates(
         work_dir=work_dir,
     )
     result["g2"] = g2_info
-    if not g2_info.get("top_sch"):
+    top_sch = Path(g2_info["top_sch"]) if g2_info.get("top_sch") else None
+    if top_sch is None:
         result["status"] = "MISSING_GEOM_PLAN" if "geom_plan_dir" in str(g2_info.get("error", "")) else "FAIL"
         return result
 
+    ok_so_far = bool(g2_info.get("g2_ok")) if "g2" in stages else True
     if "g3" in stages:
-        g3_info = run_block_g3(blk, design=design, top_sch=Path(g2_info["top_sch"]), work_dir=work_dir)
+        g3_info = run_block_g3(blk, design=design, top_sch=top_sch, work_dir=work_dir)
         result["g3"] = g3_info
-        g2_ok = bool(g2_info.get("g2_ok")) if "g2" in stages else True
-        result["status"] = "PASS" if (g2_ok and bool(g3_info.get("g3_ok"))) else "FAIL"
-        return result
+        ok_so_far = ok_so_far and bool(g3_info.get("g3_ok"))
 
-    result["status"] = "PASS" if g2_info.get("g2_ok") else "FAIL"
+    if "g4" in stages:
+        g4_info = run_block_g4(
+            blk,
+            design=design,
+            profile=profile,
+            repo_root=repo_root,
+            lib_paths=lib_paths,
+            top_sch=top_sch,
+            work_dir=work_dir,
+            golden_mode=golden_mode,
+            corners=corners,
+        )
+        result["g4"] = g4_info
+        g4_status = str(g4_info.get("status", "FAIL"))
+        if g4_status in {"MISSING_PDK_MODELS", "MISSING_NGSPICE", "MISSING_SCHEMATIC"}:
+            result["status"] = g4_status
+            return result
+        ok_so_far = ok_so_far and bool(g4_info.get("g4_ok"))
+
+    result["status"] = "PASS" if ok_so_far else "FAIL"
     return result
