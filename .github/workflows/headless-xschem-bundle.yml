@@ -85,18 +85,28 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Smoke-test headless netlist extraction and SVG/PDF/PNG rendering
+      - name: Smoke-test 3-PDK headless netlist extraction and SVG/PDF/PNG rendering
         run: |
           mkdir -p /tmp/xschem-ci-smoke
-          cat <<'EOF' > /tmp/xschem-ci-smoke/xschemrc
+          timeout -k 5 90 docker run --rm --init -v /tmp/xschem-ci-smoke:/work -w /work \
+            "${{ steps.meta.outputs.image }}:latest" \
+            bash -euo pipefail -c '
+              echo "=== 0. xschem --version & BUNDLE_VERSION ==="
+              xschem --version
+              cat /opt/cktir-xschem/BUNDLE_VERSION
+              run_pdk_smoke() {
+                local pdk="$1" dev_line="$2" expect_pat="$3"
+                mkdir -p "/work/${pdk}"
+                cd "/work/${pdk}"
+                cat <<RCEOF > xschemrc
           set XSCHEM_START_WINDOW {}
           set XSCHEM_LIBRARY_PATH {}
           append XSCHEM_LIBRARY_PATH :.
-          append XSCHEM_LIBRARY_PATH :$env(PDK_ROOT)/sky130A/libs.tech/xschem
-          append XSCHEM_LIBRARY_PATH :${XSCHEM_SHAREDIR}/xschem_library/devices
-          append XSCHEM_LIBRARY_PATH :${XSCHEM_SHAREDIR}/xschem_library
-          EOF
-          cat <<'EOF' > /tmp/xschem-ci-smoke/smoke.sch
+          append XSCHEM_LIBRARY_PATH :\$env(PDK_ROOT)/${pdk}/libs.tech/xschem
+          append XSCHEM_LIBRARY_PATH :\${XSCHEM_SHAREDIR}/xschem_library/devices
+          append XSCHEM_LIBRARY_PATH :\${XSCHEM_SHAREDIR}/xschem_library
+          RCEOF
+                cat <<SCHEOF > smoke.sch
           v {xschem version=3.4.7 file_version=1.2}
           G {}
           K {}
@@ -107,30 +117,32 @@ jobs:
           N -20 0 -80 0 {lab=g}
           N 20 30 20 90 {lab=s}
           N 20 0 80 0 {lab=b}
-          C {sky130_fd_pr/nfet_01v8.sym} 0 0 0 0 {name=M1 L=0.15 W=1 nf=1 mult=1 model=nfet_01v8 spiceprefix=X}
+          ${dev_line}
           C {devices/ipin.sym} -80 0 0 0 {name=p1 lab=g}
           C {devices/opin.sym} 20 -90 0 0 {name=p2 lab=d}
           C {devices/iopin.sym} 20 90 0 0 {name=p3 lab=s}
           C {devices/iopin.sym} 80 0 0 0 {name=p4 lab=b}
-          EOF
-          timeout -k 5 60 docker run --rm --init -v /tmp/xschem-ci-smoke:/work -w /work \
-            "${{ steps.meta.outputs.image }}:latest" \
-            bash -euo pipefail -c '
-              echo "=== 1. xschem --version ==="
-              xschem --version
-              echo "=== 2. headless SPICE netlist ==="
-              xschem -n -s -q --rcfile xschemrc -o . -N smoke.spice smoke.sch </dev/null
-              test -s smoke.spice
-              grep -q "XM1 d g s b sky130_fd_pr__nfet_01v8" smoke.spice
-              echo "=== 3. headless SVG & PS -> PDF -> PNG ==="
-              xschem -q --rcfile xschemrc --svg --plotfile smoke.svg smoke.sch </dev/null
-              xschem -q --rcfile xschemrc -p --plotfile smoke.ps smoke.sch </dev/null
-              ps2pdf smoke.ps smoke.pdf
-              test -s smoke.svg
-              test -s smoke.pdf
-              pdftoppm -png -r 150 -singlefile smoke.pdf smoke
-              test -s smoke.png
-              ls -lh smoke.spice smoke.svg smoke.pdf smoke.png
+          SCHEOF
+                echo "=== [${pdk}] netlist + SVG/PDF/PNG ==="
+                PDK="${pdk}" xschem -n -s -q --rcfile xschemrc -o . -N smoke.spice smoke.sch </dev/null
+                test -s smoke.spice
+                grep -q "${expect_pat}" smoke.spice
+                PDK="${pdk}" xschem -q --rcfile xschemrc --svg --plotfile smoke.svg smoke.sch </dev/null
+                PDK="${pdk}" xschem -q --rcfile xschemrc -p --plotfile smoke.ps smoke.sch </dev/null
+                ps2pdf smoke.ps smoke.pdf
+                pdftoppm -png -r 150 -singlefile smoke.pdf smoke
+                test -s smoke.svg && test -s smoke.pdf && test -s smoke.png
+                ls -lh smoke.spice smoke.svg smoke.pdf smoke.png
+              }
+              run_pdk_smoke "sky130A" \
+                "C {sky130_fd_pr/nfet_01v8.sym} 0 0 0 0 {name=M1 L=0.15 W=1 nf=1 mult=1 model=nfet_01v8 spiceprefix=X}" \
+                "XM1 d g s b sky130_fd_pr__nfet_01v8"
+              run_pdk_smoke "ihp-sg13g2" \
+                "C {sg13g2_pr/sg13_lv_nmos.sym} 0 0 0 0 {name=M1 l=0.13u w=0.15u ng=1 m=1 model=sg13_lv_nmos spiceprefix=X}" \
+                "XM1 d g s b sg13_lv_nmos"
+              run_pdk_smoke "gf180mcuD" \
+                "C {gf180mcu_fd_pr/nfet_03v3.sym} 0 0 0 0 {name=M1 L=0.28u W=0.22u nf=1 m=1 model=nfet_03v3 spiceprefix=X}" \
+                "XM1 d g s b nfet_03v3"
             '
 
       - name: Extract relocatable Debian 12 sandbox tarball from built image
@@ -140,6 +152,9 @@ jobs:
           trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
           docker cp "${cid}:/opt/cktir-xschem/." /tmp/cktir-xschem-extract
           tar -czf "dist/${TARBALL_NAME}" -C /tmp/cktir-xschem-extract .
+          size_bytes="$(wc -c < "dist/${TARBALL_NAME}")"
+          echo "Tarball size: ${size_bytes} bytes (limit: 10485760 bytes)"
+          test "${size_bytes}" -le 10485760
           (cd dist && sha256sum "${TARBALL_NAME}" > "${TARBALL_NAME}.sha256")
           ls -lh "dist/${TARBALL_NAME}" "dist/${TARBALL_NAME}.sha256"
           cat "dist/${TARBALL_NAME}.sha256"
@@ -164,7 +179,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          NOTES="Prebuilt relocatable headless Xschem \`${{ steps.meta.outputs.xschem_ref }}\` + lightweight \`xschem_sky130\` symbol bundle for Debian 12 x86_64 sandboxes.\n\nInstall in any cloud sandbox:\n\`\`\`bash\ncurl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/scripts/install_headless_xschem.sh | bash -s -- --install-deps\n\`\`\`\n\nCompanion Docker image:\n\`${{ steps.meta.outputs.image }}:latest\`"
+          NOTES="Prebuilt relocatable headless Xschem \`${{ steps.meta.outputs.xschem_ref }}\` + lightweight multi-PDK (\`sky130A\`, \`ihp-sg13g2\`, \`gf180mcuD\`) symbol bundle for Debian 12 x86_64 sandboxes.\n\nInstall in any cloud sandbox:\n\`\`\`bash\ncurl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/scripts/install_headless_xschem.sh | bash -s -- --install-deps\n\`\`\`\n\nCompanion Docker image:\n\`${{ steps.meta.outputs.image }}:latest\`"
           if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
             gh release upload "${RELEASE_TAG}" \
               "dist/${TARBALL_NAME}" \
