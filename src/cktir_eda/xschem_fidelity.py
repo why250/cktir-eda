@@ -15,6 +15,7 @@ from .fidelity_bridge import (
 )
 from .fidelity_routes import _split_same_net_crossings
 from .fidelity_types import D4_ORIENTS
+from .pdk_profile import all_pdk_sym_lib_prefixes, resolve_profile_for_sym
 from .xschem_params import (
     DEFAULT_MAX_INLINE_PARAM_LEN,
     format_hoisted_param_block,
@@ -106,7 +107,8 @@ def _resolve_bulk_tie_positions(
     for pl in sheet.placements:
         for px, py in pl.pin_world.values():
             pin_pts.add((int(round(px)), int(round(py))))
-        is_builtin = pl.sym_path.startswith(("devices/", "sky130_fd_pr/", "gf180mcu_fd_pr/", "sg13g2_pr/", "cktir_"))
+        pdk_prof = resolve_profile_for_sym(pl.sym_path)
+        is_builtin = pdk_prof is not None or pl.sym_path.startswith(("devices/", "cktir_", *all_pdk_sym_lib_prefixes()))
         hw, hh = (20.0, 24.0) if is_builtin else (40.0, 30.0)
         bw = pl.body_world
         body_boxes.append((
@@ -115,18 +117,12 @@ def _resolve_bulk_tie_positions(
             max(bw[2], pl.x + hw),
             max(bw[3], pl.y + hh),
         ))
-        if pl.sym_path.startswith("sky130_fd_pr/") and any(t in pl.sym_path.lower() for t in ("nfet", "pfet")):
-            # SKY130 MOS symbols render ref/model/W/L text on the bulk side (right in R0, left in MY).
-            model_len = max(len(pl.ref), 10)
-            for attr in pl.attrs:
-                if attr.startswith("model="):
-                    model_len = max(model_len, len(attr) - len("model="))
-            tw = model_len * 6.5 + 8.0
-            is_left = pl.orient.upper() in {"MY", "R180"}
-            if is_left:
-                model_text_boxes.append((pl.x - 24.0 - tw, pl.y - 26.0, pl.x - 24.0, pl.y + 24.0))
-            else:
-                model_text_boxes.append((pl.x + 24.0, pl.y - 26.0, pl.x + 24.0 + tw, pl.y + 24.0))
+        if pdk_prof is not None:
+            model_text_boxes.extend(
+                pdk_prof.get_label_keepout_boxes(
+                    pl.sym_path, ref=pl.ref, orient=pl.orient, x=pl.x, y=pl.y, attrs=pl.attrs
+                )
+            )
 
     segs_by_net: list[tuple[str, tuple[float, float, float, float]]] = [
         (w.net, (w.x1, w.y1, w.x2, w.y2)) for w in sheet.wires

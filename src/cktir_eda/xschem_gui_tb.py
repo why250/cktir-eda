@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .pdk_profile import get_pdk_profile, list_pdk_profiles
+from .pdk_profile import get_pdk_profile, list_pdk_profiles, render_pdk_lib_directive
 from .serdes_business_tbs import BUSINESS_TB_BLOCKS, get_business_tb_spec
 from .xschem_sym import parse_xschem_sym_pins
 
@@ -323,7 +323,7 @@ def build_serdes_gui_tb_spec(
     vdd, temp_c = _CORNER_SUPPLIES[corner]
     vdd_s = f"{vdd:g}"
     temp_opt = f".temp {temp_c:g}\n"
-    lib_line = f".lib {pdk_root.rstrip('/')}/sky130A/libs.tech/ngspice/sky130.lib.spice {corner}"
+    lib_line = render_pdk_lib_directive(pdk_root, corner=corner, pdk="sky130")
 
     if spec.block == "tcoil_5g":
         return GuiTbSpec(

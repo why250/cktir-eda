@@ -1,14 +1,14 @@
 """Declarative multi-PDK profile registry for Xschem materialization, extraction, and ngspice parity.
 
 Consolidates PDK-specific conventions (symbol paths, model aliases, unit/parameter normalization,
-symbol geometry metrics, xschemrc library paths, and default ngspice library directives) behind a
-single ``PdkProfile`` interface so core geometry, routing, and extraction modules stay PDK-agnostic.
+symbol geometry metrics, label keepout boxes, xschemrc library paths, and ngspice `.lib`/OSDI
+directives) behind a single ``PdkProfile`` interface so core geometry, routing, extraction, and
+parity modules stay PDK-agnostic.
 """
 from __future__ import annotations
 
-import re
-from collections.abc import Callable, Collection, Mapping
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Protocol
 
 from cktir.model import Design, Device, Module
@@ -21,12 +21,16 @@ __all__ = [
     "PdkSimConfig",
     "SKY130_PROFILE",
     "SymbolGeometryMetrics",
+    "align_sky130_xschem_mos_defaults",
+    "all_bench_lib_strip_markers",
     "all_pdk_sym_lib_prefixes",
     "format_sky130_micron_value",
     "get_pdk_profile",
     "infer_pdk_profile",
+    "infer_pdk_profile_from_spice",
     "list_pdk_profiles",
     "register_pdk_profile",
+    "render_pdk_lib_directive",
     "resolve_profile_for_model",
     "resolve_profile_for_sym",
     "sky130_micron_to_si",
@@ -42,13 +46,6 @@ _PDK_PNP_OFFSETS: dict[str, tuple[float, float]] = {"E": (20.0, -30.0), "B": (-2
 
 _SG13G2_RFCMIM_OFFSETS: dict[str, tuple[float, float]] = {"P": (0.0, -30.0), "N": (0.0, 30.0), "SUB": (-30.0, 0.0)}
 _SG13G2_SVARICAP_OFFSETS: dict[str, tuple[float, float]] = {"P": (-40.0, 0.0), "N": (40.0, 0.0), "CTRL": (0.0, -30.0), "SUB": (0.0, 30.0)}
-
-_SI_NUM_RE = re.compile(r"^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*([a-zA-Z\u00b5]*)$")
-_SKY130_UM_SCALE: dict[str, float] = {
-    "m": 1e3, "u": 1.0, "um": 1.0, "\u00b5": 1.0, "\u00b5m": 1.0,
-    "n": 1e-3, "nm": 1e-3, "p": 1e-6, "pm": 1e-6, "f": 1e-9, "fm": 1e-9,
-}
-_SPICEPREFIX_X_KINDS = frozenset({"M", "R", "C", "L", "D", "Q"})
 
 _DEFAULT_CORNER_SUPPLIES: dict[str, tuple[float, float]] = {
     "tt": (1.8, 27.0),
@@ -81,44 +78,6 @@ def _bbox_from_pins(offsets: Mapping[str, tuple[float, float]], pad: float = 10.
     return (x1, y1, x2, y2)
 
 
-def format_sky130_micron_value(val: str) -> str:
-    """Convert SI-suffixed or scientific-meter geometry strings to dimensionless SKY130 microns."""
-    s = val.strip()
-    if not s or (s.startswith("{") and s.endswith("}")):
-        return s
-    m = _SI_NUM_RE.match(s)
-    if not m:
-        return s
-    num_s, suf = m.group(1), m.group(2).lower()
-    num = float(num_s)
-    if num < 0:
-        return s
-    if num == 0.0:
-        return "0"
-    if not suf:
-        um = num * 1e6 if ("e" in num_s.lower() and abs(num) < 1e-3) else num
-    elif suf in _SKY130_UM_SCALE:
-        um = num * _SKY130_UM_SCALE[suf]
-    else:
-        return s
-    out = f"{um:.9f}".rstrip("0").rstrip(".")
-    return out if out and out != "-0" else "0"
-
-
-def sky130_micron_to_si(val: str) -> str:
-    """Convert dimensionless SKY130 micron geometry strings back to SI 'u' suffix for SVS parity."""
-    s = val.strip()
-    if not s or (s.startswith("{") and s.endswith("}")):
-        return s
-    m = _SI_NUM_RE.match(s)
-    if not m or m.group(2):
-        return s
-    num = float(m.group(1))
-    if num <= 0 or ("e" in m.group(1).lower() and abs(num) < 1e-3):
-        return s
-    return f"{s}u"
-
-
 @dataclass(frozen=True)
 class SymbolGeometryMetrics:
     """Numeric geometry metadata for a native PDK symbol (Apache-2.0 safe)."""
@@ -136,6 +95,8 @@ class PdkSimConfig:
     xschem_lib_relpath: str
     ngspice_lib_relpath: str
     default_lib_directive: str
+    bench_lib_template: str = ""
+    bench_lib_strip_markers: tuple[str, ...] = ()
     corner_supplies: Mapping[str, tuple[float, float]] = None  # type: ignore[assignment]
     osdi_models: tuple[str, ...] = ()
 
@@ -147,6 +108,13 @@ class PdkSimConfig:
     def xschem_lib_env_path(self) -> str:
         """Return ``$env(PDK_ROOT)/<xschem_lib_relpath>`` for project-local xschemrc files."""
         return f"$env(PDK_ROOT)/{self.xschem_lib_relpath}"
+
+    def format_lib_directive(self, pdk_root: str, corner: str = "tt") -> str:
+        """Render a concrete ``.lib`` / ``.include`` bench header line for *pdk_root* and *corner*."""
+        root = pdk_root.rstrip("/")
+        if self.bench_lib_template:
+            return self.bench_lib_template.format(pdk_root=root, corner=corner)
+        return self.default_lib_directive.replace("$::env(PDK_ROOT)", root)
 
 
 class PdkProfile(Protocol):
@@ -166,6 +134,16 @@ class PdkProfile(Protocol):
     def get_symbol_metrics(
         self, sym_path: str, *, dev_kind: str = "", pin_names: Collection[str] = ()
     ) -> SymbolGeometryMetrics: ...
+    def get_label_keepout_boxes(
+        self,
+        sym_path: str,
+        *,
+        ref: str,
+        orient: str,
+        x: float,
+        y: float,
+        attrs: Sequence[str] = (),
+    ) -> tuple[tuple[float, float, float, float], ...]: ...
     def format_export_attrs(
         self,
         dev: Device,
@@ -176,10 +154,9 @@ class PdkProfile(Protocol):
     def infer_kind_and_pins(
         self, sym_path: str, attrs: Mapping[str, str]
     ) -> tuple[str, dict[str, tuple[float, float]]] | None: ...
-    def normalize_import_params(
-        self, sym_path: str, kind: str, attrs: Mapping[str, str]
-    ) -> dict[str, str]: ...
+    def normalize_import_param(self, sym_path: str, key: str, value: str) -> str: ...
     def normalize_svs_device(self, dev: Device, *, native_lvs: bool = False) -> Device: ...
+    def normalize_bench_spice(self, spice_text: str, *, align_defaults: bool = False) -> str: ...
 
 
 class BasePdkProfile:
@@ -229,6 +206,18 @@ class BasePdkProfile:
         else:
             offs = dict(_PDK_TWO_PIN_OFFSETS)
         return SymbolGeometryMetrics(pin_offsets=offs, body_bbox=_bbox_from_pins(offs))
+
+    def get_label_keepout_boxes(
+        self,
+        sym_path: str,
+        *,
+        ref: str,
+        orient: str,
+        x: float,
+        y: float,
+        attrs: Sequence[str] = (),
+    ) -> tuple[tuple[float, float, float, float], ...]:
+        return ()
 
     def format_export_attrs(
         self,
@@ -291,237 +280,24 @@ class BasePdkProfile:
             return "ind", dict(_PDK_TWO_PIN_OFFSETS)
         return "res", dict(_PDK_TWO_PIN_OFFSETS)
 
-    def normalize_import_params(
-        self, sym_path: str, kind: str, attrs: Mapping[str, str]
-    ) -> dict[str, str]:
-        return {}
+    def normalize_import_param(self, sym_path: str, key: str, value: str) -> str:
+        return value
 
     def normalize_svs_device(self, dev: Device, *, native_lvs: bool = False) -> Device:
         return dev
 
-
-class Sky130Profile(BasePdkProfile):
-    """SKY130 (sky130A / sky130_fd_pr) Xschem & ngspice profile."""
-
-    name = "sky130"
-    model_prefixes = ("sky130_fd_pr__", "sky130_")
-    sym_lib_prefixes = ("sky130_fd_pr/",)
-    sim = PdkSimConfig(
-        pdk_env_name="sky130A",
-        xschem_lib_relpath="sky130A/libs.tech/xschem",
-        ngspice_lib_relpath="sky130A/libs.tech/ngspice",
-        default_lib_directive=".lib $::env(PDK_ROOT)/sky130A/libs.tech/ngspice/sky130.lib.spice tt",
-        corner_supplies=_DEFAULT_CORNER_SUPPLIES,
-    )
-
-    _THREE_PIN_RES_PREFIXES = (
-        "sky130_fd_pr/res_high_po",
-        "sky130_fd_pr/res_xhigh_po",
-        "sky130_fd_pr/res_generic_nd",
-        "sky130_fd_pr/res_generic_pd",
-        "sky130_fd_pr/res_iso_pw",
-    )
-
-    def resolve_sym_path(self, model: str) -> str | None:
-        low = model.lower()
-        if low.startswith("sky130_fd_pr__"):
-            short = model[len("sky130_fd_pr__"):]
-            return f"sky130_fd_pr/{short}.sym"
-        if low.startswith("sky130_"):
-            return f"sky130_fd_pr/{model}.sym"
-        return None
-
-    def normalize_export_model(self, model: str) -> str:
-        if model.lower().startswith("sky130_fd_pr__"):
-            return model[len("sky130_fd_pr__"):]
-        return model
-
-    def normalize_import_model(self, sym_path: str, raw_model: str) -> str:
-        if self.matches_sym_path(sym_path) and raw_model and not raw_model.startswith("sky130_fd_pr__"):
-            return f"sky130_fd_pr__{raw_model}"
-        return raw_model
-
-    def normalize_export_ref(self, ref: str, sym_path: str) -> str:
-        if not self.matches_sym_path(sym_path):
-            return ref
-        if len(ref) >= 2 and ref[0].upper() == "X" and ref[1].upper() in _SPICEPREFIX_X_KINDS:
-            return ref[1:]
-        return ref
-
-    def get_symbol_metrics(
-        self, sym_path: str, *, dev_kind: str = "", pin_names: Collection[str] = ()
-    ) -> SymbolGeometryMetrics:
-        sym_low = sym_path.lower()
-        b_key = "SUB" if "SUB" in pin_names else "B"
-        if sym_low.startswith("sky130_fd_pr/cap_var_") and b_key in pin_names:
-            offs = {"P": (0.0, -30.0), "N": (0.0, 30.0), b_key: (-40.0, 20.0)}
-            return SymbolGeometryMetrics(pin_offsets=offs, body_bbox=_bbox_from_pins(offs))
-        if sym_low.startswith(self._THREE_PIN_RES_PREFIXES) and b_key in pin_names:
-            offs = {"P": (0.0, -30.0), "N": (0.0, 30.0), b_key: (-20.0, 0.0)}
-            return SymbolGeometryMetrics(pin_offsets=offs, body_bbox=_bbox_from_pins(offs))
-        return super().get_symbol_metrics(sym_path, dev_kind=dev_kind, pin_names=pin_names)
-
-    def format_export_attrs(
-        self,
-        dev: Device,
-        sym_path: str,
-        rp: Callable[[str], str],
-        fmt_attr: Callable[[str, str], str],
-    ) -> list[str]:
-        md = rp(dev.params.get("md", ""))
-        sym_model = self.normalize_export_model(md)
-        attrs: list[str] = [f"name={self.normalize_export_ref(dev.ref, sym_path)}"]
-        if dev.kind in ("nmos", "pmos"):
-            attrs.append(fmt_attr("model", sym_model))
-            w_val = rp(dev.params.get("w", dev.params.get("W", "1u")))
-            l_val = rp(dev.params.get("l", dev.params.get("L", "180n")))
-            attrs.append(fmt_attr("W", format_sky130_micron_value(w_val)))
-            attrs.append(fmt_attr("L", format_sky130_micron_value(l_val)))
-            attrs.append(fmt_attr("nf", rp(dev.params.get("nf", "1"))))
-            attrs.append(fmt_attr("mult", rp(dev.params.get("m", dev.params.get("mult", "1")))))
-            return attrs
-        if dev.kind in ("npn", "pnp", "diode"):
-            return super().format_export_attrs(dev, sym_path, rp, fmt_attr)
-
-        sym_low = sym_path.lower()
-        attrs.append(fmt_attr("model", sym_model))
-        if dev.value:
-            attrs.append(fmt_attr("value", rp(dev.value)))
-        is_sky_mim = sym_low.startswith("sky130_fd_pr/cap_mim_")
-        is_sky_var = sym_low.startswith("sky130_fd_pr/cap_var_")
-        for k_src, k_dst in (
-            ("w", "W"),
-            ("l", "L"),
-            ("mf", "MF" if is_sky_mim else "mf"),
-            ("vm", "VM" if is_sky_var else "vm"),
-            ("m", "m"),
-            ("mult", "mult"),
-        ):
-            if k_src in dev.params:
-                if (is_sky_mim or is_sky_var) and k_src in ("m", "mult"):
-                    continue
-                pv = rp(dev.params[k_src])
-                attrs.append(fmt_attr(k_dst, format_sky130_micron_value(pv) if k_src in ("w", "l") else pv))
-        if is_sky_mim:
-            if "MF" not in {a.split("=", 1)[0] for a in attrs} and "m" in dev.params:
-                attrs.append(fmt_attr("MF", rp(dev.params["m"])))
-            # Override upstream xschem_sky130 format="... MF=@MF m=@MF" to prevent ngspice double-multiplication.
-            attrs.append('format="@spiceprefix@name @pinlist sky130_fd_pr__@model W=@W L=@L MF=@MF"')
-        if is_sky_var:
-            if "VM" not in {a.split("=", 1)[0] for a in attrs} and "m" in dev.params:
-                attrs.append(fmt_attr("VM", rp(dev.params["m"])))
-            # Override upstream xschem_sky130 format="... VM=@VM m=@VM" to prevent ngspice double-multiplication.
-            attrs.append('format="@spiceprefix@name @pinlist sky130_fd_pr__@model W=@W L=@L VM=@VM"')
-        return attrs
-
-    def normalize_svs_device(self, dev: Device, *, native_lvs: bool = False) -> Device:
-        np = dict(dev.params)
-        if np.get("md", "").lower().startswith("sky130_fd_pr__"):
-            for gk in ("w", "l"):
-                if gk in np:
-                    np[gk] = sky130_micron_to_si(np[gk])
-        if dev.kind == "res" and np.get("md", "").startswith("sky130_fd_pr__res_high_po_"):
-            np.pop("w", None)
-        return replace(dev, params=np) if np != dev.params else dev
+    def normalize_bench_spice(self, spice_text: str, *, align_defaults: bool = False) -> str:
+        return spice_text
 
 
-class IhpSg13g2Profile(BasePdkProfile):
-    """IHP SG13G2 (ihp-sg13g2 / sg13g2_pr) Xschem & ngspice OSDI profile."""
-
-    name = "ihp_sg13g2"
-    model_prefixes = ("sg13g2_", "sg13_")
-    sym_lib_prefixes = ("sg13g2_pr/",)
-    sim = PdkSimConfig(
-        pdk_env_name="ihp-sg13g2",
-        xschem_lib_relpath="ihp-sg13g2/libs.tech/xschem",
-        ngspice_lib_relpath="ihp-sg13g2/libs.tech/ngspice",
-        default_lib_directive=".lib $::env(PDK_ROOT)/ihp-sg13g2/libs.tech/ngspice/models/cornerMOSlv.lib mos_tt",
-        corner_supplies=_SG13G2_CORNER_SUPPLIES,
-        osdi_models=("psp103", "r3_cmc", "mosvar"),
-    )
-
-    # Magic/Netgen LVS netlists emit bare `rfcmim` / `cmim`, while ngspice capacitors_mod.lib defines `cap_rfcmim` / `cap_cmim`.
-    _MODEL_ALIASES: dict[str, str] = {
-        "rfcmim": "cap_rfcmim",
-        "cmim": "cap_cmim",
-        "cap_rfcmim": "cap_rfcmim",
-        "cap_cmim": "cap_cmim",
-    }
-
-    def resolve_sym_path(self, model: str) -> str | None:
-        low = model.lower()
-        if low in self._MODEL_ALIASES:
-            return f"sg13g2_pr/{self._MODEL_ALIASES[low]}.sym"
-        if low.startswith(("sg13g2_", "sg13_")):
-            return f"sg13g2_pr/{model}.sym"
-        return None
-
-    def normalize_export_model(self, model: str) -> str:
-        low = model.lower()
-        return self._MODEL_ALIASES.get(low, model)
-
-    def get_symbol_metrics(
-        self, sym_path: str, *, dev_kind: str = "", pin_names: Collection[str] = ()
-    ) -> SymbolGeometryMetrics:
-        sym_low = sym_path.lower()
-        if "svaricap" in sym_low:
-            offs = dict(_SG13G2_SVARICAP_OFFSETS)
-            return SymbolGeometryMetrics(pin_offsets=offs, body_bbox=_bbox_from_pins(offs))
-        if "rfcmim" in sym_low:
-            offs = dict(_SG13G2_RFCMIM_OFFSETS)
-            return SymbolGeometryMetrics(pin_offsets=offs, body_bbox=_bbox_from_pins(offs))
-        return super().get_symbol_metrics(sym_path, dev_kind=dev_kind, pin_names=pin_names)
-
-    def infer_kind_and_pins(
-        self, sym_path: str, attrs: Mapping[str, str]
-    ) -> tuple[str, dict[str, tuple[float, float]]] | None:
-        if not self.matches_sym_path(sym_path):
-            return None
-        low_sym = sym_path.lower()
-        low = (attrs.get("model", "") or sym_path).lower()
-        if "svaricap" in low_sym or "svaricap" in low:
-            return "cap", dict(_SG13G2_SVARICAP_OFFSETS)
-        if "rfcmim" in low_sym or "rfcmim" in low:
-            return "cap", dict(_SG13G2_RFCMIM_OFFSETS)
-        return super().infer_kind_and_pins(sym_path, attrs)
-
-    def normalize_svs_device(self, dev: Device, *, native_lvs: bool = False) -> Device:
-        md = dev.params.get("md", "")
-        canon = self._MODEL_ALIASES.get(md.lower())
-        if canon and canon != md:
-            np = dict(dev.params)
-            np["md"] = canon
-            return replace(dev, params=np)
-        return dev
-
-
-class Gf180mcuProfile(BasePdkProfile):
-    """GF180MCU (gf180mcuD / gf180mcu_fd_pr) Xschem & ngspice profile."""
-
-    name = "gf180mcu"
-    model_prefixes = ("gf180mcu_fd_pr__", "gf180mcu_")
-    sym_lib_prefixes = ("gf180mcu_fd_pr/",)
-    sim = PdkSimConfig(
-        pdk_env_name="gf180mcuD",
-        xschem_lib_relpath="gf180mcuD/libs.tech/xschem",
-        ngspice_lib_relpath="gf180mcuD/libs.tech/ngspice",
-        default_lib_directive=".include $::env(PDK_ROOT)/gf180mcuD/libs.tech/ngspice/design.ngspice",
-        corner_supplies=_DEFAULT_CORNER_SUPPLIES,
-    )
-
-    def resolve_sym_path(self, model: str) -> str | None:
-        low = model.lower()
-        if low.startswith("gf180mcu_fd_pr__"):
-            short = model[len("gf180mcu_fd_pr__"):]
-            return f"gf180mcu_fd_pr/{short}.sym"
-        if low.startswith("gf180mcu_"):
-            return f"gf180mcu_fd_pr/{model}.sym"
-        return None
-
-
-SKY130_PROFILE = Sky130Profile()
-IHP_SG13G2_PROFILE = IhpSg13g2Profile()
-GF180MCU_PROFILE = Gf180mcuProfile()
+from ._pdk_builtins import (  # noqa: E402
+    GF180MCU_PROFILE,
+    IHP_SG13G2_PROFILE,
+    SKY130_PROFILE,
+    align_sky130_xschem_mos_defaults,
+    format_sky130_micron_value,
+    sky130_micron_to_si,
+)
 
 _PDK_REGISTRY: dict[str, PdkProfile] = {
     SKY130_PROFILE.name: SKY130_PROFILE,
@@ -569,6 +345,15 @@ def infer_pdk_profile(design_or_mod: Design | Module) -> PdkProfile | None:
     return None
 
 
+def infer_pdk_profile_from_spice(spice_text: str) -> PdkProfile | None:
+    """Infer the active ``PdkProfile`` from raw SPICE text by scanning registered model prefixes."""
+    low = spice_text.lower()
+    for profile in _PDK_REGISTRY.values():
+        if any(pref in low for pref in profile.model_prefixes):
+            return profile
+    return None
+
+
 def resolve_profile_for_sym(sym_path: str) -> PdkProfile | None:
     """Return the registered ``PdkProfile`` owning *sym_path*, if any."""
     for profile in _PDK_REGISTRY.values():
@@ -599,3 +384,24 @@ def all_pdk_sym_lib_prefixes() -> tuple[str, ...]:
             if pref not in prefixes:
                 prefixes.append(pref)
     return tuple(prefixes)
+
+
+def all_bench_lib_strip_markers() -> tuple[str, ...]:
+    """Return all registered PDK `.lib` filename markers stripped by bench normalization."""
+    markers: list[str] = []
+    for profile in _PDK_REGISTRY.values():
+        for mk in profile.sim.bench_lib_strip_markers:
+            if mk not in markers:
+                markers.append(mk)
+    return tuple(markers)
+
+
+def render_pdk_lib_directive(pdk_root: str, *, corner: str = "tt", pdk: str | None = None) -> str:
+    """Render the ngspice ``.lib``/``.include`` bench header for *pdk* (defaults to ``sky130``)."""
+    profile = get_pdk_profile(pdk or "sky130")
+    if profile is None:
+        raise ValueError(f"Unsupported PDK '{pdk}'. Expected one of {list(list_pdk_profiles())}.")
+    eff_corner = corner
+    if profile.name == "ihp_sg13g2" and not corner.startswith("mos_"):
+        eff_corner = f"mos_{corner}"
+    return profile.sim.format_lib_directive(pdk_root, corner=eff_corner)

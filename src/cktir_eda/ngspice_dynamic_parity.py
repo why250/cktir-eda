@@ -22,6 +22,7 @@ from .ngspice_parity import (
     extract_subckt_ports,
     normalize_spice_for_bench,
 )
+from .pdk_profile import render_pdk_lib_directive
 
 __all__ = [
     "AcParityResult",
@@ -219,6 +220,7 @@ def build_tran_testbench(
     table_filename: str,
     pdk_root: str | None = None,
     corner: str = "tt",
+    pdk: str | None = None,
     fallback_ports: Sequence[str] = (),
     port_id_map: Mapping[str, str] | None = None,
     clock_ports: Sequence[str] | None = None,
@@ -233,7 +235,7 @@ def build_tran_testbench(
     align_sky130_mos_defaults: bool = False,
 ) -> tuple[str, tuple[str, ...], tuple[str, ...], dict[str, str]]:
     """Build a deterministic transient testbench with differential/single clock drive and wrdata export."""
-    body = normalize_spice_for_bench(spice_text, align_sky130_mos_defaults=align_sky130_mos_defaults)
+    body = normalize_spice_for_bench(spice_text, align_sky130_mos_defaults=align_sky130_mos_defaults, pdk=pdk)
     if subckt_param_overrides:
         for sub_name, ov in subckt_param_overrides.items():
             body = override_subckt_instance_params(body, sub_name, ov)
@@ -267,7 +269,7 @@ def build_tran_testbench(
     wr_cols = " ".join(f"v(n_{id_map[o.lower()]})" for o in outs)
     header = [f"* {top_name} paired Tran parity testbench (clk={','.join(clks)} -> out={','.join(outs)})"]
     if pdk_root:
-        header.append(f".lib {pdk_root.rstrip('/')}/sky130A/libs.tech/ngspice/sky130.lib.spice {corner}")
+        header.append(render_pdk_lib_directive(pdk_root, corner=corner, pdk=pdk))
 
     bench = "\n".join(
         [
@@ -296,6 +298,7 @@ def build_paired_tran_benches(
     *,
     pdk_root: str | None = None,
     corner: str = "tt",
+    pdk: str | None = None,
     fallback_ports: Sequence[str] = (),
     clock_ports: Sequence[str] | None = None,
     output_ports: Sequence[str] | None = None,
@@ -314,6 +317,7 @@ def build_paired_tran_benches(
         table_filename=g_tbl,
         pdk_root=pdk_root,
         corner=corner,
+        pdk=pdk,
         fallback_ports=fallback_ports,
         clock_ports=clock_ports,
         output_ports=output_ports,
@@ -329,6 +333,7 @@ def build_paired_tran_benches(
         table_filename=e_tbl,
         pdk_root=pdk_root,
         corner=corner,
+        pdk=pdk,
         fallback_ports=fallback_ports,
         port_id_map=id_map,
         clock_ports=clks,
