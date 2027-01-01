@@ -12,7 +12,6 @@ from cktir_eda import XschemBackend, verify_xschem_extraction
 from cktir_eda.xschem_libcells import ihp_stdcell_pin_offsets
 from cktir_eda.xschem_pdk import (
     _SG13G2_RFCMIM_OFFSETS,
-    _SG13G2_SVARICAP_OFFSETS,
     format_ihp_tcleval_geom,
     infer_pdk,
     resolve_xschem_device_symbol,
@@ -33,7 +32,8 @@ def test_sg13g2_svaricap_and_rfcmim_export_import_pin_symmetry() -> None:
         pdk="ihp_sg13g2",
     )
     assert svar.sym_path == "sg13g2_pr/sg13_svaricap.sym"
-    assert svar.pin_offsets == _SG13G2_SVARICAP_OFFSETS
+    assert svar.pin_offsets == {"P": (-40.0, 0.0), "N": (40.0, 0.0), "CTRL": (0.0, -30.0)}
+    assert "body=VSS" in svar.attrs
     assert svar.pin_offsets["P"] == (-40.0, 0.0)
     assert svar.pin_offsets["N"] == (40.0, 0.0)
     assert svar.pin_offsets["CTRL"] == (0.0, -30.0)
@@ -754,3 +754,20 @@ def test_stdcell_attrs_accept_lowercase_supply_bindings() -> None:
     assert "prefix=sg13g2_" in attrs
 
 
+def test_prepare_native_xschem_spice_joins_multiline_expr_eng_and_unbrackets_rppd() -> None:
+    """Wrapped IHP expr_eng(...) lines join before stripping, and $[rppd] resolves to IHP profile."""
+    from cktir_eda.pdk_profile import resolve_profile_for_device
+    from cktir_eda.xschem_extract import prepare_native_xschem_spice
+
+    raw = (
+        "RRR15 net1 net2 expr_eng( ( 70.0e-6 / 500n\n"
+        "+ + 260.0 * 38.65u / 500n ) / 1 ) $SUB=sub!\n"
+        "+ $[rppd] w=500n l=38.65u b=0 m=1\n"
+    )
+    cleaned = prepare_native_xschem_spice(raw)
+    assert "expr_eng(" not in cleaned
+    assert "$[rppd]" in cleaned
+    prof, _ = resolve_profile_for_device(
+        Device("RR15", "res", "std", {"P": "net1", "N": "net2"}, params={"md": "$[rppd]", "w": "500n", "l": "38.65u"})
+    )
+    assert prof is not None and prof.name == "ihp_sg13g2"

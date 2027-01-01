@@ -10,7 +10,6 @@ from cktir.model import Device
 from .pdk_profile import (
     _SG13G2_CORNER_SUPPLIES,
     _SG13G2_RFCMIM_OFFSETS,
-    _SG13G2_SVARICAP_OFFSETS,
     BasePdkProfile,
     PdkSimConfig,
     SymbolGeometryMetrics,
@@ -168,12 +167,20 @@ class IhpSg13g2Profile(BasePdkProfile):
         "cap_cmim": "cap_cmim",
     }
 
+    @staticmethod
+    def _unbracket_model(model: str) -> str:
+        s = model.strip()
+        if s.startswith("$[") and s.endswith("]"):
+            return s[2:-1].strip()
+        return s
+
     def matches_model(self, model: str) -> bool:
-        low = model.lower()
-        return low in self._BARE_MODEL_SYMS or super().matches_model(model)
+        clean = self._unbracket_model(model)
+        low = clean.lower()
+        return low in self._BARE_MODEL_SYMS or super().matches_model(clean)
 
     def effective_model(self, dev: Device) -> str:
-        md = str(dev.params.get("md", "")).strip()
+        md = self._unbracket_model(str(dev.params.get("md", "")))
         if md:
             return md
         if dev.kind == "res" and ("$SUB" in dev.params or "$sub" in dev.params) and "w" in dev.params and "l" in dev.params:
@@ -199,7 +206,7 @@ class IhpSg13g2Profile(BasePdkProfile):
     ) -> SymbolGeometryMetrics:
         sym_low = sym_path.lower()
         if "svaricap" in sym_low:
-            offs = dict(_SG13G2_SVARICAP_OFFSETS if "SUB" in pin_names else _SG13G2_SVARICAP_3PIN_OFFSETS)
+            offs = dict(_SG13G2_SVARICAP_3PIN_OFFSETS)
             return SymbolGeometryMetrics(pin_offsets=offs, body_bbox=_bbox_from_pins(offs))
         if "rfcmim" in sym_low:
             offs = dict(_SG13G2_RFCMIM_OFFSETS)
